@@ -53,6 +53,7 @@
   VISA, and fixes races during backend changes and TCPIP discovery setup.
 - Handles access-denied ports when the WebUI launcher selects an automatic port.
 - Corrects validation snapshot/comparison evidence and artifact cleanup guards.
+- Updates the Desktop Electron runtime from 43.3.0 to 43.9.0 to bug fixes.
 
 ## 3.1.2
 
