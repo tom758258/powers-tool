@@ -150,16 +150,20 @@ def worker_smoke(cli, work, env):
     require(csv_has_data(job / "telemetry.csv"), "Worker telemetry unavailable after shutdown")
 
 
-def host_smoke(host, work, version, env):
-    with process_events([host], work, "host", env) as (process, event):
+def host_smoke(host_args, work, version, env):
+    with process_events(host_args, work, "host", env) as (process, event):
         url = local_url(event("ready")["url"]).rstrip("/")
         health = request(url + "/api/health")
         require(health["status"] == "ok" and health["package"] == "powers-tool-webui"
                 and health["version"] == version and health["active_job"] is None,
                 "Desktop Host health mismatch")
         require(bool(request(url + "/", raw=True)), "Desktop Host static resources")
-        require("measure" in request(url + "/api/commands")["commands"],
-                "Desktop Host command metadata missing")
+        # The catalog is for visible UI controls, not every admitted job.
+        # Read-only measure is intentionally hidden but still directly submittable.
+        commands = request(url + "/api/commands")["commands"]
+        require(isinstance(commands, dict) and "identify" in commands
+                and commands["identify"]["category"] == "discovery"
+                and "measure" not in commands, "Desktop Host command catalog mismatch")
         job = request(url + "/api/jobs", {
             "command": "measure",
             "runtime": {"simulate": True, "resource": "USB0::SIM::E36312A::INSTR"},
@@ -173,8 +177,17 @@ def host_smoke(host, work, version, env):
                 break
             require(time.monotonic() < deadline, "Host simulator job timed out")
             time.sleep(0.1)
-        require(result["status"] == "finished" and isinstance(result.get("result"), dict),
+        require(result["status"] == "finished" and result.get("job_id") == job["job_id"]
+                and result.get("command") == "measure"
+                and result.get("runtime", {}).get("simulate") is True
+                and result.get("error") is None and isinstance(result.get("result"), dict),
                 "Host simulator measurement failed")
+        measurement = result["result"]
+        require(measurement.get("channel") == 1
+                and measurement.get("resource", {}).get("simulated") is True
+                and all(type(measurement.get("measurements", {}).get(key)) in (int, float)
+                        for key in ("voltage", "current")),
+                "Host simulator measurement result mismatch")
         process.stdin.write('{"command":"shutdown"}\n')
         process.stdin.flush()
         require(process.wait(timeout=30) == 0, "Desktop Host shutdown failed")
@@ -190,12 +203,15 @@ def smoke(bundle, work, version, invoke, env, *, basic=False, report=None):
     checks = report["standalone_checks"] if report is not None else []
     stages = report["runtime_checks"] if report is not None else {}
     def check(name, operation):
+        print(f"[start] runtime-{name}", flush=True)
         try:
             operation()
         except Exception:
             stages[name] = "FAIL"
+            print(f"[failed] runtime-{name}", file=sys.stderr, flush=True)
             raise
         stages[name] = "PASS"
+        print(f"[passed] runtime-{name}", flush=True)
 
     def cli_smoke():
         require(invoke("packaged-cli-version", cli, "--version", cwd=work).strip()
@@ -235,4 +251,4 @@ def smoke(bundle, work, version, invoke, env, *, basic=False, report=None):
                 f"Missing packaged WebUI asset: {name}")
     if not basic:
         check("worker", lambda: worker_smoke(cli, work, env))
-        check("host", lambda: host_smoke(host, work, version, env))
+        check("host", lambda: host_smoke([host], work, version, env))

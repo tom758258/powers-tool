@@ -748,6 +748,17 @@ def test_runtime_failure_keeps_completed_checks(tmp_path, monkeypatch):
                                         "worker": "FAIL", "host": "NOT RUN"}
 
 
+def test_host_smoke_against_source_runtime(tmp_path):
+    # Exercise the exact release smoke against the real source Host on all
+    # primary test platforms; a mock cannot detect an API contract mismatch.
+    from desktop_bundle_smoke import host_smoke
+
+    env = tool.clean_env()
+    env["PYTHONPATH"] = str(ROOT / "src")
+    host_smoke([sys.executable, "-m", "powers_tool_webui._desktop_host"],
+               tmp_path, tool.version_of(), env)
+
+
 def test_runner_retains_failure_and_private_logs(tmp_path, monkeypatch):
     monkeypatch.setattr(tool, "ROOT", tmp_path)
     monkeypatch.setenv("POWERS_RELEASE_CI_TOKEN", "fixture-token")
