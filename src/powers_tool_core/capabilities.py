@@ -320,7 +320,7 @@ def command_support(model_id: str | None) -> dict[str, dict[str, Any]]:
                 entry["simulate"] = True
                 entry["hardware_validation"] = "generic_channel_1_only"
             if normalized == GENERIC_SCPI_PLANNING_PROFILE_ID and command in READ_ONLY_COMMANDS | OUTPUT_COMMANDS:
-                entry["simulate"] = True
+                entry["simulate"] = False
                 entry["dry_run"] = True
                 entry["hardware_validation"] = "generic_channel_1_only"
         if normalized not in {E36312A_MODEL_ID, EDU36311A_MODEL_ID} and command in TRIGGER_COMMANDS:

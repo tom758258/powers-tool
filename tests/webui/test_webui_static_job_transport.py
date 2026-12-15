@@ -29,6 +29,7 @@ const opened = transport.openJobEvents({ jobId: "job 1", baseUrl: "/api/events",
 strictAssert.equal(opened, source);
 strictAssert.equal(closed, 1);
 listeners.progress({ data: '{"type":"progress"}' });
+listeners.error({}); // Native EventSource error has no JSON payload.
 source.onerror();
 strictAssert.deepEqual(events, [{ jobId: "job 1", event: { type: "progress" } }, { error: "job 1" }]);
 strictAssert.equal("PowersToolWebUI" in globalThis, false);
@@ -73,6 +74,126 @@ await completed;
 await sources[0].listeners.failed({ data: JSON.stringify({ type: "failed", data: { error: "old" } }) });
 strictAssert.deepEqual(effects, beforeSwitch);
 strictAssert.deepEqual(history, [{ id: "old-scan", status: "finished" }, { id: "old-scan", status: "failed" }]);
+""",
+        ("jobs.js",),
+    )
+
+def test_overlapping_no_hardware_jobs_settle_without_replacing_foreground():
+    run_webui_module_assertions(
+        r"""
+const state = { backendGeneration: 0, workflowControl: { phase: "idle" },
+  basicJobActions: {}, jobs: [], events: null };
+const history = new Map(), actions = [], panels = [], presented = [], closed = [];
+const noop = () => {};
+let getJob = async () => { throw new Error("detail temporarily unavailable"); };
+globalThis.EventSource = class {
+  constructor() { this.listeners = {}; this.closed = false; }
+  addEventListener(type, handler) { this.listeners[type] = handler; }
+  close() { this.closed = true; closed.push(this); }
+  emit(type, timestamp, data = {}) {
+    return this.listeners[type]({ data: JSON.stringify({ type, timestamp, data }) });
+  }
+};
+const controller = webuiJobTransport.createJobEventController({
+  state, fetchJson: (url) => getJob(url),
+  closeEventSource: () => { state.events?.close(); state.events = null; },
+  updateHistory: (id, status) => history.set(id, status),
+  setWorkflowControl: (phase) => { state.workflowControl.phase = phase; },
+  updateJobResult: noop, jobCommand: (id) => state.jobs.find((job) => job.jobId === id)?.command,
+  refreshSnapshotFormIfVisible: noop,
+  renderJobDetail: async (id, event, _generation, submitted, owns, foreground, recovered) => {
+    let job = recovered;
+    if (!job) {
+      try { job = await getJob(id); }
+      catch { job = { job_id: id, status: event.type, runtime: submitted.runtime,
+        result: event.data.result, error_code: event.data.code }; }
+    }
+    if (!owns()) return null;
+    if (foreground()) presented.push(id);
+    return job;
+  },
+  populateResourceSelect: noop, refreshHealth: async () => null,
+  shouldRefreshLiveAfterCommand: () => false, captureLatestSnapshotDocument: noop,
+  captureWorkspaceResult: noop, captureSimulationPanel: (job, timestamp) => panels.push([job.job_id, timestamp]),
+  updateBasicActionFromJob: (id, event) => { actions.push([id, event.type]); delete state.basicJobActions[id]; },
+  jobLabel: () => "", captureRestorePlanPreview: noop, renderForm: noop, updateSelectedCommandState: noop
+});
+const start = (id, command, basic = false, runtime = { simulate: true }) => {
+  state.jobs.unshift({ jobId: id, command });
+  if (basic) state.basicJobActions[id] = {};
+  if (["ramp", "ramp-list", "sequence"].includes(command)) state.workflowControl = { phase: "active", jobId: id, command };
+  controller.subscribeToJob(id, "/api/events", { command, runtime, parameters: {} });
+  return state.events;
+};
+let first = start("ch1", "output-on", true), second = start("ch2", "output-on", true);
+strictAssert.equal(first.closed, false);
+await first.emit("finished", 1);
+strictAssert.equal(first.closed, true);
+strictAssert.equal(second.closed, false);
+await second.emit("finished", 2);
+strictAssert.deepEqual(actions, [["ch1", "finished"], ["ch2", "finished"]]);
+strictAssert.deepEqual(presented, ["ch2"]);
+strictAssert.deepEqual(state.basicJobActions, {});
+await first.emit("progress", 3);
+strictAssert.equal(history.get("ch1"), "finished");
+
+let resolveDetail;
+getJob = (id) => id === "old" ? new Promise((resolve) => { resolveDetail = resolve; }) : Promise.reject(new Error("offline"));
+first = start("old", "set", true);
+const pending = first.emit("finished", 4);
+second = start("new", "set", true);
+await second.emit("finished", 5);
+resolveDetail({ job_id: "old", status: "finished", runtime: { simulate: true } });
+await pending;
+strictAssert.deepEqual(actions.slice(-2), [["new", "finished"], ["old", "finished"]]);
+strictAssert.deepEqual(panels.slice(-2), [["new", 5], ["old", 4]]);
+strictAssert.equal(presented.at(-1), "new");
+
+for (const command of ["ramp", "ramp-list", "sequence"]) {
+  for (const status of ["finished", "failed", "cancelled"]) {
+    getJob = async () => { throw new Error("offline"); };
+    first = start(command + status, command);
+    second = start(command + status + "-set", "set", true);
+    await first.emit(status, 6, { code: status === "failed" ? "cleanup_failed" : null });
+    strictAssert.equal(state.workflowControl.phase, "idle");
+    strictAssert.equal(second.closed, false);
+    await second.emit("finished", 7);
+  }
+}
+first = start("recover", "ramp");
+second = start("foreground", "set", true);
+getJob = async () => ({ job_id: "recover", status: "cancelled", runtime: { simulate: true }, updated_at: 8 });
+await first.onerror();
+strictAssert.equal(state.workflowControl.phase, "idle");
+strictAssert.equal(first.closed, true);
+strictAssert.equal(second.closed, false);
+getJob = async () => { throw new Error("offline"); };
+await second.emit("finished", 9);
+strictAssert.deepEqual(state.basicJobActions, {});
+strictAssert.equal(state.events, null);
+
+// Restart invalidates both a pending stream and a terminal detail still in flight.
+let resolveRestartDetail;
+getJob = () => new Promise((resolve) => { resolveRestartDetail = resolve; });
+first = start("restart-detail", "set", true);
+const delayed = first.emit("finished", 10);
+second = start("restart-stream", "ramp");
+const beforeRestart = actions.length;
+strictAssert.deepEqual(controller.invalidateNoHardwareJobs(), ["restart-detail", "restart-stream"]);
+strictAssert.equal(first.closed, true);
+strictAssert.equal(second.closed, true);
+strictAssert.equal(state.noHardwareJobsPending, 0);
+strictAssert.equal(state.events, null);
+resolveRestartDetail({ job_id: "restart-detail", status: "finished", runtime: { simulate: true } });
+await delayed;
+await second.emit("finished", 11);
+strictAssert.equal(actions.length, beforeRestart);
+strictAssert.equal(panels.some(([id]) => id === "restart-detail" || id === "restart-stream"), false);
+getJob = async () => { throw new Error("offline"); };
+const fresh = start("fresh-runtime", "set", true);
+await fresh.emit("finished", 12);
+strictAssert.deepEqual(actions.at(-1), ["fresh-runtime", "finished"]);
+strictAssert.equal(state.noHardwareJobsPending, 0);
 """,
         ("jobs.js",),
     )

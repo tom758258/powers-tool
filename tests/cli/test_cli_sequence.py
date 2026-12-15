@@ -92,7 +92,7 @@ def test_sequence_simulate_executes_read_only_steps(capsys) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["data"]["status"] == "completed"
     assert payload["data"]["completed_steps"] == 6
-    assert payload["data"]["results"][1]["measurements"] == {"voltage": 2.02, "current": 0.202}
+    assert payload["data"]["results"][1]["measurements"] == {"voltage": 0.0, "current": 0.0}
 
 def test_sequence_real_forwards_serial_options_to_opener(monkeypatch, tmp_path, capsys) -> None:
     sequence_file = tmp_path / "wait-sequence.json"

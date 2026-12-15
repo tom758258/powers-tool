@@ -287,6 +287,21 @@ launcher implementation but is not the installed server wrapper above.
 - `GET /api/live/{job_id}/events`: live-data SSE stream.
 - `POST /api/live/{job_id}/stop`: stop live-data polling.
 
+`GET /api/health` includes an opaque `runtime_id`, stable for the current
+WebUI JobManager and changed when the backend is restarted. Clients must not
+reuse simulator readback from an earlier runtime.
+
+For executed Simulate jobs (not Dry-run), supported mutating and trigger
+commands and `readback`, `output-state`, and `read-status` may include
+`result.simulation_panel` in Job Detail and the successful terminal SSE result.
+It contains the simulated resource, IDN and per-channel output state,
+programmed setpoints, measurements and available protection information.
+An absent field means that no panel was provided for the command; `null` means
+the supplemental readback failed, with a `simulation_readback_failed` warning
+in Job Detail. Neither represents confirmed physical instrument state.
+The panel is a snapshot of simulator state within the current backend runtime,
+not a Real Live Data stream.
+
 Physical metadata from `/api/commands` is keyed only by canonical `model_id`
 under `command_support_by_model_id`, `live_support_by_model_id`,
 `channel_capabilities_by_model_id`, `electrical_ratings_by_model_id`, and

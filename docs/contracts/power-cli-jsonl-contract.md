@@ -231,13 +231,14 @@ Runtime identity fields:
 
 Selected data mappings:
 
-- Dry-run and simulator plan payloads for output-family commands, `ramp-list`,
+- Dry-run plan payloads for output-family commands, `ramp-list`,
   `sequence`, `protection-set`, `clear-protection`, and trigger workflows
   identify `planning_model_id` and the Powers-specific `planning_profile_id`
   separately. Physical planning identity is used for channel validation and
   `channel: "all"` expansion. Trigger no-hardware plans accept only
   `keysight-e36312a`; unsupported models do not expose trigger dry-run or
   simulator behavior.
+- Simulator execution returns actual simulated command results with `execution.mode: "simulate"` and `execution.hardware_touched: false`. For output-family commands, `data.plan` remains a supplemental preview alongside the execution result and `data.state_source: "simulate"`. Protection writes and restore return their execution results; ramp-list reports completed simulated work. A standalone CLI invocation starts with fresh model state. Simulation does not establish physical output confirmation or LIVE support.
 - `read-status`: `resource`, `errors`, `read_count`, and `outputs`.
 - `readback`: `resource`, `idn_raw`, and `channels[].setpoints`.
 - `measure`: selected channel measurements.

@@ -317,6 +317,8 @@ authoritative and selects the driver. `planning_model_id` is a canonical
 physical model used for simulator or dry-run planning. `planning_profile_id`
 is not a physical model and never selects a live driver.
 
+A simulate Worker owns its simulator state for its lifetime. Jobs for the same physical planning model share simulated settings, output, protection and trigger state; different models and Worker instances remain isolated. Dry-run jobs do not change that state. Simulator results report actual simulated execution, not LIVE evidence. Output-family results include `state_source: "simulate"` and a supplemental `plan`. A simulated safe-off confirmation concerns only simulated output; it is never physical OFF evidence.
+
 The following fields are rejected inside `arguments`:
 
 - `dry_run`

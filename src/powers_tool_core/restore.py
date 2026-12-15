@@ -82,16 +82,19 @@ def _run_restore_admitted(
         resource=str(request.runtime.resource),
         channels=channels,
         restore_output_state=restore_output_state,
-        allow_output_on=restore_output_state and request.runtime.confirm,
+        allow_output_on=restore_output_state and (
+            request.runtime.confirm
+            or (request.runtime.simulate and not request.runtime.dry_run)
+        ),
     )
-    if request.runtime.dry_run or request.runtime.simulate:
+    if request.runtime.dry_run:
         return {
             "plan": plan,
             "restored_channels": list(channels),
             "restore_output_state": restore_output_state,
             "resource": request.runtime.resource,
         }
-    if not request.runtime.confirm:
+    if not request.runtime.simulate and not request.runtime.confirm:
         raise ConfirmationRequiredError("restore-from-snapshot real execution requires confirmation")
     resource = request.runtime.resource
     if not resource:
@@ -105,7 +108,8 @@ def _run_restore_admitted(
             idn_raw = session.query(IDN_QUERY)
             parsed_idn = parse_idn(idn_raw)
             resolved_identity = _validate_restore_identity(parsed_idn, snapshot)
-            enforce_live_support_for_idn(request, idn_raw)
+            if not request.runtime.simulate:
+                enforce_live_support_for_idn(request, idn_raw)
             power_supply = create_power_supply(session, idn_raw)
             if not isinstance(power_supply, (E36312APowerSupply, PSM2010PowerSupply)):
                 model = parse_idn(idn_raw).model

@@ -76,7 +76,9 @@ const deviceResourceController = webuiDevice.createDeviceResourceController({
   closeEventSource: (...args) => closeEventSource(...args),
   renderClientResult: (...args) => renderClientResult(...args),
   renderBlankLivePanel: (...args) => renderBlankLivePanel(...args),
-  onBackendChanged: (...args) => onBackendChanged(...args)
+  onBackendChanged: (...args) => onBackendChanged(...args),
+  onRuntimeChanged: () => onRuntimeChanged(),
+  invalidateSimulationReadback: () => invalidateSimulationReadback()
 });
 
 var {
@@ -218,6 +220,7 @@ const jobEventController = webuiJobTransport.createJobEventController({
   shouldRefreshLiveAfterCommand: (...args) => shouldRefreshLiveAfterCommand(...args),
   captureLatestSnapshotDocument: (...args) => captureLatestSnapshotDocument(...args),
   captureWorkspaceResult: (...args) => captureWorkspaceResult(...args),
+  captureSimulationPanel: (...args) => captureSimulationPanel(...args),
   updateBasicActionFromJob: (...args) => updateBasicActionFromJob(...args),
   updateResourceModelFromJob: (...args) => updateResourceModelFromJob(...args),
   finishResourceLiveSupportEvaluation: (...args) => finishResourceLiveSupportEvaluation(...args),
@@ -225,7 +228,8 @@ const jobEventController = webuiJobTransport.createJobEventController({
   captureRestorePlanPreview: (...args) => captureRestorePlanPreview(...args),
   renderForm: (...args) => renderForm(...args),
   updateSelectedCommandState: (...args) => updateSelectedCommandState(...args),
-  reconcileWorkflowJob: (...args) => reconcileWorkflowJob(...args)
+  reconcileWorkflowJob: (...args) => reconcileWorkflowJob(...args),
+  refreshJobControls: () => updateExecutionModeUi({ renderCommands: false })
 });
 
 var { subscribeToJob, handleJobEvent } = jobEventController;
@@ -248,6 +252,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   await loadCommands();
   renderSupportedDevices();
   drawTrend();
+  // No-hardware state belongs to this server runtime, not the page lifetime.
+  window.setInterval?.(() => {
+    if (!document.hidden && (state.executionMode === "simulate"
+      || state.noHardwareJobsPending || state.noHardwareSubmissionsPending)) checkSimulationRuntime();
+  }, 3000);
 });
 
 function bind() {
@@ -543,6 +552,7 @@ function setAdvancedCommandsExpanded(expanded) {
 }
 
 async function runBasicSet(channel) {
+  if (state.executionMode === "simulate" && !(await confirmSimulationRuntime())) return;
   const actionKey = basicActionKey("set", channel);
   const unsupported = channelUnsupportedReason(channel);
   if (unsupported) {
@@ -558,6 +568,7 @@ async function runBasicSet(channel) {
 }
 
 async function runBasicOutput(channel) {
+  if (state.executionMode === "simulate" && !(await confirmSimulationRuntime())) return;
   const unsupported = channelUnsupportedReason(channel);
   if (unsupported) {
     failBasicAction(basicActionKey("output", channel), "Unsupported channel", unsupported, { channel, label: `Basic CH${channel} Output` });
@@ -565,13 +576,14 @@ async function runBasicOutput(channel) {
   }
   if (basicOutputPresentation().mode !== "ordinary") return;
   if (basicOutputLockAction(channel)) return;
-  const current = state.executionMode === "real" && basicLiveChannel(channel)?.output_enabled === true;
+  const current = state.executionMode !== "dry-run" && basicLiveChannel(channel)?.output_enabled === true;
   const command = current ? "output-off" : "output-on";
   const desiredOutput = !current;
   await submitBasicJob(command, { channel }, basicActionKey("output", channel), `Basic CH${channel} ${desiredOutput ? "ON" : "OFF"}`, { desiredOutput });
 }
 
 async function runBasicOutputAll() {
+  if (state.executionMode === "simulate" && !(await confirmSimulationRuntime())) return;
   const presentation = basicOutputPresentation();
   if (presentation.mode === "e3646a-disabled") return;
   if (basicOutputLockAction("all")) return;
@@ -580,7 +592,7 @@ async function runBasicOutputAll() {
     : supportedChannelsForCurrentModel();
   if (!supported.length) return;
   const globalState = presentation.mode === "e3646a-global" ? e3646aGlobalOutputState(presentation) : null;
-  const allOn = state.executionMode === "real" && (globalState ? globalState === "on" : basicAllOutputsOn());
+  const allOn = state.executionMode !== "dry-run" && (globalState ? globalState === "on" : basicAllOutputsOn());
   const command = allOn ? "output-off" : "output-on";
   const desiredOutput = !allOn;
   await submitBasicJob(command, { channel: "all" }, basicActionKey("output", "all"), `Basic All ${desiredOutput ? "ON" : "OFF"}`, { desiredOutput });
@@ -606,14 +618,21 @@ async function submitBasicJob(command, parameters, actionKey, label, actionState
     return;
   }
 
-  setBasicActionState(actionKey, "pending", { key: "basic_controls.status.running" }, { command, parameters, ...actionState });
+  const action = { command, parameters, ...actionState };
+  if (payload.runtime.simulate || payload.runtime.dry_run) {
+    action.submission = {};
+    action.planningModelId = payload.runtime.planning_model_id;
+  }
+  setBasicActionState(actionKey, "pending", { key: "basic_controls.status.running" }, action);
   try {
     const response = await submitJob(payload);
-    state.basicJobActions[response.job_id] = { actionKey, command, parameters, ...actionState };
+    state.basicJobActions[response.job_id] = { actionKey, ...action };
     addHistory(response.job_id, command, "accepted", label);
-    subscribeToJob(response.job_id, "/api/events");
+    subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
-    failBasicAction(actionKey, "Submit failed", error.message || String(error), { command, parameters, label });
+    if (!action.submission || state.basicActionStates[actionKey]?.submission === action.submission) {
+      failBasicAction(actionKey, "Submit failed", error.message || String(error), { command, parameters, label });
+    }
   }
 }
 
@@ -633,6 +652,9 @@ async function runSelected() {
     return;
   }
   if (state.workflowControl.phase !== "idle") return;
+  const selected = state.selected;
+  if (state.executionMode === "simulate" && (!(await confirmSimulationRuntime())
+    || state.selected !== selected || state.workflowControl.phase !== "idle")) return;
 
   let validatedSequenceDocument = null;
   if (state.selected === "sequence") {
@@ -734,6 +756,7 @@ async function runSelected() {
     return;
   }
   const submittedCommand = state.selected;
+  const noHardwareGeneration = state.noHardwareGeneration;
   if (STOPPABLE_WORKFLOWS.has(submittedCommand)) {
     setWorkflowControl("submitting", { command: submittedCommand });
   }
@@ -746,8 +769,10 @@ async function runSelected() {
     if (STOPPABLE_WORKFLOWS.has(submittedCommand)) {
       setWorkflowControl("active", { command: submittedCommand, jobId: response.job_id });
     }
-    subscribeToJob(response.job_id, "/api/events");
+    subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
+    if ((payload.runtime.simulate || payload.runtime.dry_run)
+      && noHardwareGeneration !== state.noHardwareGeneration) return;
     if (STOPPABLE_WORKFLOWS.has(submittedCommand)) {
       setWorkflowControl("idle");
     }
@@ -818,11 +843,24 @@ function updateWorkflowRunButton() {
 }
 
 async function reconcileWorkflowJob(jobId, originalError = null) {
+  const generation = state.backendGeneration;
+  const source = state.events;
+  const isCurrent = () => generation === state.backendGeneration
+    && state.workflowControl.jobId === jobId && state.events === source;
+  if (!isCurrent()) return;
   try {
+    const recovery = jobEventController.recoverNoHardwareJob(jobId);
+    if (recovery) {
+      if (!(await recovery) && originalError) throw originalError;
+      return;
+    }
     const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    if (!isCurrent()) return;
     if (["finished", "failed", "cancelled"].includes(job.status)) {
       const code = job.error_code ? `  ${job.error_code}` : "";
       updateJobResult(jobId, job.status, job.status === "failed" ? `Failed${code}` : webuiResults.statusLabel(job.status), job);
+      closeEventSource("events");
+      captureSimulationPanel(job);
       setWorkflowControl("idle");
       return;
     }
@@ -833,7 +871,7 @@ async function reconcileWorkflowJob(jobId, originalError = null) {
   } catch (error) {
     if (!originalError) originalError = error;
   }
-  if (originalError) {
+  if (originalError && isCurrent()) {
     renderClientResult(
       state.workflowControl.command || "workflow",
       "failed",
@@ -846,12 +884,17 @@ async function reconcileWorkflowJob(jobId, originalError = null) {
 async function submitJob(payload) {
   const real = !payload.runtime?.simulate && !payload.runtime?.dry_run;
   if (real && state.executionModeTransition) throw new Error("Connection change in progress.");
+  const generation = state.noHardwareGeneration;
   if (real) state.realSubmissionsPending += 1;
+  else state.noHardwareSubmissionsPending += 1;
   updateExecutionModeUi({ renderCommands: false });
   try {
-    return await webuiJobTransport.submitJob(webuiApi.fetchJson, payload);
+    const response = await webuiJobTransport.submitJob(webuiApi.fetchJson, payload);
+    if (!real && generation !== state.noHardwareGeneration) throw new Error("WebUI runtime changed.");
+    return response;
   } finally {
     if (real) state.realSubmissionsPending -= 1;
+    else if (generation === state.noHardwareGeneration) state.noHardwareSubmissionsPending -= 1;
     updateExecutionModeUi({ renderCommands: false });
   }
 }
@@ -875,28 +918,48 @@ function captureLatestSnapshotDocument(job) {
   return true;
 }
 
-async function renderJobDetail(jobId, event, generation = state.backendGeneration) {
+async function renderJobDetail(jobId, event, generation = state.backendGeneration, submitted = null, isCurrent = () => generation === state.backendGeneration, shouldPresent = isCurrent, recoveredJob = null) {
+  let job;
   try {
-    const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
-    if (generation !== state.backendGeneration) return null;
-    updateJobResult(job.job_id, job.status, webuiResults.jobSummary(job, event), job);
-    renderResult({
-      job_id: job.job_id,
-      command: job.command,
-      status: job.status,
-      runtime: job.runtime,
-      parameters: job.parameters,
-      result: job.result,
-      error: job.error
-    });
-    return job;
+    job = recoveredJob || await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
   } catch (error) {
-    if (generation !== state.backendGeneration) return null;
-    const rawError = event.data?.error || event.data?.detail;
-    updateJobResult(jobId, event.type, rawError || { key: event.type === "failed" ? "job.summary.failed" : `job.summary.${event.type}` });
-    renderResult(event.data);
-    return null;
+    if (!isCurrent()) return null;
+    if (!submitted) {
+      const rawError = event.data?.error || event.data?.detail;
+      updateJobResult(jobId, event.type, rawError || { key: event.type === "failed" ? "job.summary.failed" : `job.summary.${event.type}` });
+      renderResult(event.data);
+      return null;
+    }
+    // The terminal event is authoritative for a submitted no-hardware job.
+    // A failed detail request must not turn a completed operation into a failure.
+    const runtime = { ...submitted.runtime };
+    if (submitted.command === "restore-from-snapshot" && !runtime.planning_model_id) {
+      runtime.planning_model_id = submitted.parameters?.document?.resolved_identity?.model_id;
+    }
+    job = {
+      job_id: jobId,
+      command: submitted.command,
+      status: event.type,
+      runtime,
+      parameters: submitted.parameters,
+      result: event.data?.result,
+      error: event.data?.error,
+      error_code: event.data?.code,
+      updated_at: event.timestamp
+    };
   }
+  if (!isCurrent()) return null;
+  updateJobResult(job.job_id, job.status, webuiResults.jobSummary(job, event), job);
+  if (shouldPresent()) renderResult({
+    job_id: job.job_id,
+    command: job.command,
+    status: job.status,
+    runtime: job.runtime,
+    parameters: job.parameters,
+    result: job.result,
+    error: job.error
+  });
+  return job;
 }
 
 function shouldRefreshLiveAfterCommand(event, job) {
@@ -927,12 +990,43 @@ function currentWorkspaceResultContext(command) {
   });
 }
 
-function captureWorkspaceResult(job) {
+function captureSimulationPanel(job, eventTimestamp, allowUntimed = true) {
+  if (job?.runtime?.simulate !== true || job.runtime.dry_run || state.health?.status === "failed") return;
+  const model = job.runtime.planning_model_id;
+  if (!model) return;
+  const panel = job.result?.simulation_panel;
+  if (job.status === "finished" && job.result && !Object.hasOwn(job.result, "simulation_panel")) return;
+  const timestamp = eventTimestamp ?? job.updated_at;
+  if (typeof timestamp === "number" && Number.isFinite(timestamp)) {
+    if ((state.simulationPanelTimes[model] ?? -Infinity) > timestamp) return;
+    state.simulationPanelTimes[model] = timestamp;
+  } else if (!allowUntimed) return;
+  if (job.status === "finished" && Array.isArray(panel?.channels)) {
+    state.simulationPanels[model] = {
+      channels: panel.channels.map((channel) => ({
+        ...channel,
+        set_voltage: channel.setpoints?.voltage,
+        set_current: channel.setpoints?.current
+      }))
+    };
+  } else if (job.status !== "finished" || !job.result || Object.hasOwn(job.result, "simulation_panel")) {
+    delete state.simulationPanels[model];
+  }
+  if (state.executionMode === "simulate" && selectedPlanningIdentity() === model) syncBasicFromLivePanel(state.livePanel);
+}
+
+function captureWorkspaceResult(job, allowUntimed = true) {
   const entry = webuiContext.buildWorkspaceResultEntry(job, {
     commandModelByResource: state.resourceModels,
     channelModelByResource: state.resourceChannelModels
   });
   if (!entry) return false;
+  if (job.runtime?.simulate || job.runtime?.dry_run) {
+    const timestamp = job.updated_at;
+    if (typeof timestamp === "number" && Number.isFinite(timestamp)) {
+      if ((state.workspaceResults[entry.key]?.updated_at ?? -Infinity) > timestamp) return false;
+    } else if (!allowUntimed) return false;
+  }
   const resource = entry.context.resource || "";
   if (["capabilities", "identify", "verify"].includes(job.command)) {
     captureResourceLiveSupport(job, resource);
@@ -1404,6 +1498,62 @@ function renderLoopControl({
   });
   if (enabled.checked) mountCount(hasExplicitState ? countDraft : current);
   return wrapper;
+}
+
+let simulationHealthCheck = null;
+
+function checkSimulationRuntime() {
+  if (!simulationHealthCheck) {
+    simulationHealthCheck = refreshHealth().finally(() => { simulationHealthCheck = null; });
+  }
+  return simulationHealthCheck;
+}
+
+async function confirmSimulationRuntime() {
+  const runtimeId = state.runtimeId;
+  const model = selectedPlanningIdentity();
+  // Do not reuse a poll that might have started before this user action.
+  const health = await refreshHealth();
+  return health.serverReady && Boolean(state.runtimeId)
+    && (!runtimeId || runtimeId === state.runtimeId)
+    && state.executionMode === "simulate" && selectedPlanningIdentity() === model;
+}
+
+function invalidateSimulationReadback(force = false) {
+  const hadReadback = Object.keys(state.simulationPanels).length > 0;
+  state.simulationPanels = {};
+  state.simulationReadbackInvalidated ||= hadReadback || force;
+  if ((hadReadback || force) && state.executionMode === "simulate") syncBasicFromLivePanel(state.livePanel);
+}
+
+function onRuntimeChanged() {
+  state.noHardwareGeneration += 1;
+  state.noHardwareSubmissionsPending = 0;
+  invalidateSimulationReadback(true);
+  state.simulationPanelTimes = {};
+  const lostJobs = jobEventController.invalidateNoHardwareJobs();
+  for (const [key, action] of Object.entries(state.basicActionStates)) {
+    if (action.submission) clearBasicActionState(key);
+  }
+  for (const [id, action] of Object.entries(state.basicJobActions)) {
+    if (action.submission || lostJobs.includes(id)) delete state.basicJobActions[id];
+  }
+  if (!state.basicActionStates[state.basicStatusActionKey]) {
+    state.basicStatusActionKey = null;
+    setBasicStatus("");
+  }
+  if (lostJobs.includes(state.workflowControl.jobId)
+    || (isNoHardwareMode() && state.workflowControl.phase !== "idle")) setWorkflowControl("idle");
+  for (const [key, job] of Object.entries(state.workspaceResults)) {
+    if (job.runtime?.simulate && !job.runtime?.dry_run) delete state.workspaceResults[key];
+  }
+  if (state.restorePlanPreviewStatus === "running") {
+    clearRestorePlanPreview();
+    if (state.selected === "restore-from-snapshot") renderForm("restore-from-snapshot");
+  }
+  if (isNoHardwareMode()) renderResult({});
+  updateExecutionModeUi({ renderCommands: false });
+  renderWorkspaceSummary();
 }
 
 async function onBackendChanged({ evaluate = false } = {}) {

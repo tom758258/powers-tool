@@ -293,13 +293,11 @@ def run_live_panel_read(
                 ):
                     enforce_live_support_for_idn(request, idn_raw, command=required_command)
             power_supply = create_power_supply(instrument, idn_raw)
-            supported_types = (E36312APowerSupply, E3646APowerSupply, EDU36311APowerSupply)
-            if not request.runtime.simulate:
-                supported_types = (*supported_types, PSM2010PowerSupply)
+            supported_types = (E36312APowerSupply, E3646APowerSupply, EDU36311APowerSupply, PSM2010PowerSupply)
             if not isinstance(power_supply, supported_types):
                 raise UnsupportedModelError(
                     f"live-panel is only supported for E36312A, E3646A, EDU36311A, "
-                    f"or PSM-2010 in Real mode; "
+                    f"or PSM-2010; "
                     f"found {type(power_supply).__name__} from *IDN? response"
                 )
 

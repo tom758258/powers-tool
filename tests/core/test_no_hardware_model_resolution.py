@@ -78,7 +78,7 @@ def test_psm2010_simulate_measure_derives_deterministic_resource_and_identity() 
     )
 
     assert opened == ["ASRL1::SIM::PSM2010::INSTR"]
-    assert data["measurements"] == {"voltage": 1.0, "current": 0.05}
+    assert data["measurements"] == {"voltage": 0.0, "current": 0.0}
 
 
 @pytest.mark.parametrize(
@@ -141,9 +141,10 @@ def test_psm2010_no_hardware_mutating_commands_are_implemented(
         )
     )
 
-    assert result["operation"]["name"] == command
-    assert result["target"]["resource"] == "ASRL1::SIM::PSM2010::INSTR"
+    assert result["plan"]["operation"]["name"] == command
+    assert result["plan"]["target"]["resource"] == "ASRL1::SIM::PSM2010::INSTR"
     assert result["hardware_touched"] is False
+    assert result["state_source"] == "simulate"
 
 
 def test_simulate_rejects_explicit_non_sim_resource() -> None:

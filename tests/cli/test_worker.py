@@ -1225,7 +1225,7 @@ def test_memory_worker_command_keeps_result_in_state_without_files(
     assert result["status"] == "succeeded"
     assert result["worker_job_id"] == worker_job_id
     assert result["command"] == {"name": "measure"}
-    assert result["data"]["measurements"] == {"voltage": 2.2, "current": 0.22}
+    assert result["data"]["measurements"] == {"voltage": 0.0, "current": 0.0}
 
     events = _collect_memory_events(capsys, handle["stdout_lines"], "job_finished")
     finished = [event for event in events if event["event"] == "job_finished"]
@@ -1556,7 +1556,8 @@ def test_worker_general_completion_pulse_e36312a_execution_stays_supported(
         "dry_run": False,
         "hardware_touched": False,
     }
-    assert payload["data"]["operation"] == {"name": "apply"}
+    assert payload["data"]["plan"]["operation"] == {"name": "apply"}
+    assert payload["data"]["state_source"] == "simulate"
     assert payload["data"]["hardware_touched"] is False
 
 
@@ -1977,7 +1978,7 @@ def test_worker_live_output_sequence_validation(tmp_path):
 
 
 def test_worker_simulate_numeric_parity(running_worker):
-    # Verify simulate mode queries values from the core simulator (1.1, 2.2, 3.3 V for measure-all)
+    # Each new Worker starts with all simulated outputs off.
     port = running_worker["port"]
     artifacts_dir = running_worker["artifacts_dir"]
     
@@ -2005,11 +2006,11 @@ def test_worker_simulate_numeric_parity(running_worker):
     channels = result_data["data"]["channels"]
     assert len(channels) == 3
     assert channels[0]["channel"] == 1
-    assert channels[0]["measurements"]["voltage"] == 1.1
+    assert channels[0]["measurements"]["voltage"] == 0.0
     assert channels[1]["channel"] == 2
-    assert channels[1]["measurements"]["voltage"] == 2.2
+    assert channels[1]["measurements"]["voltage"] == 0.0
     assert channels[2]["channel"] == 3
-    assert channels[2]["measurements"]["voltage"] == 3.3
+    assert channels[2]["measurements"]["voltage"] == 0.0
 
 
 def test_worker_model_unsupported_error_mapping(running_worker):
@@ -2711,5 +2712,89 @@ def test_worker_simulate_ramp_list_document(running_worker):
 
     assert result["ok"] is True
     assert result["command"] == {"name": "ramp-list"}
-    assert result["data"]["status"] == "planned"
+    assert result["data"]["status"] == "completed"
     assert result["data"]["segment_count"] == 1
+
+
+@pytest.mark.parametrize("command", ["ramp", "ramp-list", "sequence"])
+@pytest.mark.parametrize("mode", ["simulate", "dry_run", "live"])
+def test_worker_workflow_late_cancel_diagnostic(tmp_path, monkeypatch, command, mode):
+    state = _worker_validation_state(tmp_path, mode="live" if mode != "simulate" else "simulate")
+    context = {"simulate": SIMULATE_CONTEXT, "dry_run": DRY_RUN_CONTEXT, "live": LIVE_CONTEXT}[mode]
+
+    arguments = (
+        {"document": {"version": 1, "steps": [{"index": 1, "action": "wait", "seconds": 0.1}]}}
+        if command == "sequence"
+        else {}
+    )
+    execution_calls = []
+
+    def finish_and_cancel(request, **kwargs):
+        execution_calls.append(request)
+        state.job_cancel_event.set()
+        return {"status": "planned" if mode == "dry_run" else "completed"}
+
+    monkeypatch.setattr(worker_execution_mod, "run_core_command", finish_and_cancel)
+    _run_job_impl(state, {
+        "job_id": None,
+        "worker_job_id": "late-cancel",
+        "command": command,
+        "arguments": arguments,
+        "context": context,
+        "dir": tmp_path,
+    })
+    assert len(execution_calls) == 1
+    terminal = state.last_job
+    assert terminal["status"] == ("cancelled" if mode == "dry_run" else "failed")
+    assert terminal["error"]["code"] == ("cancelled" if mode == "dry_run" else "cleanup_failed")
+    if mode == "simulate":
+        assert "simulated output-off cleanup was not confirmed" in terminal["error"]["message"]
+        assert "VISA" not in terminal["result"]["cleanup"][0]["message"]
+    elif mode == "live":
+        assert terminal["error"]["message"] == "workflow cancellation cleanup failed"
+        assert terminal["result"]["cleanup"][0]["message"] == "cancellation arrived after the VISA session had closed"
+
+
+def test_worker_simulated_state_across_jobs_and_dry_run(running_worker):
+    port = running_worker["port"]
+    artifacts = running_worker["artifacts_dir"]
+
+    def execute(command, arguments, context=SIMULATE_CONTEXT):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/command",
+            data=json.dumps({
+                "schema_version": 3,
+                "command": command,
+                "context": context,
+                "arguments": arguments,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request) as response:
+            assert response.status == 202
+            job_id = json.loads(response.read().decode("utf-8"))["worker_job_id"]
+        result = _wait_for_json_file(artifacts / "jobs" / job_id / "result.json")
+        _wait_for_terminal_last_job(port, job_id)
+        assert result["ok"] is True, result
+        assert result["execution"]["hardware_touched"] is False
+        return result["data"]
+
+    execute("set", {"channel": 1, "voltage": 4.0, "current": 0.5})
+    execute("output-on", {"channel": 1})
+    execute("set", {"channel": 1, "voltage": 2.0}, {**SIMULATE_CONTEXT, "mode": "dry_run"})
+    measured = execute("measure", {"channel": 1})
+    assert measured["measurements"] == {"voltage": 4.0, "current": 0.4}
+    result = execute("safe-off", {"channel": 1})
+    assert result["output_off_confirmed"] is True
+    assert execute("measure", {"channel": 1})["measurements"] == {"voltage": 0.0, "current": 0.0}
+
+    execute("protection-set", {"channel": 1, "ovp_voltage": 5.0})
+    snapshot = execute("snapshot", {})
+    assert snapshot["protection_settings"][0]["protection"]["ovp_voltage"] == 5.0
+    assert execute("clear-protection", {"channel": 1})["cleared_channels"] == [1]
+    status = execute("protection-status", {"channel": 1})
+    assert status["protection"] == {
+        "over_voltage_tripped": False,
+        "over_current_tripped": False,
+    }
+    assert execute("snapshot", {})["protection_settings"][0] == snapshot["protection_settings"][0]

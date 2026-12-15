@@ -106,14 +106,17 @@ const state = {
   basicActionStates: {},
   basicJobActions: {},
   basicStatusActionKey: null,
-  executionMode: "simulate"
+  executionMode: "real",
+  simulationPanels: {}
 };
+let selectedModel = "keysight-e36312a";
+let supportedChannels = [1, 2, 3];
 const basic = globalThis.webuiBasicControls.createBasicControls({
   state,
   defaultChannels: [1, 2, 3],
-  valueOrNull: () => "RESOURCE",
-  basicOutputPresentation: () => ({ mode: "normal", capability: { channels: [1, 2, 3] } }),
-  supportedChannelsForCurrentModel: () => [1, 2, 3],
+  valueOrNull: (id) => id === "expected-model-id" ? selectedModel : "RESOURCE",
+  basicOutputPresentation: () => ({ mode: "normal", capability: { channels: supportedChannels } }),
+  supportedChannelsForCurrentModel: () => supportedChannels,
   channelUnsupportedReason: () => "",
   commandMeta: () => ({ disabled: false, live_support_status: "raw support" }),
   outputControlTitle: () => "",
@@ -190,6 +193,44 @@ strictAssert.deepEqual(
   [1, 2, 3].map((channel) => outputButtons[channel].classList.contains("off")),
   [true, true, false]
 );
+
+// Simulated controls must never use the previous real resource's readback.
+state.executionMode = "simulate";
+basic.refreshBasicControlsPresentation();
+strictAssert.equal(basic.basicLiveChannel(3), null);
+strictAssert.equal(outputButtons[3].classList.contains("on"), false);
+state.simulationPanels[selectedModel] = {
+  channels: [
+    { channel: 1, output_enabled: true },
+    { channel: 2, output_enabled: true },
+    { channel: 3, output_enabled: false }
+  ]
+};
+basic.refreshBasicControlsPresentation();
+strictAssert.equal(outputButtons[1].classList.contains("on"), true);
+strictAssert.equal(outputButtons[3].classList.contains("on"), false);
+strictAssert.equal(basic.basicAllOutputsOn(), false);
+// All-output state is evaluated only over the selected model's supported channels.
+supportedChannels = [1, 2];
+selectedModel = "keysight-e3646a";
+state.simulationPanels[selectedModel] = {
+  channels: [
+    { channel: 1, output_enabled: true },
+    { channel: 2, output_enabled: true }
+  ]
+};
+basic.refreshBasicControlsPresentation();
+strictAssert.equal(basic.basicAllOutputsOn(), true);
+supportedChannels = [];
+strictAssert.equal(basic.basicAllOutputsOn(), false);
+state.executionMode = "dry-run";
+basic.refreshBasicControlsPresentation();
+strictAssert.equal(basic.basicLiveChannel(1), null);
+state.executionMode = "real";
+supportedChannels = [1, 2, 3];
+basic.refreshBasicControlsPresentation();
+strictAssert.equal(outputButtons[1].classList.contains("on"), false);
+strictAssert.equal(outputButtons[3].classList.contains("on"), true);
 """,
         ("basic-controls.js", "i18n.js"),
     )

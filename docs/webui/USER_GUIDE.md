@@ -561,6 +561,8 @@ Use Device options to select Simulate or Dry-run for no-hardware work.
 
 Both modes disable VISA resource, scanning, serial controls, and Live Data. Neither opens or locks real hardware.
 
+Simulate executes supported commands and retains each model's simulated settings and output state across jobs in the same WebUI runtime. Basic controls show simulated readback after a supported job completes. Dry-run only plans commands and leaves that state unchanged. Restarting the WebUI backend resets the simulator. Simulated measurements use a simplified deterministic load, not a physical instrument.
+
 ### Safety and result validation
 
 - For live raw API jobs, the optional `runtime.expected_model_id` guard is checked after manufacturer-plus-model IDN resolution. A mismatch fails before setup or write SCPI.

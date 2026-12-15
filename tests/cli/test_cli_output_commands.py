@@ -2931,11 +2931,11 @@ def test_output_off_dry_run_does_not_open_resource(monkeypatch, capsys) -> None:
     assert payload["data"]["plan"]["operation"]["name"] == "output-off"
     assert payload["execution"]["hardware_touched"] is False
 
-def test_output_off_simulate_does_not_open_resource(monkeypatch, capsys) -> None:
+def test_output_off_simulate_does_not_open_real_resource(monkeypatch, capsys) -> None:
     def fail_open_resource(*args, **kwargs):
         raise AssertionError("VISA resource should not be opened for simulate")
 
-    monkeypatch.setattr(cli_runtime, "open_resource", fail_open_resource)
+    monkeypatch.setattr(connection, "create_resource_manager", fail_open_resource)
 
     assert (
         cli.main(
@@ -2955,7 +2955,8 @@ def test_output_off_simulate_does_not_open_resource(monkeypatch, capsys) -> None
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
     assert payload["ok"] is True
-    assert "plan" in payload["data"]
+    assert payload["data"]["state_source"] == "simulate"
+    assert payload["execution"]["hardware_touched"] is False
 
 @pytest.mark.parametrize("command,extra_args", [
     ("safe-off", []),
@@ -2982,3 +2983,18 @@ def test_safe_off_dry_run_remains_logical(monkeypatch, capsys, command, extra_ar
         "hardware_touched": False,
     }
     assert payload["data"]["plan"]["operation"]["name"] == "safe-off"
+
+
+def test_simulate_with_dry_run_remains_plan_only(monkeypatch, capsys) -> None:
+    def fail_open(*args, **kwargs):
+        raise AssertionError("dry-run must not open even a simulated resource")
+
+    monkeypatch.setattr(cli_runtime, "open_resource", fail_open)
+    assert cli.main([
+        "set", "--simulate", "--dry-run", "--json",
+        "--model", "keysight-e36312a", "--channel", "1", "--voltage", "1",
+    ]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["execution"]["dry_run"] is True
+    assert payload["execution"]["hardware_touched"] is False
+    assert set(payload["data"]) == {"plan"}

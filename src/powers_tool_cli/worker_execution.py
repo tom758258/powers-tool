@@ -375,7 +375,7 @@ def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
             sample_reporter=report_sample if cmd == "log" else None,
         )
         if state.job_cancel_event.is_set() and cmd in {"ramp", "ramp-list", "sequence"}:
-            if config["mode"] == "simulate" or runtime.dry_run:
+            if runtime.dry_run:
                 raise CommandCancelled(
                     "workflow cancelled after no-hardware planning completed",
                     data={
@@ -386,13 +386,19 @@ def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
                         "partial_result": result_data,
                     },
                 )
+            late_message = (
+                "Cancellation arrived after the simulated workflow had completed; "
+                "simulated output-off cleanup was not confirmed."
+                if runtime.simulate
+                else "cancellation arrived after the VISA session had closed"
+            )
             late_result = {
                 "operation": "workflow_safe_off",
                 "status": "failed",
-                "message": "cancellation arrived after the VISA session had closed",
+                "message": late_message,
             }
             raise StopCleanupError(
-                "workflow cancellation cleanup failed",
+                late_message if runtime.simulate else "workflow cancellation cleanup failed",
                 results=(late_result,),
                 data={
                     "status": "failed",

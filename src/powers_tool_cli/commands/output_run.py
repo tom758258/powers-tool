@@ -89,7 +89,9 @@ from powers_tool_core.core import (
 )
 from powers_tool_core.safety import SafetyConfigError, SafetyValidationError
 
-def _run_core_output_real(args: argparse.Namespace) -> int:
+def _run_core_output_real(
+    args: argparse.Namespace, *, simulation_plan: dict[str, Any] | None = None
+) -> int:
     request = _request_for_args(args)
     execution = _execution_for_args(args, hardware_intent=True)
     manager = _resource_manager_for_args(args)
@@ -247,8 +249,13 @@ def _run_core_output_real(args: argparse.Namespace) -> int:
             or ({"trigger": exc.trigger} if exc.trigger is not None else None),
         )
 
+    if args.simulate:
+        args.resource = data["resource"]
     try:
         resource_data = _core_output_resource_data(args, data)
+        if args.simulate:
+            resource_data["state_source"] = "simulate"
+            resource_data["plan"] = simulation_plan if simulation_plan is not None else data["plan"]
     except _InvalidCoreResult as exc:
         return _emit_invalid_core_result(
             args,
@@ -266,6 +273,8 @@ def _run_core_output_real(args: argparse.Namespace) -> int:
         )
         return 0
 
+    if args.simulate:
+        print("Simulation result (no hardware touched)")
     _print_core_output_result(args, resource_data)
     return 0
 
@@ -329,6 +338,8 @@ def _run_output_plan(args: argparse.Namespace) -> int:
             retryable=False,
             hardware_intent=True,
         )
+    if args.simulate and not args.dry_run:
+        return _run_core_output_real(args, simulation_plan=plan)
     if args.json:
         emit_json_success(
             command=args.command,

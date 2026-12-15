@@ -53,8 +53,12 @@ def test_deterministic_simulator_registry_uses_matching_canonical_identity() -> 
 def test_psm2010_simulator_supports_product_read_and_safe_state_commands() -> None:
     session = SimulatedResourceManager().open_resource("ASRL1::SIM::PSM2010::INSTR")
 
+    assert session.query("MEAS?") == "0.000"
+    assert session.query("MEAS:CURR?") == "0.000"
+    session.write("OUTP ON")
     assert session.query("MEAS?") == "1.000"
     assert session.query("MEAS:CURR?") == "0.050"
+    session.write("OUTP OFF")
     assert session.query("VOLT?") == "1.000"
     assert session.query("CURR?") == "0.050"
     assert session.query("OUTP?") == "OFF"
@@ -71,12 +75,12 @@ def test_psm2010_simulator_supports_product_read_and_safe_state_commands() -> No
 @pytest.mark.parametrize(
     ("resource", "channel", "expected_voltage", "expected_current"),
     [
-        ("USB0::SIM::E36312A::INSTR", 1, "1.100", "0.110"),
-        ("USB0::SIM::E36312A::INSTR", 2, "2.200", "0.220"),
-        ("USB0::SIM::E36312A::INSTR", 3, "3.300", "0.330"),
-        ("USB0::SIM::EDU36311A::INSTR", 1, "1.010", "0.101"),
-        ("USB0::SIM::EDU36311A::INSTR", 2, "2.020", "0.202"),
-        ("USB0::SIM::EDU36311A::INSTR", 3, "3.030", "0.303"),
+        ("USB0::SIM::E36312A::INSTR", 1, "0.500", "0.050"),
+        ("USB0::SIM::E36312A::INSTR", 2, "1.000", "0.100"),
+        ("USB0::SIM::E36312A::INSTR", 3, "1.500", "0.150"),
+        ("USB0::SIM::EDU36311A::INSTR", 1, "0.500", "0.050"),
+        ("USB0::SIM::EDU36311A::INSTR", 2, "1.000", "0.100"),
+        ("USB0::SIM::EDU36311A::INSTR", 3, "1.500", "0.150"),
     ],
 )
 def test_channel_list_simulators_support_measurement_queries(
@@ -87,6 +91,9 @@ def test_channel_list_simulators_support_measurement_queries(
 ) -> None:
     session = SimulatedResourceManager().open_resource(resource)
 
+    assert session.query(f"MEAS:VOLT? (@{channel})") == "0.000"
+    assert session.query(f"MEAS:CURR? (@{channel})") == "0.000"
+    session.write(f"OUTP ON,(@{channel})")
     assert session.query(f"MEAS:VOLT? (@{channel})") == expected_voltage
     assert session.query(f"MEAS:CURR? (@{channel})") == expected_current
 
@@ -130,7 +137,7 @@ def test_e36312a_simulator_supports_programmed_setpoint_queries(
     assert session.query(f"CURR? (@{channel})") == expected_current
 
 
-def test_e3646a_simulator_tracks_selected_channel_output_writes_independently() -> None:
+def test_e3646a_simulator_tracks_global_output_and_independent_setpoints() -> None:
     session = SimulatedResourceManager().open_resource("ASRL1::SIM::E3646A::INSTR")
 
     session.write("INST:NSEL 2")
@@ -141,14 +148,14 @@ def test_e3646a_simulator_tracks_selected_channel_output_writes_independently() 
 
     assert session.query("CURR?") == "0.050"
     assert session.query("VOLT?") == "1.000"
-    assert session.query("OUTP?") == "OFF"
+    assert session.query("OUTP?") == "ON"
 
     session.write("OUTP OFF")
     session.write("INST:NSEL 2")
 
     assert session.query("CURR?") == "0.075"
     assert session.query("VOLT?") == "1.25"
-    assert session.query("OUTP?") == "ON"
+    assert session.query("OUTP?") == "OFF"
 
 
 def test_e36312a_simulator_supports_protection_and_identity_queries() -> None:
@@ -238,3 +245,19 @@ def test_e36312a_simulator_supports_operation_complete_polling() -> None:
     assert session.read_stb() & 32
     assert session.query("*ESR?") == "1"
     assert session.query("*ESR?") == "0"
+
+
+def test_simulator_state_survives_session_close_and_isolated_managers():
+    resource = "USB0::SIM::E36312A::INSTR"
+    manager = SimulatedResourceManager()
+    first = manager.open_resource(resource)
+    first.write("VOLT 4,(@1)")
+    first.write("OUTP ON,(@1)")
+    first.close()
+    second = manager.open_resource(resource)
+    assert float(second.query("VOLT? (@1)")) == 4
+    assert second.query("OUTP? (@1)") == "ON"
+    assert manager.open_resource("USB0::SIM::EDU36311A::INSTR").query("OUTP? (@1)") == "OFF"
+    independent = SimulatedResourceManager().open_resource(resource)
+    assert float(independent.query("VOLT? (@1)")) == 1
+    assert independent.query("OUTP? (@1)") == "OFF"

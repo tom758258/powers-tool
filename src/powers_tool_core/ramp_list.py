@@ -31,6 +31,7 @@ from powers_tool_core.model_resolution import (
     resolve_no_hardware_runtime,
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
+from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.operations import (
     ScpiLoggingSession,
     _require_confirmation_if_needed,
@@ -130,7 +131,7 @@ def _run_ramp_list_admitted(
             "segments": plan["segments"],
             "plan": plan,
         }
-    if request.runtime.dry_run or request.runtime.simulate:
+    if request.runtime.dry_run:
         return {
             "status": "planned",
             "ramp_list_version": plan["version"],
@@ -157,6 +158,8 @@ def _run_ramp_list_admitted(
             ],
             "cancellation_cleanup": None,
         }
+    if request.runtime.simulate and opener is open_resource:
+        opener = SimulatedResourceManager().open_session
     return execute_ramp_list(
         request,
         plan,
@@ -465,7 +468,8 @@ def execute_ramp_list(
                 else instrument
             )
             idn_raw = session.query("*IDN?")
-            enforce_live_support_for_idn(request, idn_raw)
+            if not request.runtime.simulate:
+                enforce_live_support_for_idn(request, idn_raw)
             power_supply = create_power_supply(session, idn_raw)
             if not isinstance(power_supply, OUTPUT_WRITE_POWER_SUPPLY_TYPES):
                 raise CoreValidationError(

@@ -44,8 +44,8 @@ def test_log_simulate_json_writes_csv(tmp_path, capsys) -> None:
     assert rows[0]["channel"] == "2"
     assert rows[0]["programmed_voltage"] == "2.0"
     assert rows[0]["programmed_current"] == "0.1"
-    assert rows[0]["measured_voltage"] == "2.02"
-    assert rows[0]["measured_current"] == "0.202"
+    assert rows[0]["measured_voltage"] == "0.0"
+    assert rows[0]["measured_current"] == "0.0"
     assert rows[0]["output_enabled"] == "False"
 
 def test_log_simulate_json_logs_scpi_to_stderr_only(tmp_path, capsys) -> None:

@@ -43,7 +43,8 @@ export function successfulJobSummary(job) {
     const count = result.resources.length;
     return t(count === 1 ? "result.summary.resource_one" : "result.summary.resource_many", { count });
   }
-  if (runtime.dry_run || result.dry_run || result.plan) return t("result.summary.plan_generated");
+  if (runtime.dry_run || result.dry_run || (result.plan && !runtime.simulate)) return t("result.summary.plan_generated");
+  if (runtime.simulate && result.plan) return t("basic_controls.status.simulation_completed");
   const resource = result.resource || result;
   const model = resource?.idn?.model || result.driver?.model;
   if (resource?.name || model || result.command_support || result.driver) {
@@ -169,7 +170,7 @@ export function statusSummary(status) {
 
 export function statusLabel(status) {
   const known = status === "finished" ? "success" : status === "error" ? "failed" : status === "progress" ? "running" : status;
-  if (["success", "failed", "cancel_requested", "cancelled", "running", "started", "accepted"].includes(known)) {
+  if (["success", "failed", "cancel_requested", "cancelled", "running", "started", "accepted", "unknown"].includes(known)) {
     return t(`status.${known}`);
   }
   return status || t("status.pending");

@@ -426,6 +426,7 @@ export const EN_MESSAGES = Object.freeze({
   "job.summary.failed_detail": "Command failed - {detail}",
   "job.summary.finished": "Command completed successfully",
   "job.summary.running": "Running",
+  "job.summary.runtime_restarted": "WebUI restarted; job outcome is unknown.",
   "job.summary.started": "Started",
   "locale.display_en": "English",
   "locale.display_zh_tw": "繁體中文",

@@ -403,7 +403,7 @@ Omitting output enabling preserves the prior output state.
 | `validate-readonly` | Run a read-only diagnostic pass. |
 | `log` | Collect bounded read-only telemetry into CLI-owned CSV/JSONL files. |
 | `set` | Set voltage/current without enabling output. |
-| `output-on` / `output-off` | Enable or disable output on an accepted exact LIVE scope; dry-run and simulator previews remain available. |
+| `output-on` / `output-off` | Enable or disable output on an accepted exact LIVE scope; dry-run previews and simulator execution remain available. |
 | `safe-off` | Turn output off using the supported safety path. |
 | `capabilities` | Inspect model capabilities offline with `--model`, or inspect a selected resource. |
 
@@ -412,7 +412,7 @@ For command-specific options and usage, run
 
 ## No-Hardware Checks
 
-Dry-run and simulator commands do not open real VISA hardware. When a command
+Dry-run and simulator commands do not open real VISA hardware. Dry-run only plans a command; `--simulate` executes supported commands against an isolated simulator. Each standalone CLI invocation starts with default simulated state. To retain state across commands, use a simulate Worker or WebUI runtime. Simulated output and measurements are not physical measurements or LIVE validation. When a command
 needs model-specific planning, pass a canonical simulation/dry-run model ID with
 `--model`, or use a deterministic SIM resource such as
 `USB0::SIM::E36312A::INSTR`.

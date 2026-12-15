@@ -875,6 +875,7 @@ async function loadRestoreSnapshot() {
 }
 
 async function previewRestorePlan() {
+  const generation = state.noHardwareGeneration;
   try {
     validateRestoreSnapshot(state.loadedSnapshotDocument);
     state.restorePlanPreviewStatus = "running";
@@ -892,8 +893,9 @@ async function previewRestorePlan() {
     };
     const response = await submitJob(payload);
     addHistory(response.job_id, "restore-from-snapshot", "accepted", "Restore plan preview");
-    subscribeToJob(response.job_id, "/api/events");
+    subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
+    if (generation !== state.noHardwareGeneration) return;
     state.restorePlanPreviewStatus = "failed";
     state.restorePlanPreview = { error: error.message || String(error) };
     if (state.selected === "restore-from-snapshot") renderForm("restore-from-snapshot");

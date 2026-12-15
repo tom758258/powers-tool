@@ -9,6 +9,7 @@ from powers_tool_core.command_runner import run_core_command, validate_request_a
 from powers_tool_core.core import CoreValidationError, OperationRequest, RuntimeOptions
 from powers_tool_core.models import parse_idn
 from powers_tool_core.restore import _validate_restore_identity, restore_plan, run_restore, validate_snapshot_document
+from powers_tool_core.testing.simulator import SimulatedResourceManager
 
 
 def _snapshot() -> dict[str, object]:
@@ -253,8 +254,9 @@ def test_psm2010_snapshot_schema_2_extension_preserves_output_range() -> None:
     assert snapshot["readback"] == [
         {"channel": 1, "setpoints": {"voltage": 1.0, "current": 0.05}}
     ]
+    assert snapshot["outputs"] == [{"channel": 1, "enabled": False}]
     assert snapshot["measurements"] == [
-        {"channel": 1, "measurements": {"voltage": 1.0, "current": 0.05}}
+        {"channel": 1, "measurements": {"voltage": 0.0, "current": 0.0}}
     ]
     assert "CURR:PROT:DEL?" not in [entry[2] for entry in transcript]
     assert validate_snapshot_document(snapshot) == snapshot
@@ -475,15 +477,10 @@ def test_psm2010_restore_accepts_ovp_maximum_during_admission() -> None:
     assert admitted.parameters["document"]["protection_settings"][0]["protection"]["ovp_voltage"] == 22.0
 
 
-@pytest.mark.parametrize(
-    "runtime",
-    [
-        RuntimeOptions(dry_run=True),
-        RuntimeOptions(simulate=True, resource="USB0::SIM::E36312A::INSTR"),
-    ],
-)
-def test_restore_no_hardware_plans_do_not_open_or_report_observed_identity(
-    runtime: RuntimeOptions,
+@pytest.mark.parametrize("simulate", [False, True])
+@pytest.mark.parametrize("confirm", [False, True])
+def test_restore_dry_run_does_not_open_or_report_observed_identity(
+    simulate: bool, confirm: bool
 ) -> None:
     opened = False
 
@@ -492,11 +489,13 @@ def test_restore_no_hardware_plans_do_not_open_or_report_observed_identity(
         opened = True
         raise AssertionError("opener must not be called")
 
+    snapshot = _snapshot()
+    snapshot["outputs"][0]["enabled"] = True
     result = run_restore(
         OperationRequest(
             "restore-from-snapshot",
-            runtime,
-            {"document": _snapshot(), "channel": 1},
+            RuntimeOptions(dry_run=True, simulate=simulate, confirm=confirm),
+            {"document": snapshot, "channel": 1, "restore_output_state": True},
         ),
         opener=forbidden_opener,
     )
@@ -504,6 +503,55 @@ def test_restore_no_hardware_plans_do_not_open_or_report_observed_identity(
     assert opened is False
     assert "reported_identity" not in result
     assert "resolved_identity" not in result
+    actions = [step["action"] for step in result["plan"]["steps"]]
+    assert ("output_on" in actions) is confirm
+
+
+@pytest.mark.parametrize("resource", [
+    "USB0::SIM::E36312A::INSTR",
+    "ASRL1::SIM::PSM2010::INSTR",
+])
+@pytest.mark.parametrize("restore_output_state", [False, True])
+def test_simulate_restore_executes_and_preserves_state_in_same_manager(
+    monkeypatch, resource, restore_output_state
+) -> None:
+    def forbid_real_manager(*args, **kwargs):
+        raise AssertionError("simulator must not create a real VISA manager")
+
+    monkeypatch.setattr("powers_tool_core.connection.create_resource_manager", forbid_real_manager)
+    manager = SimulatedResourceManager()
+    runtime = RuntimeOptions(simulate=True, resource=resource)
+    snapshot = run_core_command(OperationRequest("snapshot", runtime), opener=manager.open_session)
+    snapshot["outputs"][0]["enabled"] = True
+    snapshot["readback"][0]["setpoints"] = {"voltage": 2.0, "current": 0.1}
+    if resource == "ASRL1::SIM::PSM2010::INSTR":
+        snapshot["output_ranges"][0]["range"] = "HIGH"
+        snapshot["readback"][0]["setpoints"]["voltage"] = 10.0
+    else:
+        snapshot["protection_settings"][0]["protection"]["ovp_voltage"] = 5.0
+
+    result = run_restore(
+        OperationRequest(
+            "restore-from-snapshot",
+            RuntimeOptions(simulate=True),
+            {"document": snapshot, "channel": 1, "restore_output_state": restore_output_state},
+        ),
+        opener=manager.open_session,
+    )
+
+    assert result["resource"] == resource
+    assert result["restored_channels"] == [1]
+    assert result["resolved_identity"] == snapshot["resolved_identity"]
+    assert result["reported_identity"] == snapshot["reported_identity"]
+    readback = run_core_command(
+        OperationRequest("snapshot", runtime),
+        opener=manager.open_session,
+    )
+    assert readback["readback"][0] == snapshot["readback"][0]
+    assert readback["protection_settings"][0] == snapshot["protection_settings"][0]
+    assert readback["outputs"][0] == {"channel": 1, "enabled": restore_output_state}
+    if "output_ranges" in snapshot:
+        assert readback["output_ranges"] == snapshot["output_ranges"]
 
 
 @pytest.mark.parametrize("value", ["false", "true", 0, 1, 0.0, 1.0, None, [], {}])

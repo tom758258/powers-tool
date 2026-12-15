@@ -134,6 +134,21 @@ def test_health_check(client: TestClient):
     assert data["status"] == "ok"
     assert data["package"] == "powers-tool-webui"
     assert data["version"] == __version__
+    assert data["runtime_id"]
+    assert client.get("/api/health").json()["runtime_id"] == data["runtime_id"]
+
+
+def test_health_runtime_id_changes_with_job_manager(client: TestClient, monkeypatch):
+    import importlib
+
+    from powers_tool_webui.jobs import JobManager
+
+    app_module = importlib.import_module("powers_tool_webui.app")
+    first = client.get("/api/health").json()["runtime_id"]
+    monkeypatch.setattr(app_module, "job_manager", JobManager())
+    second = client.get("/api/health").json()["runtime_id"]
+    assert first != second
+    assert client.get("/api/health").json()["runtime_id"] == second
 
 
 def test_commands_metadata(client: TestClient):
@@ -859,7 +874,12 @@ def test_post_job_simulate_set(client: TestClient):
 
     job_data = wait_for_job(client, data["job_id"])
     assert job_data["status"] == "finished"
-    assert "operation" in job_data["result"]
+    result = job_data["result"]
+    assert result["state_source"] == "simulate"
+    assert result["hardware_touched"] is False
+    assert result["plan"]["operation"] == {"name": "set"}
+    channel = next(item for item in result["simulation_panel"]["channels"] if item["channel"] == 1)
+    assert channel["setpoints"] == {"voltage": 5.0, "current": 1.0}
 
 
 def test_post_job_simulate_set_accepts_voltage_only(client: TestClient):
@@ -873,7 +893,12 @@ def test_post_job_simulate_set_accepts_voltage_only(client: TestClient):
 
     job_data = wait_for_job(client, response.json()["job_id"])
     assert job_data["status"] == "finished"
-    assert [step["action"] for step in job_data["result"]["steps"]] == ["set_voltage"]
+    result = job_data["result"]
+    assert [step["action"] for step in result["plan"]["steps"]] == ["set_voltage"]
+    assert result["state_source"] == "simulate"
+    assert result["hardware_touched"] is False
+    channel = next(item for item in result["simulation_panel"]["channels"] if item["channel"] == 1)
+    assert channel["setpoints"] == {"voltage": 5.0, "current": 0.05}
     assert job_data["parameters"] == {"channel": 1, "voltage": 5.0}
 
 
@@ -905,7 +930,7 @@ def test_post_job_simulate_apply_preserves_all_channel(client: TestClient, monke
 
     captured: list[Any] = []
 
-    def fake_run_core_command(request, *, stop_requested=None):
+    def fake_run_core_command(request, *, stop_requested=None, opener=None):
         captured.append(request)
         return {"ok": True, "parameters": request.parameters}
 
@@ -933,7 +958,7 @@ def test_adapter_preserves_validated_channel_for_core_requests(monkeypatch: pyte
 
     captured: list[Any] = []
 
-    def fake_run_core_command(request, *, stop_requested=None):
+    def fake_run_core_command(request, *, stop_requested=None, opener=None):
         captured.append(request)
         return {"ok": True}
 

@@ -340,7 +340,7 @@ def test_measure_simulate_json_does_not_create_real_resource_manager(monkeypatch
         "timeout_ms": 5000,
     }
     assert payload["data"]["channel"] == 1
-    assert payload["data"]["measurements"] == {"voltage": 1.1, "current": 0.11}
+    assert payload["data"]["measurements"] == {"voltage": 0.0, "current": 0.0}
     assert captured.err == ""
 
 @pytest.mark.parametrize(
@@ -349,32 +349,32 @@ def test_measure_simulate_json_does_not_create_real_resource_manager(monkeypatch
         (
             "USB0::SIM::E36312A::INSTR",
             "1",
-            {"voltage": 1.1, "current": 0.11},
+            {"voltage": 0.0, "current": 0.0},
         ),
         (
             "USB0::SIM::E36312A::INSTR",
             "2",
-            {"voltage": 2.2, "current": 0.22},
+            {"voltage": 0.0, "current": 0.0},
         ),
         (
             "USB0::SIM::E36312A::INSTR",
             "3",
-            {"voltage": 3.3, "current": 0.33},
+            {"voltage": 0.0, "current": 0.0},
         ),
         (
             "USB0::SIM::EDU36311A::INSTR",
             "1",
-            {"voltage": 1.01, "current": 0.101},
+            {"voltage": 0.0, "current": 0.0},
         ),
         (
             "USB0::SIM::EDU36311A::INSTR",
             "2",
-            {"voltage": 2.02, "current": 0.202},
+            {"voltage": 0.0, "current": 0.0},
         ),
         (
             "USB0::SIM::EDU36311A::INSTR",
             "3",
-            {"voltage": 3.03, "current": 0.303},
+            {"voltage": 0.0, "current": 0.0},
         ),
     ],
 )
@@ -445,7 +445,7 @@ def test_measure_simulate_model_driver_logs_channel_list_scpi_to_stderr(
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
-    assert payload["data"]["measurements"] == {"voltage": 2.2, "current": 0.22}
+    assert payload["data"]["measurements"] == {"voltage": 0.0, "current": 0.0}
     assert "USB0::SIM::E36312A::INSTR SCPI >> *IDN?" in captured.err
     assert "USB0::SIM::E36312A::INSTR SCPI >> MEAS:VOLT? (@2)" in captured.err
     assert "USB0::SIM::E36312A::INSTR SCPI >> MEAS:CURR? (@2)" in captured.err

@@ -1,5 +1,6 @@
 import pytest
 
+from powers_tool_core.command_runner import run_core_command
 from powers_tool_core.core import CommandCancelled, CoreExecutionError, CoreValidationError, OperationRequest, RuntimeOptions
 from powers_tool_core.ramp_list import (
     RAMP_LIST_KIND,
@@ -8,6 +9,7 @@ from powers_tool_core.ramp_list import (
     RAMP_LIST_VERSION_V4,
     run_ramp_list,
 )
+from powers_tool_core.testing.simulator import SimulatedResourceManager
 
 
 class FakeSession:
@@ -1054,8 +1056,8 @@ def test_e3646a_ramp_list_simulate_and_real_execution() -> None:
         parameters={"document": doc},
         runtime=RuntimeOptions(resource="ASRL1::SIM::E3646A::INSTR", dry_run=False, simulate=True)
     )
-    data_sim = run_ramp_list(req_sim, opener=lambda *args, **kwargs: E3646AFakeSession(), sleep=lambda seconds: None)
-    assert data_sim["status"] == "planned"
+    data_sim = run_ramp_list(req_sim, sleep=lambda seconds: None)
+    assert data_sim["status"] == "completed"
 
     req_real = OperationRequest(
         command="ramp-list",
@@ -1071,3 +1073,49 @@ def test_e3646a_ramp_list_simulate_and_real_execution() -> None:
     assert "VOLT 1" in session.writes
     assert "VOLT 1.5" in session.writes
     assert not any("(@" in w for w in session.writes)
+
+@pytest.mark.parametrize("resource", [
+    "USB0::SIM::E36312A::INSTR",
+    "USB0::SIM::EDU36311A::INSTR",
+    "ASRL1::SIM::E3646A::INSTR",
+    "ASRL1::SIM::PSM2010::INSTR",
+])
+def test_stateful_simulated_ramp_list_and_cancel(resource):
+    manager = SimulatedResourceManager()
+    runtime = RuntimeOptions(resource=resource, simulate=True)
+    doc = v5_document(
+        v5_segment(start_voltage=0.5, stop_voltage=1.5, delay_ms=10),
+        enable_output=True,
+    )
+    request = OperationRequest("ramp-list", runtime, {"document": doc})
+    result = run_core_command(request, opener=manager.open_session, sleep=lambda _: None)
+    assert result["status"] == "completed"
+    assert result["completed_loops"] == 1
+
+    def query(command, channel):
+        return run_core_command(
+            OperationRequest(command, runtime, {"channel": channel}),
+            opener=manager.open_session,
+        )
+
+    assert query("readback", 1)["channels"][0]["setpoints"] == {
+        "voltage": 1.5, "current": 0.1,
+    }
+    assert query("output-state", 1)["output_enabled"] is True
+
+    cancelled = False
+
+    def cancel_during_delay(_seconds):
+        nonlocal cancelled
+        cancelled = True
+
+    with pytest.raises(CommandCancelled) as raised:
+        run_core_command(
+            request,
+            opener=manager.open_session,
+            sleep=cancel_during_delay,
+            stop_requested=lambda: cancelled,
+        )
+    assert raised.value.data["status"] == "cancelled"
+    outputs = query("output-state", "all")["outputs"]
+    assert outputs and all(output["enabled"] is False for output in outputs)

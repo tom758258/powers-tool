@@ -376,7 +376,7 @@ output state。
 | `validate-readonly` | 執行一次唯讀診斷。 |
 | `log` | 將有界的唯讀 telemetry 寫入 CLI-owned CSV/JSONL files。 |
 | `set` | 設定電壓/電流而不啟用輸出。 |
-| `output-on` / `output-off` | 在接受的 exact LIVE scope 上啟用或停用輸出；dry-run 與 simulator 預覽仍可用。 |
+| `output-on` / `output-off` | 在接受的 exact LIVE scope 上啟用或停用輸出；仍可使用 dry-run 預覽及 simulator 執行。 |
 | `safe-off` | 使用支援的安全路徑關閉輸出。 |
 | `capabilities` | 使用 `--model` 離線檢查型號 capabilities，或檢查選定 resource。 |
 
@@ -384,7 +384,7 @@ output state。
 
 ## 無硬體檢查
 
-Dry-run 與 simulator 命令不會開啟真實 VISA 硬體。當命令需要 model-specific
+Dry-run 與 simulator 命令不會開啟真實 VISA 硬體。Dry-run 僅規劃命令；`--simulate` 會在隔離的模擬器執行支援的命令。每次獨立 CLI 執行均從預設模擬狀態開始；若要跨命令保留狀態，請使用 simulate Worker 或 WebUI runtime。模擬輸出與量測不是實機量測，也不代表 LIVE 驗證。當命令需要 model-specific
 planning 時，請以 `--model` 傳入 canonical 的 simulation/dry-run model ID，或使用
 deterministic SIM resource，例如 `USB0::SIM::E36312A::INSTR`：
 

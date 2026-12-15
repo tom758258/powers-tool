@@ -523,12 +523,14 @@ def _run_restore_from_snapshot(args: argparse.Namespace) -> int:
     if args.json:
         emit_json_success(command=args.command, execution=execution, request=request, data=data)
         return 0
-    if args.dry_run or args.simulate:
+    if args.dry_run:
         _print_scpi_plan(data["plan"], mode=_mode_for_args(args), dry_run=args.dry_run)
         return 0
+    if args.simulate:
+        print("Simulation result (no hardware touched)")
     _emit_text_lines(
         cli_rendering.format_restore_from_snapshot_success(
-            args.resource,
+            data["resource"],
             data["restored_channels"],
         )
     )

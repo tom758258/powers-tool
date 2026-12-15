@@ -185,6 +185,7 @@ async def health_check():
         "status": "ok",
         "package": "powers-tool-webui",
         "version": WEBUI_VERSION,
+        "runtime_id": job_manager.runtime_id,
         "hardware_locked": job_manager.is_hardware_locked(),
         "active_job": job_manager.active_job_id,
     }
@@ -415,13 +416,27 @@ async def _execute_job_background(job_id: str):
         if job.requires_hardware_lock:
             async with job_manager.hardware_io():
                 result = await asyncio.to_thread(execute_job_command, job)
+        elif job.runtime.get("simulate") and not job.runtime.get("dry_run"):
+            async with job_manager.simulation_io():
+                if job.cancel_requested:
+                    raise CommandCancelled("simulation cancelled before execution")
+                result = await asyncio.to_thread(execute_job_command, job)
         else:
             result = await asyncio.to_thread(execute_job_command, job)
         if job.cancel_requested:
-            if job.command in {"ramp", "ramp-list", "sequence"} and job.requires_hardware_lock:
+            if job.command in {"ramp", "ramp-list", "sequence"} and (
+                job.requires_hardware_lock
+                or (job.runtime.get("simulate") and not job.runtime.get("dry_run"))
+            ):
+                late_message = (
+                    "Cancellation arrived after the simulated workflow had completed; "
+                    "simulated output-off cleanup was not confirmed."
+                    if job.runtime.get("simulate")
+                    else "Cancellation arrived after the VISA session had closed"
+                )
                 await job_manager.fail_job(
                     job_id,
-                    "Cancellation arrived after the VISA session had closed",
+                    late_message,
                     code="cleanup_failed",
                     result={
                         "status": "failed",
@@ -429,7 +444,11 @@ async def _execute_job_background(job_id: str):
                         "cleanup": [{
                             "operation": "workflow_safe_off",
                             "status": "failed",
-                            "message": "cancellation arrived after the VISA session had closed",
+                            "message": (
+                                late_message
+                                if job.runtime.get("simulate")
+                                else "cancellation arrived after the VISA session had closed"
+                            ),
                         }],
                         "partial_result": result,
                     },

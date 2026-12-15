@@ -93,7 +93,7 @@ PSM-2010 不支援 Powers trigger workflows。
 
 ## No-Hardware Planning Identity 對照表
 
-Dry-run 與 simulate planning 不會開啟真實 VISA hardware。Model-specific
+Dry-run 與 simulate 不會開啟真實 VISA hardware。Dry-run 僅規劃，不變更狀態；simulate 在各型號隔離的模擬狀態中執行支援的命令。模擬支援不會授予或擴大 Product LIVE 支援。Model-specific
 no-hardware commands 需要明確的 planning identity 或已知的 deterministic
 SIM resource。Fake 或看似真機的 resource strings 是 placeholder，不得暗示
 model identity。
