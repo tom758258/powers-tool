@@ -44,6 +44,8 @@
 - Validation scripts retain minimal artifacts by default, with detailed
   diagnostics available through `-DebugArtifacts`. CI separates focused
   Windows validation and packaging smoke from formal release acceptance.
+- Updates Desktop application icons (PNG and ICO) for improved transparency
+  and visual clarity.
 
 ### Fixed
 
