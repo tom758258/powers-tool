@@ -571,11 +571,11 @@ PSM-2010 的 CH1 卡片會額外顯示目前實際 LOW/HIGH 輸出檔位的唯�
 <tbody>
 <tr>
 <td>立即（Immediate）</td>
-<td>STEP 觸發（Trigger step）／LIST 觸發（Trigger list）在送出 <code>INIT</code> 時開始，因此不使用立即觸發（Fire now）。</td>
+<td>STEP 觸發（Trigger step）／LIST 觸發（Trigger list）在送出 <code>INIT</code> 時開始，因此不使用命令表單的立即觸發（Fire now）或 LIST 工作流程編輯器的觸發（Fire）。</td>
 </tr>
 <tr>
 <td>BUS + 等待完成（Wait complete）</td>
-<td>必須在同一命令使用立即觸發（Fire now）。</td>
+<td>必須在同一命令勾選相應控制項：命令表單的立即觸發（Fire now），或 LIST 工作流程編輯器的觸發（Fire）。</td>
 </tr>
 <tr>
 <td>LIST 非同步持續執行</td>
@@ -585,7 +585,7 @@ PSM-2010 的 CH1 卡片會額外顯示目前實際 LOW/HIGH 輸出檔位的唯�
 </table>
 <h4 id="完成脈衝">完成脈衝</h4>
 <ul>
-<li>完成脈衝控制及序列（Sequence）的觸發脈衝（Trigger pulse）動作可能暫時改變觸發與後面板接腳設定。</li>
+<li>短暫開啟輸出（Cycle output）命令表單的完成時送出觸發脈衝（Trigger pulse when finished）核取方塊等完成脈衝控制，以及序列（Sequence）的觸發脈衝（Trigger pulse）動作，可能暫時改變觸發與後面板接腳設定。</li>
 <li>後面板接腳（Rear pins）不是輸出通道。</li>
 <li>目前支援的脈衝工作流程限 E36312A。</li>
 </ul>
@@ -691,17 +691,17 @@ PSM-2010 的 CH1 卡片會額外顯示目前實際 LOW/HIGH 輸出檔位的唯�
 <thead>
 <tr>
 <th>模式</th>
-<th>規劃選擇</th>
+<th>選擇欄位與可選項目</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>模擬（Simulate）</td>
-<td>僅實體規劃型號。</td>
+<td>模擬型號（Simulation model）：僅實體型號。</td>
 </tr>
 <tr>
 <td>規劃（Dry-run）</td>
-<td>實體規劃型號或規劃設定檔。</td>
+<td>規劃目標（Planning target）：實體型號或規劃設定檔。</td>
 </tr>
 </tbody>
 </table>

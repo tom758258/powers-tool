@@ -404,13 +404,13 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 
 | 觸發條件 | 行為 |
 | --- | --- |
-| 立即（Immediate） | STEP 觸發（Trigger step）／LIST 觸發（Trigger list）在送出 `INIT` 時開始，因此不使用立即觸發（Fire now）。 |
-| BUS + 等待完成（Wait complete） | 必須在同一命令使用立即觸發（Fire now）。 |
+| 立即（Immediate） | STEP 觸發（Trigger step）／LIST 觸發（Trigger list）在送出 `INIT` 時開始，因此不使用命令表單的立即觸發（Fire now）或 LIST 工作流程編輯器的觸發（Fire）。 |
+| BUS + 等待完成（Wait complete） | 必須在同一命令勾選相應控制項：命令表單的立即觸發（Fire now），或 LIST 工作流程編輯器的觸發（Fire）。 |
 | LIST 非同步持續執行 | 必須勾選目前工作區的控制項：命令表單的保留設定（Leave configured），或工作流程編輯器的保留觸發設定（Leave configured），避免執行中還原 Trigger/LIST 設定。 |
 
 #### 完成脈衝
 
-- 完成脈衝控制及序列（Sequence）的觸發脈衝（Trigger pulse）動作可能暫時改變觸發與後面板接腳設定。
+- 短暫開啟輸出（Cycle output）命令表單的完成時送出觸發脈衝（Trigger pulse when finished）核取方塊等完成脈衝控制，以及序列（Sequence）的觸發脈衝（Trigger pulse）動作，可能暫時改變觸發與後面板接腳設定。
 - 後面板接腳（Rear pins）不是輸出通道。
 - 目前支援的脈衝工作流程限 E36312A。
 
@@ -479,10 +479,10 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 
 在裝置選項（Device options）選擇不使用硬體的模式。
 
-| 模式 | 規劃選擇 |
+| 模式 | 選擇欄位與可選項目 |
 | --- | --- |
-| 模擬（Simulate） | 僅實體規劃型號。 |
-| 規劃（Dry-run） | 實體規劃型號或規劃設定檔。 |
+| 模擬（Simulate） | 模擬型號（Simulation model）：僅實體型號。 |
+| 規劃（Dry-run） | 規劃目標（Planning target）：實體型號或規劃設定檔。 |
 
 兩者都會停用 VISA 資源、掃描、序列埠設定與即時資料，不開啟或鎖定真實硬體。
 
