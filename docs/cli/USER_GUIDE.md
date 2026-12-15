@@ -45,12 +45,16 @@ For an already-installed command, replace `.\powers-tool.exe` with
 powers-tool --version
 ```
 
+### VISA backend
+
 Normal Product use leaves `--backend` unset and explicitly uses System VISA
 through IVI (`@ivi`). A missing IVI runtime fails without fallback, regardless
 of `PYVISA_LIBRARY`. Use `--backend @py` to explicitly select the included
 PyVISA-py backend. Loading it does not itself grant Product support. Only E36312A and EDU36311A
 over TCPIP + PyVISA-py (`@py`) have Product-open scopes,
-with individually validated Sequence and Trigger subfeatures. USB + `@py`
+with individually validated Sequence and Trigger subfeatures.
+
+USB + `@py`
 remains closed. Specifying another backend does not unlock Product support; unsupported
 model, command, transport, backend, or feature combinations still fail closed.
 For command-specific options, run `powers-tool <command> --help`.
@@ -167,37 +171,56 @@ Please note:
 
 ## Finite Workflow Loops
 
-Ramp accepts either `--channel N` or `--channels N,N`, but not both. A
-multi-channel Ramp applies the same current and voltage path to every selected
-channel in model channel order. Progress and completion pulses count logical
-voltage steps, after all selected channels finish; the existing single-channel
-command remains compatible.
+### Channel selection
 
-Ramp, Ramp List, and Sequence accept `--loop-count N`. The value is the total
-number of complete executions: 1 is the normal single run, 2 restarts once,
-and 10,000 is the maximum. Values outside the strict integer range 1 through 10,000
-are rejected. For Ramp List and Sequence files, an explicit CLI value wins;
-otherwise the file value is used, then 1 for older supported file versions.
+Ramp accepts either `--channel N` or `--channels N,N`, but not both. Multi-channel Ramp applies the same current and voltage path to every selected channel in model channel order.
 
-Ramp List v5 is the current file format. Each Segment uses `channels` and may
-select a different channel combination. Selected channels share that Segment's
-current and voltage path and advance in lockstep; v2/v3/v4 files with one
-`channel` per Segment remain supported.
+Progress and completion pulses count logical voltage steps, after all selected channels finish; the existing single-channel command remains compatible.
 
-Ramp can pulse after every step, after each complete Ramp iteration, or once
-after all loops. Ramp List can pulse after every step, after each Segment, or
-once after all loops. Loop-complete pulse timing requires at least two total
-executions. Sequence keeps its existing per-Step `trigger-pulse` action and
-does not add a top-level completion pulse.
+### Loop count
+
+Ramp, Ramp List, and Sequence accept `--loop-count N`, the total number of complete executions.
+
+| Value | Behavior |
+| --- | --- |
+| 1 | Normal single run |
+| 2 | Restarts once |
+| 10,000 | Maximum total executions |
+
+Values outside the strict integer range 1 through 10,000 are rejected. For Ramp List and Sequence files, the precedence is:
+
+1. Explicit CLI value.
+2. File value.
+3. 1 for older supported file versions.
+
+### Ramp List document format
+
+Ramp List v5 is the current file format. Each Segment uses `channels` and may select a different channel combination. Selected channels share that Segment's current and voltage path and advance in lockstep.
+
+v2/v3/v4 files with one `channel` per Segment remain supported.
+
+### Completion pulses
+
+| Workflow | Timing |
+| --- | --- |
+| Ramp | Every logical step, each complete Ramp iteration, or once after all loops |
+| Ramp List | Every logical step, each Segment, or once after all loops |
+| Sequence | Existing per-Step `trigger-pulse` action; no top-level completion pulse |
+
+Loop-complete pulse timing requires at least two total executions.
 
 ## E3646A RS-232 / ASRL
 
 E3646A Product LIVE support is limited to ASRL / RS-232 with a system VISA
 backend. Serial overrides are optional: when a setting is omitted, Powers Tool
 leaves the corresponding VISA setting unchanged. Consult the [Product LIVE exact-scope matrix](../core/supported-models.md#product-live-exact-scope-matrix)
-for the current command inventory. `identify` and `verify` are diagnostics only
+for the current command inventory.
+
+`identify` and `verify` are diagnostics only
 and do not open another command. Protection, trigger, snapshot/restore,
 completion pulses, and native LIST are not Product-open for E3646A.
+
+### Output and workflow limits
 
 E3646A uses `INST:NSEL` channel preselection for setpoint writes and readbacks.
 `OUTP ON/OFF` is a global output enable/disable on this model, so output
@@ -205,6 +228,8 @@ enable/disable actions can affect the instrument output state globally.
 E3646A `ramp-list` and `sequence` are software workflows, not native LIST.
 Sequence accepts only supported read-only/output steps; protection, trigger,
 snapshot, restore, native LIST, and completion-pulse steps are rejected.
+
+### Resource and serial configuration
 
 Set the ASRL resource once per PowerShell session:
 
@@ -237,6 +262,8 @@ powers-tool verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --serial-baud-rat
 `--serial-remote` sends `SYST:REM`. `--serial-local-on-close` best-effort
 sends `SYST:LOC` during cleanup. These affect remote/local state and are sent
 only when explicitly requested.
+
+### Read-only examples
 
 Useful read/status examples:
 
@@ -354,9 +381,11 @@ and may also affect other behavior that is already armed for BUS trigger.
 completion and whether trigger/LIST configuration is restored; use them only
 when the intended trigger lifecycle is understood.
 
+### Output enabling
+
 Ramp and Ramp List do not enable output unless their explicit output-enable
 option is selected. When output enabling is selected, the workflow stages the
-required setpoint before enabling output. Normal completion leaves outputs that
+required setpoint before enabling output. **Safety:** Normal completion leaves outputs that
 the workflow enabled ON; turn them off explicitly when the test is finished.
 Omitting output enabling preserves the prior output state.
 

@@ -38,10 +38,14 @@ powers-tool-<version>-windows-x64.zip
 powers-tool --version
 ```
 
+### VISA 後端
+
 正常 Product 使用不設定 `--backend`，並明確透過 IVI（`@ivi`）使用 System VISA。
 IVI runtime 無法載入時會失敗，不會 fallback，也不受 `PYVISA_LIBRARY` 覆寫。
 使用 `--backend @py` 明確選擇內附的 PyVISA-py backend；可載入不等於無條件
-取得 Product 支援。只有 E36312A 與 EDU36311A 的 TCPIP + `@py` 開放已接受的
+取得 Product 支援。
+
+只有 E36312A 與 EDU36311A 的 TCPIP + `@py` 開放已接受的
 精確命令及個別驗證的 Sequence／Trigger features。USB + `@py` 仍不支援。
 指定其他 backend 不會解鎖 Product support；不支援的 model、command、
 transport、backend 或 feature 組合仍會 fail closed。各命令的專屬選項請使用
@@ -152,23 +156,43 @@ $env:POWERS_TOOL_ASRL_RESOURCE = "ASRL1::INSTR"
 
 ## 有限工作流程迴圈
 
-Ramp 接受 `--channel N` 或 `--channels N,N`，但不可同時使用。多通道 Ramp 會依
-型號通道順序，將相同電流與電壓路徑套用到所有所選通道；progress 與 completion
-pulse 會在所有通道完成後，以 logical voltage step 計算。既有單通道命令保持相容。
+### 通道選擇
 
-Ramp、Ramp List 與 Sequence 接受 `--loop-count N`。這個值代表完整執行次數：
-`1` 是一般單次執行，`2` 代表重新執行一次，最大值為 `10,000`。小於 `1`、
-大於 `10,000` 或不是嚴格整數的值都會被拒絕。對 Ramp List 與 Sequence 文件，
-明確提供的 CLI 值優先；否則使用文件值，再以舊版支援文件的預設值 `1` 收尾。
+Ramp 接受 `--channel N` 或 `--channels N,N`，但不可同時使用。多通道 Ramp 會依型號通道順序，將相同電流與電壓路徑套用到所有所選通道。
 
-Ramp List v5 是目前的文件格式。每個 Segment 使用 `channels`，而且可選擇不同的通道
-組合；所選通道共用該 Segment 的電流與電壓路徑，並以 lockstep 前進。使用單一
-`channel` 的 v2/v3/v4 文件仍可載入與執行。
+進度與完成脈衝會在所有通道完成後，以 logical voltage step 計算。既有單通道命令保持相容。
 
-Ramp 可在每個 logical step、每個完整 Ramp iteration，或所有 loops 完成後發送
-completion pulse。Ramp List 可在每個 logical step、每個 Segment，或所有 loops 完成後
-發送 pulse；loop-complete timing 至少需要兩次執行。Sequence 維持既有的 per-Step
-`trigger-pulse` action，沒有 top-level completion pulse。
+### 迴圈次數
+
+Ramp、Ramp List 與 Sequence 接受 `--loop-count N`，代表完整執行的總次數。
+
+| 值 | 行為 |
+| --- | --- |
+| 1 | 一般單次執行 |
+| 2 | 重新執行一次 |
+| 10,000 | 最大總執行次數 |
+
+小於 1、大於 10,000 或不是嚴格整數的值都會被拒絕。Ramp List 與 Sequence 文件的取值順序如下：
+
+1. 明確提供的 CLI 值。
+2. 文件值。
+3. 舊版支援文件的預設值 1。
+
+### Ramp List 文件格式
+
+Ramp List v5 是目前的文件格式。每個 Segment 使用 `channels`，而且可選擇不同的通道組合；所選通道共用該 Segment 的電流與電壓路徑，並以 lockstep（同步步進）前進。
+
+使用單一 `channel` 的 v2/v3/v4 文件仍可載入與執行。
+
+### 完成脈衝
+
+| 工作流程 | 脈衝時機 |
+| --- | --- |
+| Ramp | 每個邏輯步驟、每個完整 Ramp iteration，或所有迴圈完成後一次 |
+| Ramp List | 每個邏輯步驟、每個 Segment，或所有迴圈完成後一次 |
+| Sequence | 既有的 per-Step `trigger-pulse` action，沒有 top-level completion pulse |
+
+Loop-complete timing 至少需要兩次執行.
 
 ## E3646A RS-232 / ASRL
 
@@ -176,16 +200,24 @@ E3646A 的 Product LIVE 支援僅限 ASRL／RS-232 transport 與 system VISA bac
 Serial overrides 都是選用設定；省略某個欄位時，Powers Tool 會保留對應的 VISA
 設定。目前
 可用的 command inventory 請以 [Product LIVE exact-scope matrix](../core/supported-models.zh-TW.md#product-live-exact-scope-matrix)
-為準。`identify` 與 `verify` 僅是 diagnostic，不會開啟其他 command。Protection、
+為準。
+
+`identify` 與 `verify` 僅是 diagnostic，不會開啟其他 command。Protection、
 Trigger、Snapshot、Restore、completion pulses 與 native LIST 不屬於 E3646A 的
-Product-open scope。執行任何 E3646A 實機輸出命令前，請確認實體接線已檢查完成，且要求的
+Product-open scope。
+
+執行任何 E3646A 實機輸出命令前，請確認實體接線已檢查完成，且要求的
 電壓/電流限制對連接負載是安全的。E3646A 使用 `INST:NSEL` 做通道預選；`OUTP ON/OFF`
 是全域輸出啟用/停用行為，即使命令接受通道參數，啟用或停用輸出仍可能影響
 儀器整體輸出狀態。
 
+### 輸出與工作流程限制
+
 E3646A 的 `ramp-list` 與 `sequence` 是 software workflows，不是 native LIST。
 Sequence 只允許目前支援的 read-only/output steps；Protection、Trigger、
 Snapshot、Restore、native LIST 與 completion-pulse steps 不支援。
+
+### 資源及序列埠設定
 
 每個 PowerShell 工作階段設定一次 ASRL 資源：
 
@@ -212,6 +244,8 @@ powers-tool verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --serial-baud-rat
 ```
 
 `--serial-remote` 會發送 `SYST:REM`。`--serial-local-on-close` 會在清理時盡最大努力發送 `SYST:LOC`。這些設定會影響遠端/本機狀態，且僅在明確要求時才會發送。
+
+### 唯讀範例
 
 實用的唯讀/狀態範例：
 
@@ -313,12 +347,18 @@ protection state，因此在實機使用前，請先檢查 snapshot 並預覽 re
 
 Native Trigger STEP/LIST 與 rear-panel pulse 都是具有 exact model/connection scope
 的進階操作。在 E36312A 上，BUS `*TRG` 是 instrument-wide，可能同時影響其他已經
-arm 為 BUS trigger 的行為。`Wait complete` 與 `Leave configured` 會影響命令是否
+arm 為 BUS trigger 的行為。
+
+`Wait complete` 與 `Leave configured` 會影響命令是否
 等待完成，以及 trigger/LIST configuration 是否恢復；只有在了解預期 trigger
 lifecycle 時才使用。
 
+### 輸出啟用
+
 Ramp 與 Ramp List 不會自行啟用 output，除非明確選擇 output-enable 選項。啟用後，
-workflow 會先套用必要的 setpoint，再啟用 output。正常完成時，由 workflow 啟用的
+workflow 會先套用必要的 setpoint，再啟用 output。
+
+**安全注意：** 正常完成時，由 workflow 啟用的
 output 會保持 ON；測試結束後請明確關閉。未啟用 output-enable 時會保留原本的
 output state。
 
@@ -395,7 +435,9 @@ model 與連線 IDN model 不符，命令會在 setup 或 write SCPI 前失敗�
 `--model` 不是 feature unlock。不支援的 model、command、mode、connection、backend 或
 feature 組合都會 fail closed。Product LIVE support 以偵測到的 model、command、
 transport、backend 與 required feature 為 exact scope；missing 或 pending scope 都會
-fail closed。Feature family 或 no-hardware plan 不代表該 family 中每個命令都是
+fail closed。
+
+Feature family 或 no-hardware plan 不代表該 family 中每個命令都是
 product-open。請參閱 [exact matrix](../core/supported-models.zh-TW.md#product-live-exact-scope-matrix)。
 
 ## 常見問題

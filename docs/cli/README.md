@@ -126,7 +126,9 @@ Parser construction binds explicit runner callables. Command-family modules
 import shared argparse primitives directly from `powers_tool_cli.cli_parser`
 and receive only their own execution callback; parsed argparse Namespaces do
 not carry the top-level `powers_tool_cli.cli` module or another service-locator
-object. Command handlers, parser registration, and request mapping remain
+object.
+
+Command handlers, parser registration, and request mapping remain
 owned by their command-family modules; `cli.py` is the composition root rather
 than a re-export facade.
 
@@ -134,7 +136,9 @@ The CLI owns argument parsing, request mapping, human and machine rendering,
 JSON/JSONL envelopes, exit-code mapping, and top-level composition. The three
 retained root handlers above remain implemented by `cli.py`. Core owns
 IDN/model resolution, capability metadata, exact live-support admission, driver
-selection, and model-specific execution. `validate-readonly` uses the narrow
+selection, and model-specific execution.
+
+`validate-readonly` uses the narrow
 `powers_tool_core.readonly.run_validate_readonly()` adapter boundary; it is not
 added to `COMMAND_CONTRACTS` or shared command routing. A model that supports
 an existing command contract is integrated in Core without a new concrete
@@ -172,7 +176,9 @@ installation and PyVISA loadability do not themselves grant Product support;
 model-aware live execution still requires an exact Product-open `model +
 command + transport + backend + required feature` scope. No current
 Product-open exact scope uses `pyvisa_bt`, so model-aware Product live execution
-with `--backend "@bt"` fails closed. The packaged `powers-tool.exe` includes
+with `--backend "@bt"` fails closed.
+
+The packaged `powers-tool.exe` includes
 PyVISA-py without optional USB or serial dependencies. It does not bundle
 `pyvisa_bt` or a BT runtime or service.
 
@@ -348,7 +354,9 @@ must remain beneath `.tmp_tests`. By default each executed target retains only
 `shareable/report.json` and `shareable/summary.md` under its own run/target
 directory, with all case assertions embedded in the JSON report. `-Target all`
 does not add an aggregate report; `-Suite deep` retains reports only for its
-representative targets. Optional `-DebugArtifacts` retains private raw
+representative targets.
+
+Optional `-DebugArtifacts` retains private raw
 JSON/stdout/stderr and redacted per-command shareable evidence. CLI command
 outputs are normally captured in memory; sequence/snapshot files are temporary.
 
@@ -365,7 +373,9 @@ only the redacted `shareable/report.json` and `shareable/summary.md`
 remain under the live run directory. Necessary CSV/JSONL, snapshot, trigger,
 and other temporary files are checked before removal. External CLI preflight
 results are included in the live report rather than preserved as a second
-minimal report tree. Pass `-DebugArtifacts` to keep original `private/`
+minimal report tree.
+
+Pass `-DebugArtifacts` to keep original `private/`
 and detailed redacted `shareable/` diagnostics. Ordinary PASS/FAIL always
 retains reviewable reports; failure to generate a valid shareable pair fails
 closed with only `private/error-summary.md` inside that run. Neither
@@ -551,6 +561,7 @@ The complete Product-open command inventory remains the
 Only exact commands in that matrix are opened for normal LIVE use on those
 connections. E3646A and PSM-2010 live use remains restricted to ASRL /
 RS-232 + system VISA; their USB and LAN paths remain outside the current scope.
+
 PSM-2010 is Product-open for the exact 23 model-aware commands listed in the
 Core Product matrix.
 Sequence actions and Trigger Step/List sources are also exact feature-policy
@@ -591,7 +602,9 @@ Output-family commands, `ramp-list`, `sequence`, `protection-set`,
 `--dry-run` and `--simulate` mode. In these no-hardware planning paths,
 `--model` supplies a canonical physical planning ID such as
 `keysight-e36312a`. Supported dry-run commands also expose
-`--profile generic-scpi` for separate nonphysical planning. The fields are
+`--profile generic-scpi` for separate nonphysical planning.
+
+The fields are
 mutually exclusive. Simulator mode accepts only a physical planning model or
 a known deterministic simulator resource such as
 `USB0::SIM::E36312A::INSTR`.
@@ -636,10 +649,13 @@ uv run powers-tool set --model keysight-e36312a --resource "$env:POWER_USB_RESOU
 
 This requires the connected `*IDN?` model to be `E36312A`.
 
+### Planning models and profiles
+
 Accepted physical planning IDs are defined by Core Product-active metadata and
 documented in [Supported Models](../core/supported-models.md). In `--simulate`
 mode, `--model` can derive the matching deterministic simulator resource. The
 separate `generic-scpi` profile is dry-run-only and is not a live expected model.
+
 If both `--model` and a SIM resource are provided, their models must match.
 Unsupported models, including EDU36311A, do not expose trigger
 dry-run or simulator behavior.
@@ -650,13 +666,17 @@ the resolved planning identity: E3646A expands `all` to CH1 and CH2 and
 rejects CH3; PSM-2010 uses CH1; E36312A and EDU36311A expand to CH1, CH2, and CH3;
 `generic-scpi` conservatively allows CH1 only.
 
+### Model-specific workflows
+
 Trigger/native LIST workflows are E36312A-only. EDU36311A supports
 read-only, output, and protection workflows, but trigger/native LIST,
 `snapshot`, and `restore-from-snapshot` are disabled in live, simulate, and
 dry-run. E3646A supports RS-232 read-only/output workflows plus software `ramp-list` and
 step-limited software `sequence`; those workflows are not native LIST support
 and reject unsupported protection, trigger, snapshot, restore, native LIST,
-and completion-pulse sequence steps. E36103B and E36232A are not active
+and completion-pulse sequence steps.
+
+E36103B and E36232A are not active
 supported models and are rejected as planning models and live expected-model
 guards. If live `*IDN?` reports either model, model-aware commands reject the
 instrument instead of falling back to `GenericScpiPowerSupply`; `verify` and
@@ -666,7 +686,9 @@ Real CLI measurement keeps generic instruments on channel 1. E36312A and
 EDU36311A channels 2 and 3 use IDN-selected channel-list measurement queries.
 Real CLI `set` is supported for E36312A and EDU36311A channels 1, 2, and 3,
 and for E3646A RS-232 / ASRL channels 1 and 2. It accepts
-`--voltage`, `--current`, or both. Omitted setpoints are left unchanged; when
+`--voltage`, `--current`, or both.
+
+Omitted setpoints are left unchanged; when
 both are supplied, it writes the current limit before voltage. It does not
 enable output.
 
@@ -674,15 +696,20 @@ For all active models, `--voltage` is the output voltage setpoint and
 `--current` is the output current limit/current setting. Core publishes
 official programming-range metadata from the model manuals: E36312A and
 EDU36311A use fixed channel ranges, while E3646A has LOW/P8V and HIGH/P20V
-range-dependent voltage/current-limit ranges. This metadata does not add a new
+range-dependent voltage/current-limit ranges.
+
+This metadata does not add a new
 CLI range selector, does not silently round or truncate setpoints, and does
 not implement hard decimal-place rejection.
+
+### Exact live support
 
 Product LIVE support is command-exact, not feature-family-wide. See the
 [Product LIVE exact-scope matrix](../core/supported-models.md#product-live-exact-scope-matrix).
 The `output-on`, `measure-all`, `trigger-pulse`, `trigger-fire`, `log`,
 resource-backed `doctor`, and `restore-from-snapshot` scopes are Product-open
 only for the exact model/transport/backend combinations in that matrix.
+
 Other combinations remain fail-closed. Accepted commands
 such as `set`, `output-off`, `safe-off`, `apply`, `ramp`, and model-appropriate
 read/protection/trigger commands still require an exact accepted
@@ -701,11 +728,15 @@ execute through shared core runners. The CLI still owns argparse handling,
 human text output, JSON success/error envelopes, `--save-json`, and exit-code
 mapping.
 
+### Snapshot and Restore
+
 `snapshot` produces a schema-2 `powers-tool-snapshot` document with raw
 manufacturer/model/serial/firmware under `reported_identity` and canonical
 `vendor_id`/`model_id` under `resolved_identity`. `restore-from-snapshot`
 accepts only that versioned document; legacy, unversioned, and arbitrary
-CLI-envelope documents are rejected. `snapshot --snapshot-json PATH` writes
+CLI-envelope documents are rejected.
+
+`snapshot --snapshot-json PATH` writes
 the raw persisted snapshot, while `--json --save-json PATH` writes the full
 CLI schema-2 envelope. The paths must differ when both options are used. No
 model identity is recovered from a bare reported model string.
@@ -716,7 +747,9 @@ setpoints are finite numbers. A value such as `"false"` is rejected rather
 than treated as enabled or disabled. `outputs`, `readback`, and
 `protection_settings` must be non-empty and contain exactly the same channels;
 a protection record remains required when all of its optional protection
-values are null. Incomplete documents are rejected rather than partially
+values are null.
+
+Incomplete documents are rejected rather than partially
 restored. CLI `--channel 1` is parsed to an integer before Core validation,
 while raw Core/JSON numeric strings are rejected; exact `--channel all`
 remains available only for commands that support all-channel selection.
@@ -727,22 +760,30 @@ schema-2 snapshot document (directly or as saved CLI envelope data). It ignores 
 0.05 V measured voltage, and 0.01 A measured current, and exits `3` when
 differences are found.
 
+### Ramp channel selection
+
 `ramp` accepts exactly one of `--channel N` or `--channels N,N`. All selected
 channels share the same current and voltage parameters and advance in
 canonical channel order as one lockstep logical voltage step. The legacy
 single-channel form remains unchanged. Ramp sets current limit first, then
 steps voltage from `--start-voltage` to the exact `--stop-voltage`; it does not
 turn output on or off unless `--enable-output` is supplied and always uses
-software setpoint steps. E3646A and EDU36311A real `ramp` do not support
+software setpoint steps.
+
+E3646A and EDU36311A real `ramp` do not support
 completion-pulse options. `set`, `apply`, `output-on`, `output-off`, and
 `ramp` accept `--settle-ms` and `--verify-after-write`; verification failures
 return JSON error code `verification_failed` and exit `3`.
+
+### Ramp List file format
 
 `ramp-list` runs 1 to 10 ordered software-setpoint ramp segments through one
 VISA session. It validates the complete versioned JSON document and all
 generated setpoints before the first hardware write. By default it does not
 enable or disable output; explicit `enable_output: true` enables each workflow
-channel once. It does not use native LIST or perform automatic safe-off on
+channel once.
+
+It does not use native LIST or perform automatic safe-off on
 ordinary execution failure.
 Ramp List v5 lets each Segment select one or more channels. Those channels share
 the Segment current and voltage path and advance in canonical lockstep order.
@@ -771,7 +812,9 @@ Version 4 requires exact `enable_output` and `loop_count` fields and may
 contain a global `completion_pulse` object. These versions use one `channel` per
 Segment. Version 5 is the latest format and requires `channels`,
 `enable_output`, and `loop_count`; `channels` is a non-empty list of unique
-positive integers. Version 1, malformed values, unknown fields, and future
+positive integers.
+
+Version 1, malformed values, unknown fields, and future
 versions are rejected without fallback. Inline `--segment CHANNEL ...` syntax
 is unchanged, but it builds v5 with `channels: [CHANNEL]` and explicitly stores
 `loop_count`, including 1.
@@ -781,6 +824,7 @@ units. The CLI prints an execution summary before text-mode execution and
 warns above 100,000 units; JSON results use the existing warnings field.
 Long runs may retain only the first 100 and last 100 result details while
 preserving full aggregate counters and truncation metadata.
+
 `--file` takes `enable_output` only from the document and cannot be combined
 with the CLI flag. Inline usage accepts
 `--completion-pulse-timing`, `--completion-pulse-pins`, and
@@ -838,11 +882,15 @@ Start the worker in simulation mode on a dynamic port:
 uv run powers-tool worker --id power_1 --mode simulate --control-port 0
 ```
 
+### Worker request context
+
 Worker requests require top-level `context`. Mode and identity use
 `context.mode`, `context.planning_model_id`, `context.expected_model_id`, and
 `context.planning_profile_id`; these fields are rejected in `arguments`.
 Their valid combinations follow the resolved Worker mode, and identity fields
-are rejected in settings. A deterministic SIM resource must match the explicit
+are rejected in settings.
+
+A deterministic SIM resource must match the explicit
 physical planning model; Worker provides no identity default. The
 `send-command` client requires `--context-json` with the same context object.
 
@@ -850,30 +898,42 @@ physical planning model; Worker provides no identity default. The
 runner. The Worker emits structured `power_cleanup` JSONL events and does not
 emit its final `summary` or stop the HTTP server until runner cleanup finishes.
 
+### Job cancellation
+
 `POST /cancel` is the fixed job-specific cancellation endpoint. It requires
 schema 3 and the exact active `worker_job_id`; missing, stale, or mismatched
 identity fails closed. It safely cancels Ramp, Ramp List, Sequence, or bounded
 Worker `log` without shutting down the Worker. Workflow cancellation performs
 safe-off; `log` instead finishes its active sample cycle, preserves telemetry,
-and closes normally without issuing output OFF. `/stop` keeps its existing whole-Worker shutdown
+and closes normally without issuing output OFF.
+
+`/stop` keeps its existing whole-Worker shutdown
 meaning. Direct CLI Ctrl+C for those three workflows requests the same
 cooperative cleanup; it cannot force-interrupt blocking VISA I/O.
+
+### Logging jobs
 
 CLI `powers-tool log` writes caller-selected CSV/JSONL paths. Worker `log` is a
 bounded, read-only asynchronous job. In `files` mode it writes fixed
 `telemetry.csv` and `telemetry.jsonl` files in its own job directory and retains
 completed telemetry evidence after cancellation or failure. In `memory` mode it
 creates no telemetry files; each telemetry row is emitted as a schema-3 `sample`
-stdout JSONL event, and the terminal result retains only a bounded summary. It
+stdout JSONL event, and the terminal result retains only a bounded summary.
+
+It
 is not background telemetry and cannot run beside another active Worker job.
 The Sequence action named `log` remains a host-side message, and `--log-scpi`
 remains SCPI traffic tracing rather than telemetry.
+
+### Artifact ownership
 
 The Worker is file-backed by default (`--artifact-mode files`): startup creates
 the artifact directory and `events.jsonl`, and each accepted job writes
 `request.json` and `result.json` under `jobs/<worker_job_id>`. Orchestrators can
 opt into `--artifact-mode memory`, which creates no artifact directory, event
-file, request/result artifacts, or telemetry files. In memory mode the accepted
+file, request/result artifacts, or telemetry files.
+
+In memory mode the accepted
 response omits `artifact_path`, terminal
 `job_finished` events for all terminal states and `GET /status` `last_job`
 carry the full result envelope, and `log` streams each telemetry row as a
@@ -946,7 +1006,9 @@ E3646A product LIVE support is ASRL/RS-232 + system VISA only. Its exact
 product-open model-aware commands are `measure`, `readback`, `read-status`,
 `output-state`, `capabilities`, `log`, `set`, `apply`, `output-off`,
 `safe-off`, `cycle-output`, `smoke-output`, `ramp`, `ramp-list`, and
-`sequence`, `output-on`, and resource-backed `doctor`. `identify` and `verify`
+`sequence`, `output-on`, and resource-backed `doctor`.
+
+`identify` and `verify`
 are diagnostics only. Protection, trigger, snapshot/restore, completion pulses,
 and native LIST are not product-open.
 `ramp-list` is software setpoint stepping, and `sequence` is a step-limited
@@ -957,6 +1019,7 @@ E3646A uses `INST:NSEL` channel preselection for setpoint writes and readbacks.
 commands such as `output-off`, `safe-off`, `cycle-output`, and
 `smoke-output` can affect the instrument output state globally even when a
 command accepts a channel.
+
 E3646A `sequence` accepts only supported read-only/output steps; protection,
 trigger, snapshot, restore, native LIST, and completion-pulse step types are
 rejected by the current feature-lock policy.
@@ -1122,7 +1185,9 @@ Use `--dry-run --model keysight-e36312a` or a deterministic E36312A SIM resource
 preview trigger SCPI without opening VISA. Trigger dry-run and simulator
 behavior is E36312A-only; unsupported models do not expose trigger
 no-hardware behavior. The final `*TRG` may also trigger any already armed
-BUS-triggered instrument behavior. `trigger-pulse` is Product-open for E36312A USB/TCPIP + system VISA and
+BUS-triggered instrument behavior.
+
+`trigger-pulse` is Product-open for E36312A USB/TCPIP + system VISA and
 E36312A TCPIP + pyvisa-py (`@py`) in the documented exact scopes. Live trigger behavior
 for accepted commands remains IDN-driven; a live `--model` only requires the
 connected IDN model to match and never overrides connected hardware.
@@ -1143,12 +1208,15 @@ add `--fire` to send `*TRG` in the same command. BUS `--wait-complete` requires
 `--fire`. Immediate source starts when `INIT` is sent and rejects `--fire`.
 Arm-only LIST requires `--leave-trigger-configured`; a LIST that starts without
 `--wait-complete` also requires `--leave-trigger-configured`, otherwise restore
-would abort it. Trigger Step keeps its existing non-wait behavior. For
+would abort it.
+
+Trigger Step keeps its existing non-wait behavior. For
 `trigger-fire`, `--channel N` is required only with `--wait-complete`; it
 selects the output channel to abort if the instrument-wide completion wait
 times out or is interrupted. It does not limit the scope of `*TRG` or the
 completion wait. Both `trigger-fire` and `trigger-pulse` remain closed for any
 other model, transport, or backend.
+
 Canonical Trigger LIST files and flags accept per-step `bost_list` and
 `eost_list` plus `trigger_output_pins` and `trigger_output_polarity`. Enabled
 pulses require explicit output pins. Legacy `--completion-pulse-pins` remains

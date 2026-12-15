@@ -12,15 +12,21 @@ Core owns instrument identification, drivers, SCPI, safety validation, and exact
 support. CLI and WebUI are parallel adapters; the Power Worker exposes the same Core
 command boundary for local automation. Live devices are identified through `*IDN?`;
 unknown, unregistered, or out-of-scope models, commands, transports, backends, and
-features fail closed. Vendor-specific drivers, aliases, manuals, SCPI, and support
+features fail closed.
+
+Vendor-specific drivers, aliases, manuals, SCPI, and support
 records retain their proper vendor names. See [Supported Models](docs/core/supported-models.md)
 and [CLI planning/expected-model guidance](docs/cli/README.md#planning-identities-and-live-expected-model-guards).
 
-**VISA backends:** Python installs and Windows bundles include PyVISA and PyVISA-py,
+## VISA backends
+
+ Python installs and Windows bundles include PyVISA and PyVISA-py,
 plus `psutil` for TCPIP interface discovery and `zeroconf` for HiSLIP discovery.
 System VISA defaults to IVI (`@ivi`) and requires a separately installed runtime
 (e.g., Keysight IO Libraries Suite or NI-VISA). Load failures never fall back to
-PyVISA-py, even with `PYVISA_LIBRARY=@py`. Select PyVISA-py explicitly through CLI
+PyVISA-py, even with `PYVISA_LIBRARY=@py`.
+
+Select PyVISA-py explicitly through CLI
 `--backend @py` or WebUI Device options → VISA Backend. Custom CLI VISA library paths
 and backend selectors remain subject to support policy; optional USB/serial backend
 libraries are not bundled.
@@ -29,6 +35,7 @@ E36312A and EDU36311A have independently validated, exact Product-open TCPIP +
 PyVISA-py (`@py`) scopes. USB + `@py` and other model/backend combinations remain
 closed; Sequence and Trigger subfeatures have separate scope limits. Backend loading,
 device identification, or runtime installation does not expand Product support.
+
 Dry-run, simulation, and ordinary no-hardware checks require no physical instrument
 or vendor VISA runtime. See [Supported Models](docs/core/supported-models.md).
 
@@ -187,6 +194,8 @@ For details, see the [CLI README](docs/cli/README.md) and
 
 ## Build
 
+### Python distribution
+
 Build one Python wheel and source distribution with the `dev` extra's `build` package:
 
 ```powershell
@@ -203,6 +212,8 @@ dist\powers_tool-<version>.tar.gz
 The distribution inspector validates the wheel/sdist and rejects validation scripts,
 private fixtures, candidate evidence, and internal-only tests. The Windows Bundle is
 assembled separately using PyInstaller onedir.
+
+### Windows bundle
 
 Prepare the locked development environment, including PyInstaller:
 
@@ -233,6 +244,8 @@ The bundle's Launcher and installed `powers-tool-webui-launcher` both call
 `powers_tool_webui.launcher:main`. The private `powers-tool-webui-host.exe` is not a
 public CLI entry point; all three executables share one `_internal` directory.
 
+### Desktop development
+
 For Desktop development, start the Electron shell that reuses the existing WebUI:
 
 ```powershell
@@ -262,6 +275,8 @@ Smoke the packaged CLI without hardware:
 .\dist\powers-tool\powers-tool.exe doctor --simulate --json
 ```
 
+### Release assets
+
 Assemble versioned wheel, sdist, Windows ZIP, and SHA-256 checksums:
 
 ```powershell
@@ -280,25 +295,28 @@ release\<version>\checksums.txt
 The ZIP has one `powers-tool-<version>\` root with shared `_internal`;
 `checksums.txt` covers only the ZIP, wheel, and sdist.
 
+### Formal release acceptance
+
 Run formal no-hardware Release Acceptance on a **clean, committed, unchanged HEAD**:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1
 ```
 
-Acceptance uses the existing `.venv`, checks `uv.lock`, runs the entire no-hardware
-suite once, and builds the release once. It validates the wheel/sdist/Desktop ZIP and
-three SHA-256 hashes, installs the final wheel and sdist in separate clean environments,
-checks bundled Help in both and every sdist console entry point, then runs CLI smoke for
-all Product-active models, deeper capability-representative workflows, and simulator
-`PlanOnly`. Add another deep representative only for a new capability family or hardware
-structure. Reports (`report.json`, `summary.md`) are stored under the ignored output
-root; a custom `-OutputRoot` must stay inside `.tmp_tests/`.
+Acceptance uses the existing `.venv` and checks `uv.lock`. It:
+
+- runs the complete no-hardware suite once and builds the release once;
+- validates the wheel, sdist, Desktop ZIP and three SHA-256 hashes;
+- installs the final wheel and sdist in separate clean environments, checks bundled Help in both, and checks every sdist console entry point;
+- runs CLI smoke for all Product-active models, deeper capability-representative workflows, and simulator `PlanOnly`.
+
+Add another deep representative only for a new capability family or hardware structure. Reports (`report.json`, `summary.md`) are stored under the ignored output root; a custom `-OutputRoot` must stay inside `.tmp_tests/`.
 
 The manual **Build Windows** workflow offers `bundle`, `desktop`, `release`, and
 `release-acceptance`; the first three only provide downloads. Only the last mode on
 `main`, with explicit `create_draft=true`, may create a Draft Release from verified
 report, commit, version, hashes, original accepted artifacts, and matching CHANGELOG.
+
 Publication remains a manual review step. Acceptance never discovers VISA, opens a
 resource, sends SCPI, or publishes a release; changed HEAD or worktree fails the gate.
 
