@@ -187,7 +187,7 @@ snapshot/restore 與 completion-pulse 仍停用。E3646A 的 <code>ramp-list</co
 <code>generic-scpi</code> 在 live、simulate 與 dry-run 模式都不提供 trigger workflows。
 PSM-2010 不支援 Powers trigger workflows。</p>
 <h2 id="no-hardware-planning-identity-對照表">No-Hardware Planning Identity 對照表</h2>
-<p>Dry-run 與 simulate planning 不會開啟真實 VISA hardware。Model-specific
+<p>Dry-run 與 simulate 不會開啟真實 VISA hardware。Dry-run 僅規劃，不變更狀態；simulate 在各型號隔離的模擬狀態中執行支援的命令。模擬支援不會授予或擴大 Product LIVE 支援。Model-specific
 no-hardware commands 需要明確的 planning identity 或已知的 deterministic
 SIM resource。Fake 或看似真機的 resource strings 是 placeholder，不得暗示
 model identity。</p>

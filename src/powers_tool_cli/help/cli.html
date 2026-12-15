@@ -422,7 +422,7 @@ Omitting output enabling preserves the prior output state.</p>
 </tr>
 <tr>
 <td><code>output-on</code> / <code>output-off</code></td>
-<td>Enable or disable output on an accepted exact LIVE scope; dry-run and simulator previews remain available.</td>
+<td>Enable or disable output on an accepted exact LIVE scope; dry-run previews and simulator execution remain available.</td>
 </tr>
 <tr>
 <td><code>safe-off</code></td>
@@ -437,7 +437,7 @@ Omitting output enabling preserves the prior output state.</p>
 <p>For command-specific options and usage, run
 <code>powers-tool &lt;command&gt; --help</code>.</p>
 <h2 id="no-hardware-checks">No-Hardware Checks</h2>
-<p>Dry-run and simulator commands do not open real VISA hardware. When a command
+<p>Dry-run and simulator commands do not open real VISA hardware. Dry-run only plans a command; <code>--simulate</code> executes supported commands against an isolated simulator. Each standalone CLI invocation starts with default simulated state. To retain state across commands, use a simulate Worker or WebUI runtime. Simulated output and measurements are not physical measurements or LIVE validation. When a command
 needs model-specific planning, pass a canonical simulation/dry-run model ID with
 <code>--model</code>, or use a deterministic SIM resource such as
 <code>USB0::SIM::E36312A::INSTR</code>.</p>

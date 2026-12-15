@@ -392,7 +392,7 @@ output state。</p>
 </tr>
 <tr>
 <td><code>output-on</code> / <code>output-off</code></td>
-<td>在接受的 exact LIVE scope 上啟用或停用輸出；dry-run 與 simulator 預覽仍可用。</td>
+<td>在接受的 exact LIVE scope 上啟用或停用輸出；仍可使用 dry-run 預覽及 simulator 執行。</td>
 </tr>
 <tr>
 <td><code>safe-off</code></td>
@@ -406,7 +406,7 @@ output state。</p>
 </table>
 <p>各命令的專屬選項與使用方式請使用 <code>powers-tool &lt;command&gt; --help</code> 查詢。</p>
 <h2 id="無硬體檢查">無硬體檢查</h2>
-<p>Dry-run 與 simulator 命令不會開啟真實 VISA 硬體。當命令需要 model-specific
+<p>Dry-run 與 simulator 命令不會開啟真實 VISA 硬體。Dry-run 僅規劃命令；<code>--simulate</code> 會在隔離的模擬器執行支援的命令。每次獨立 CLI 執行均從預設模擬狀態開始；若要跨命令保留狀態，請使用 simulate Worker 或 WebUI runtime。模擬輸出與量測不是實機量測，也不代表 LIVE 驗證。當命令需要 model-specific
 planning 時，請以 <code>--model</code> 傳入 canonical 的 simulation/dry-run model ID，或使用
 deterministic SIM resource，例如 <code>USB0::SIM::E36312A::INSTR</code>：</p>
 <pre><code class="language-powershell">.\powers-tool.exe capabilities --model keysight-e36312a --json

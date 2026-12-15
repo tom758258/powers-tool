@@ -708,6 +708,7 @@ PSM-2010 的 CH1 卡片會額外顯示目前實際 LOW/HIGH 輸出檔位的唯�
 </tbody>
 </table>
 <p>兩者都會停用 VISA 資源、掃描、序列埠設定與即時資料，不開啟或鎖定真實硬體。</p>
+<p>Simulate 會執行支援的命令，並在同一 WebUI runtime 的不同工作間保留各型號的模擬設定與輸出狀態。支援的工作完成後，基本控制區顯示模擬讀回值。Dry-run 僅規劃命令，不變更模擬狀態。重新啟動 WebUI backend 會重設模擬器。模擬量測使用簡化的固定負載模型，不代表實機量測。</p>
 <h3 id="安全與結果驗證">安全與結果驗證</h3>
 <ul>
 <li>對實機 raw API jobs，選用的 <code>runtime.expected_model_id</code> 是 canonical 安全防護；在解析廠商及型號 IDN 後檢查，不符時於 setup 或 write SCPI 前失敗。</li>
