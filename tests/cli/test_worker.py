@@ -2722,7 +2722,15 @@ def test_worker_workflow_late_cancel_diagnostic(tmp_path, monkeypatch, command, 
     state = _worker_validation_state(tmp_path, mode="live" if mode != "simulate" else "simulate")
     context = {"simulate": SIMULATE_CONTEXT, "dry_run": DRY_RUN_CONTEXT, "live": LIVE_CONTEXT}[mode]
 
+    arguments = (
+        {"document": {"version": 1, "steps": [{"index": 1, "action": "wait", "seconds": 0.1}]}}
+        if command == "sequence"
+        else {}
+    )
+    execution_calls = []
+
     def finish_and_cancel(request, **kwargs):
+        execution_calls.append(request)
         state.job_cancel_event.set()
         return {"status": "planned" if mode == "dry_run" else "completed"}
 
@@ -2731,10 +2739,11 @@ def test_worker_workflow_late_cancel_diagnostic(tmp_path, monkeypatch, command, 
         "job_id": None,
         "worker_job_id": "late-cancel",
         "command": command,
-        "arguments": {},
+        "arguments": arguments,
         "context": context,
         "dir": tmp_path,
     })
+    assert len(execution_calls) == 1
     terminal = state.last_job
     assert terminal["status"] == ("cancelled" if mode == "dry_run" else "failed")
     assert terminal["error"]["code"] == ("cancelled" if mode == "dry_run" else "cleanup_failed")
