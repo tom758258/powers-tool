@@ -176,7 +176,7 @@ def test_static_restore_plan_preview_reuses_dry_run_job():
     assert "confirm: true" in preview_restore
     assert "parameters: restoreSnapshotParameters(state.loadedSnapshotDocument)" in preview_restore
     assert 'addHistory(response.job_id, "restore-from-snapshot", "accepted"' in preview_restore
-    assert "subscribeToJob(response.job_id, \"/api/events\");" in preview_restore
+    assert 'subscribeToJob(response.job_id, "/api/events", payload);' in preview_restore
     assert "jobLabel(jobId) ===" in handle_job_event
     assert "captureRestorePlanPreview(job);" in handle_job_event
     assert 'document.getElementById("btn-preview-restore-plan")' in update_selected

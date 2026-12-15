@@ -40,8 +40,9 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
   async function handleJobEvent(jobId, event, generation = state.backendGeneration, subscription = null) {
     const isCurrent = () => generation === state.backendGeneration
       && (subscription === null || activeSubscription === subscription);
-    if (!isCurrent() || subscription?.terminal) return;
+    // Preserve the old job's history without applying its effects to the current context.
     updateHistory(jobId, event.type);
+    if (!isCurrent() || subscription?.terminal) return;
     if (state.workflowControl.jobId === jobId) {
       if (event.type === "cancel_requested") { setWorkflowControl("stopping", { jobId, command: state.workflowControl.command }); updateJobResult(jobId, "cancel_requested", { key: "job.summary.waiting_cleanup" }); }
       else if (["started", "progress"].includes(event.type) && state.workflowControl.phase !== "stopping") setWorkflowControl("active", { jobId, command: state.workflowControl.command });
