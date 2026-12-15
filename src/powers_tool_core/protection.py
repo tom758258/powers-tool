@@ -107,7 +107,7 @@ def _run_status(request: OperationRequest, *, opener: Callable[..., Any], scpi_l
 def _run_clear(request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None) -> dict[str, Any]:
     selected = _selected_channel(request)
     channels = _channels(selected, _plan_supported_channels(request))
-    if request.runtime.dry_run or request.runtime.simulate:
+    if request.runtime.dry_run:
         psm2010 = request.runtime.planning_model_id == "gw-instek-psm-2010"
         return {
             "plan": dry_run_plan(
@@ -131,7 +131,8 @@ def _run_clear(request: OperationRequest, *, opener: Callable[..., Any], scpi_lo
         raise ConfirmationRequiredError("clear-protection real execution requires --confirm")
     instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
     with instrument:
-        enforce_live_support_for_idn(request, idn)
+        if not request.runtime.simulate:
+            enforce_live_support_for_idn(request, idn)
         power_supply = create_power_supply(instrument.session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         channels = _channels(selected, power_supply.capabilities.channels)
@@ -161,7 +162,7 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
                 validate_setpoint(channel=channel, voltage=p["ovp_voltage"], limits=limits)
     except (SafetyValidationError, SafetyConfigError) as exc:
         raise CoreValidationError(str(exc)) from exc
-    if request.runtime.dry_run or request.runtime.simulate:
+    if request.runtime.dry_run:
         return {
             "plan": dry_run_plan(
                 command=request.command,
@@ -183,7 +184,8 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
         raise ConfirmationRequiredError("protection-set real execution requires --confirm")
     instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
     with instrument:
-        enforce_live_support_for_idn(request, idn)
+        if not request.runtime.simulate:
+            enforce_live_support_for_idn(request, idn)
         power_supply = create_power_supply(instrument.session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         _validate_psm_protection_options(

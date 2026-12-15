@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager
 from enum import Enum
 from typing import Any, AsyncIterator, Dict, List, Optional
 
+from powers_tool_core.testing.simulator import SimulatedResourceManager
+
 
 class JobStatus(str, Enum):
     ACCEPTED = "accepted"
@@ -55,6 +57,7 @@ class Job:
         self.parameters = deepcopy(parameters)
         self.artifacts = deepcopy(artifacts) if artifacts else {}
         self.admitted_request = deepcopy(admitted_request)
+        self.simulator: SimulatedResourceManager | None = None
         self.status = JobStatus.ACCEPTED
         self.result: Optional[Dict[str, Any]] = None
         self.error: Optional[str] = None
@@ -126,6 +129,8 @@ class JobManager:
         self.active_job_id: Optional[str] = None
         self._lock = asyncio.Lock()
         self._hardware_io_lock = threading.Lock()
+        self._simulation_io_lock = asyncio.Lock()
+        self._simulator = SimulatedResourceManager()
         self._shutdown_started = False
         self._shutdown_job_ids: set[str] = set()
 
@@ -137,6 +142,11 @@ class JobManager:
             yield
         finally:
             self._hardware_io_lock.release()
+
+    @asynccontextmanager
+    async def simulation_io(self) -> AsyncIterator[None]:
+        async with self._simulation_io_lock:
+            yield
 
     async def submit_job(
         self,
@@ -151,6 +161,8 @@ class JobManager:
                 raise RuntimeError("Job manager is shutting down; new jobs are not accepted.")
             job_id = str(uuid.uuid4())
             job = Job(job_id, command, runtime, parameters, artifacts, admitted_request)
+            if job.runtime.get("simulate"):
+                job.simulator = self._simulator
             job.add_event("accepted", {"message": f"Job {command} accepted"})
             self.jobs[job_id] = job
         return job_id

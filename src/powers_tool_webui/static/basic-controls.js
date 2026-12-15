@@ -27,10 +27,16 @@ function basicActionDisplayName(actionKey) {
     : t("basic_controls.action_name.channel", { channel: target, action });
 }
 
-function basicLiveChannel(channel) {
-  const panel = state.livePanel;
+function currentBasicPanel(panel = state.livePanel) {
+  if (state.executionMode === "simulate") return state.simulationPanels?.[valueOrNull("expected-model-id")] || null;
+  if (state.executionMode === "dry-run") return null;
   const resource = valueOrNull("resource");
-  if (!panel || panel.stale || !resource || panel.resource !== resource) return null;
+  return resource && panel?.resource === resource ? panel : null;
+}
+
+function basicLiveChannel(channel) {
+  const panel = currentBasicPanel();
+  if (!panel || panel.stale) return null;
   return (panel.channels || []).find((item) => Number(item.channel) === Number(channel)) || null;
 }
 
@@ -55,11 +61,8 @@ function basicAllOutputsOn() {
   if (presentation.mode === "e3646a-global") {
     return e3646aGlobalOutputState(presentation) === "on";
   }
-  const panel = state.livePanel;
-  const resource = valueOrNull("resource");
-  if (!panel || panel.stale || !resource || panel.resource !== resource) return false;
-  const channels = panel.channels || [];
-  return supportedChannelsForCurrentModel().every((channel) => channels.find((item) => Number(item.channel) === channel)?.output_enabled === true);
+  const channels = supportedChannelsForCurrentModel();
+  return channels.length > 0 && channels.every((channel) => basicLiveChannel(channel)?.output_enabled === true);
 }
 
 function setBasicActionState(actionKey, status, presentation = null, context = {}) {
@@ -162,8 +165,8 @@ function updateBasicActionFromJob(jobId, event, job) {
 
 function syncBasicFromLivePanel(panel) {
   refreshBasicInputConstraints();
-  const resource = valueOrNull("resource");
-  const fresh = Boolean(panel && !panel.stale && resource && panel.resource === resource);
+  panel = currentBasicPanel(panel);
+  const fresh = Boolean(panel && !panel.stale);
   defaultChannels.forEach((channel) => {
     const liveChannel = fresh ? (panel.channels || []).find((item) => Number(item.channel) === channel) : null;
     syncBasicSetpointInput(channel, "voltage", liveChannel?.set_voltage, fresh);
@@ -374,7 +377,7 @@ function clearResolvedBasicErrors(channel, liveChannel, fresh) {
   if (typeof allAction?.desiredOutput === "boolean") {
     const presentation = basicOutputPresentation();
     const globalState = presentation.mode === "e3646a-global" ? e3646aGlobalOutputState(presentation) : null;
-    const channels = state.livePanel?.channels || [];
+    const channels = currentBasicPanel()?.channels || [];
     const allMatched = presentation.mode === "e3646a-global"
       ? globalState === (allAction.desiredOutput ? "on" : "off")
       : presentation.mode === "e3646a-disabled"

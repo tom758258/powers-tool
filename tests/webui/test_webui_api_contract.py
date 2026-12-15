@@ -905,7 +905,7 @@ def test_post_job_simulate_apply_preserves_all_channel(client: TestClient, monke
 
     captured: list[Any] = []
 
-    def fake_run_core_command(request, *, stop_requested=None):
+    def fake_run_core_command(request, *, stop_requested=None, opener=None):
         captured.append(request)
         return {"ok": True, "parameters": request.parameters}
 
@@ -933,7 +933,7 @@ def test_adapter_preserves_validated_channel_for_core_requests(monkeypatch: pyte
 
     captured: list[Any] = []
 
-    def fake_run_core_command(request, *, stop_requested=None):
+    def fake_run_core_command(request, *, stop_requested=None, opener=None):
         captured.append(request)
         return {"ok": True}
 

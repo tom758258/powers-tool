@@ -25,6 +25,7 @@ from powers_tool_core.identity import resolve_physical_model_identity
 from powers_tool_core.model_resolution import resolve_no_hardware_runtime, validate_live_expected_model
 from powers_tool_core.models import parse_idn
 from powers_tool_core.live_support import enforce_live_support_for_idn
+from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.transport import dry_run_plan
 from powers_tool_core.setpoint_limits import validate_effective_setpoint
 from powers_tool_core.support_features import (
@@ -56,6 +57,9 @@ def run_trigger(
     request = _resolve_trigger_runtime(request)
     if request.runtime.dry_run:
         return {"plan": trigger_plan(request)}
+
+    if request.runtime.simulate and opener is open_resource:
+        opener = SimulatedResourceManager().open_session
 
     if request.command != "trigger-abort":
         raise_if_cancelled(stop_requested)

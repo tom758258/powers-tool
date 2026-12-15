@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+import powers_tool_core.connection as connection
 import powers_tool_cli.cli as cli
 import powers_tool_cli.cli_runtime as cli_runtime
 from powers_tool_core.core import CommandCancelled, StopCleanupError
@@ -253,11 +254,11 @@ def test_loop_count_parser_rejects_out_of_contract_values(argv: list[str], value
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args([*argv, "--loop-count", value])
 
-def test_ramp_simulate_json_does_not_open_resource(monkeypatch, capsys) -> None:
+def test_ramp_simulate_json_does_not_open_real_resource(monkeypatch, capsys) -> None:
     def fail_open_resource(*args, **kwargs):
         raise AssertionError("VISA resource should not be opened for simulate ramp")
 
-    monkeypatch.setattr(cli_runtime, "open_resource", fail_open_resource)
+    monkeypatch.setattr(connection, "create_resource_manager", fail_open_resource)
 
     assert (
         cli.main(
@@ -666,11 +667,11 @@ def test_ramp_list_v1_file_is_rejected_without_conversion(tmp_path, capsys) -> N
     assert payload["error"]["code"] == "argument_error"
     assert "unsupported ramp-list version: 1" in payload["error"]["message"]
 
-def test_ramp_list_simulate_inline_does_not_open_resource(monkeypatch, capsys) -> None:
+def test_ramp_list_simulate_inline_does_not_open_real_resource(monkeypatch, capsys) -> None:
     def fail_open_resource(*args, **kwargs):
         raise AssertionError("VISA resource should not be opened for ramp-list simulate")
 
-    monkeypatch.setattr(cli_runtime, "open_resource", fail_open_resource)
+    monkeypatch.setattr(connection, "create_resource_manager", fail_open_resource)
 
     assert (
         cli.main(
@@ -692,7 +693,7 @@ def test_ramp_list_simulate_inline_does_not_open_resource(monkeypatch, capsys) -
         )
         == 0
     )
-    assert json.loads(capsys.readouterr().out)["data"]["status"] == "planned"
+    assert json.loads(capsys.readouterr().out)["data"]["status"] == "completed"
 
 def test_ramp_list_file_and_segment_are_mutually_exclusive(tmp_path, capsys) -> None:
     ramp_file = tmp_path / "example.ramp-list.json"

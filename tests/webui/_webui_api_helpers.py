@@ -64,7 +64,8 @@ def patch_core_opener(monkeypatch: pytest.MonkeyPatch, session: FakeCoreSession)
         return session
 
     def fake_run_core_command(request: Any, **kwargs: Any) -> dict[str, Any]:
-        return real_run_core_command(request, opener=fake_opener, **kwargs)
+        kwargs["opener"] = fake_opener
+        return real_run_core_command(request, **kwargs)
 
     monkeypatch.setattr(commands, "run_core_command", fake_run_core_command)
 

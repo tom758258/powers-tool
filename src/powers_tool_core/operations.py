@@ -33,6 +33,7 @@ from powers_tool_core.model_resolution import (
     resolve_no_hardware_runtime,
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
+from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.parameter_constraints import validate_request_parameters
 from powers_tool_core.safety import (
     SafetyConfigError,
@@ -121,8 +122,12 @@ def run_operation(
             workflow="Ramp",
             reduction_hint="Ramp steps",
         )
-    if request.runtime.dry_run or request.runtime.simulate:
-        return output_plan(request)
+    plan = output_plan(request) if request.runtime.dry_run or request.runtime.simulate else None
+    if request.runtime.dry_run:
+        assert plan is not None
+        return plan
+    if request.runtime.simulate and opener is open_resource:
+        opener = SimulatedResourceManager().open_session
 
     if request.command in {
         "set",
@@ -135,7 +140,7 @@ def run_operation(
         "ramp",
         "smoke-output",
     }:
-        return _run_output_write_operation(
+        result = _run_output_write_operation(
             request,
             opener=opener,
             sleep=sleep,
@@ -144,6 +149,9 @@ def run_operation(
             cleanup_reporter=cleanup_reporter,
             progress_reporter=progress_reporter,
         )
+        if request.runtime.simulate:
+            result.update(state_source="simulate", hardware_touched=False, plan=plan)
+        return result
 
     raise CoreValidationError(f"unsupported operation command {request.command!r}")
 
@@ -445,7 +453,8 @@ def _run_output_write_operation(
                 else instrument
             )
             idn = session.query(IDN_QUERY)
-            enforce_live_support_for_idn(request, idn)
+            if not request.runtime.simulate:
+                enforce_live_support_for_idn(request, idn)
             power_supply = create_power_supply(session, idn)
             allowed_types = (
                 OUTPUT_STATE_POWER_SUPPLY_TYPES
@@ -1121,6 +1130,8 @@ def _require_confirmation_if_needed(
     channel: int,
     idn: str,
 ) -> None:
+    if request.runtime.simulate:
+        return
     limits = _safety_limits(request, channel=channel, model=parse_idn(idn).model)
     if limits is None:
         return

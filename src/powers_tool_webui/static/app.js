@@ -218,6 +218,7 @@ const jobEventController = webuiJobTransport.createJobEventController({
   shouldRefreshLiveAfterCommand: (...args) => shouldRefreshLiveAfterCommand(...args),
   captureLatestSnapshotDocument: (...args) => captureLatestSnapshotDocument(...args),
   captureWorkspaceResult: (...args) => captureWorkspaceResult(...args),
+  captureSimulationPanel: (...args) => captureSimulationPanel(...args),
   updateBasicActionFromJob: (...args) => updateBasicActionFromJob(...args),
   updateResourceModelFromJob: (...args) => updateResourceModelFromJob(...args),
   finishResourceLiveSupportEvaluation: (...args) => finishResourceLiveSupportEvaluation(...args),
@@ -565,7 +566,7 @@ async function runBasicOutput(channel) {
   }
   if (basicOutputPresentation().mode !== "ordinary") return;
   if (basicOutputLockAction(channel)) return;
-  const current = state.executionMode === "real" && basicLiveChannel(channel)?.output_enabled === true;
+  const current = state.executionMode !== "dry-run" && basicLiveChannel(channel)?.output_enabled === true;
   const command = current ? "output-off" : "output-on";
   const desiredOutput = !current;
   await submitBasicJob(command, { channel }, basicActionKey("output", channel), `Basic CH${channel} ${desiredOutput ? "ON" : "OFF"}`, { desiredOutput });
@@ -580,7 +581,7 @@ async function runBasicOutputAll() {
     : supportedChannelsForCurrentModel();
   if (!supported.length) return;
   const globalState = presentation.mode === "e3646a-global" ? e3646aGlobalOutputState(presentation) : null;
-  const allOn = state.executionMode === "real" && (globalState ? globalState === "on" : basicAllOutputsOn());
+  const allOn = state.executionMode !== "dry-run" && (globalState ? globalState === "on" : basicAllOutputsOn());
   const command = allOn ? "output-off" : "output-on";
   const desiredOutput = !allOn;
   await submitBasicJob(command, { channel: "all" }, basicActionKey("output", "all"), `Basic All ${desiredOutput ? "ON" : "OFF"}`, { desiredOutput });
@@ -925,6 +926,25 @@ function currentWorkspaceResultContext(command) {
     expectedModelGuard: selectedExpectedModel() || "",
     canonicalModelId: actualCurrentResourceModel() || ""
   });
+}
+
+function captureSimulationPanel(job) {
+  if (job?.runtime?.simulate !== true) return;
+  const model = job.runtime.planning_model_id;
+  if (!model) return;
+  const panel = job.result?.simulation_panel;
+  if (job.status === "finished" && Array.isArray(panel?.channels)) {
+    state.simulationPanels[model] = {
+      channels: panel.channels.map((channel) => ({
+        ...channel,
+        set_voltage: channel.setpoints?.voltage,
+        set_current: channel.setpoints?.current
+      }))
+    };
+  } else if (job.status !== "finished" || job.result?.simulation_panel === null) {
+    delete state.simulationPanels[model];
+  }
+  if (state.executionMode === "simulate" && selectedPlanningIdentity() === model) syncBasicFromLivePanel(state.livePanel);
 }
 
 function captureWorkspaceResult(job) {

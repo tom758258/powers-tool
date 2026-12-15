@@ -13,6 +13,7 @@ from powers_tool_core.core import (
     CommandCancelled,
     ConfirmationRequiredError,
     CoreExecutionError,
+    CoreIoError,
     CoreValidationError,
     OperationRequest,
     RuntimeOptions,
@@ -24,7 +25,7 @@ from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.factory import select_driver
 from powers_tool_core.identity import IdentityResolutionError, resolve_physical_model_identity
 from powers_tool_core.live_support import enforce_product_live_support_for_idn
-from powers_tool_core.model_resolution import validate_live_expected_model
+from powers_tool_core.model_resolution import resolve_no_hardware_runtime, validate_live_expected_model
 from powers_tool_core.model_metadata import product_active_model_metadata
 from powers_tool_core.readonly import run_live_panel_read
 from powers_tool_core.testing.simulator import SimulatedResourceManager
@@ -261,6 +262,10 @@ def execute_job_command(job: Job) -> dict[str, Any]:
         )
     if "cleanup_reporter" in inspect.signature(run_core_command).parameters:
         kwargs["cleanup_reporter"] = report_cleanup
+    simulator = None
+    if runtime.simulate and not runtime.dry_run:
+        simulator = job.simulator if job.simulator is not None else SimulatedResourceManager()
+        kwargs["opener"] = simulator.open_session
     result = run_core_command(request, **kwargs)
     if command in {"identify", "verify"}:
         result = _with_diagnostic_live_support(command, runtime, result)
@@ -281,6 +286,17 @@ def execute_job_command(job: Job) -> dict[str, Any]:
             trigger=failed.get("trigger"),
             data=result,
         )
+    if simulator is not None and command in (MUTATING_COMMANDS | TRIGGER_COMMANDS | {"readback", "output-state", "read-status"}):
+        # Use the same simulator, without publishing a physical Live Data sample.
+        try:
+            panel_runtime = resolve_no_hardware_runtime(request.runtime)
+            result["simulation_panel"] = run_live_panel_read(
+                OperationRequest(command="live-panel", runtime=panel_runtime),
+                opener=simulator.open_session,
+            )
+        except (CoreValidationError, CoreIoError) as exc:
+            result["simulation_panel"] = None
+            job.warnings.append({"code": "simulation_readback_failed", "message": str(exc)})
     return result
 
 

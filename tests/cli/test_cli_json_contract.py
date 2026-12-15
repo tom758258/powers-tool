@@ -437,7 +437,7 @@ def test_measure_simulate_json_keeps_stdout_parseable_with_scpi_logs(capsys) -> 
     assert exit_code == 0
     assert_contract_envelope(payload, command="measure", ok=True)
     assert payload["execution"]["hardware_touched"] is False
-    assert payload["data"]["measurements"] == {"voltage": 2.2, "current": 0.22}
+    assert payload["data"]["measurements"] == {"voltage": 0.0, "current": 0.0}
     assert "SCPI >> *IDN?" in captured.err
     assert "SCPI >> MEAS:VOLT? (@2)" in captured.err
 

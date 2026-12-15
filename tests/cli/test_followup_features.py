@@ -455,7 +455,7 @@ def test_restore_from_snapshot_real_rejects_serial_mismatch(monkeypatch, tmp_pat
     assert session.writes == []
 
 
-def test_edu_protection_simulate_is_plan_only(capsys):
+def test_edu_protection_simulate_executes(capsys):
     assert (
         cli.main(
             [
@@ -474,10 +474,10 @@ def test_edu_protection_simulate_is_plan_only(capsys):
     )
     payload = _payload(capsys)
     assert payload["execution"]["hardware_touched"] is False
-    assert payload["data"]["plan"]["steps"][0]["command"] == "VOLT:PROT 5,(@1)"
+    assert [item["protection"]["ovp_voltage"] for item in payload["data"]["channels"]] == [5.0, 5.0, 5.0]
 
 
-def test_edu_clear_protection_simulate_is_plan_only(capsys):
+def test_edu_clear_protection_simulate_executes(capsys):
     assert (
         cli.main(
             [
@@ -493,11 +493,7 @@ def test_edu_clear_protection_simulate_is_plan_only(capsys):
     )
     payload = _payload(capsys)
     assert payload["execution"]["hardware_touched"] is False
-    assert [step["command"] for step in payload["data"]["plan"]["steps"]] == [
-        "OUTP:PROT:CLE (@1)",
-        "OUTP:PROT:CLE (@2)",
-        "OUTP:PROT:CLE (@3)",
-    ]
+    assert payload["data"]["cleared_channels"] == [1, 2, 3]
 
 
 def test_sequence_interrupt_attempts_safe_off_and_closes(monkeypatch, tmp_path, capsys):

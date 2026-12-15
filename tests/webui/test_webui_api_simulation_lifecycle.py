@@ -94,6 +94,7 @@ def test_output_commands_simulate(client: TestClient):
     commands_to_test = [
         ("set", {"channel": 1, "voltage": 5.0, "current": 1.0}),
         ("output-on", {"channel": 1}),
+        ("readback", {"channel": 1}),
         ("output-off", {"channel": 1}),
         ("safe-off", {"channel": "all"}),
     ]
@@ -112,6 +113,13 @@ def test_output_commands_simulate(client: TestClient):
 
         job_data = wait_for_job(client, response.json()["job_id"])
         assert job_data["status"] == "finished", f"Command {cmd} failed: {job_data.get('error')}"
+        panel = job_data["result"]["simulation_panel"]
+        channel = next(item for item in panel["channels"] if item["channel"] == 1)
+        assert channel["setpoints"] == {"voltage": 5.0, "current": 1.0}
+        if cmd in {"output-on", "readback"}:
+            assert channel["output_enabled"] is True
+        elif cmd in {"output-off", "safe-off"}:
+            assert channel["output_enabled"] is False
 
 
 def test_confirm_policy_enforced(client: TestClient):

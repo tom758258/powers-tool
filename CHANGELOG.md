@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Execute supported SIM control and workflow commands against isolated, stateful simulator instances; retain state across Worker and WebUI jobs, preserve Dry-run planning and exact LIVE admission, and derive simulated readback from output state and setpoints.
+
 ## 4.0.0
 
 ### Breaking Changes

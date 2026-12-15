@@ -213,6 +213,10 @@ def run_core_command(
 
     request = validate_request_admission(request)
     command = request.command
+    if request.runtime.simulate and not request.runtime.dry_run and opener is None:
+        from powers_tool_core.testing.simulator import SimulatedResourceManager
+
+        opener = SimulatedResourceManager().open_session
     if stop_requested is not None and command != "log":
         opener = stop_aware_opener(
             opener or _default_opener,

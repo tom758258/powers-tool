@@ -1054,8 +1054,8 @@ def test_e3646a_ramp_list_simulate_and_real_execution() -> None:
         parameters={"document": doc},
         runtime=RuntimeOptions(resource="ASRL1::SIM::E3646A::INSTR", dry_run=False, simulate=True)
     )
-    data_sim = run_ramp_list(req_sim, opener=lambda *args, **kwargs: E3646AFakeSession(), sleep=lambda seconds: None)
-    assert data_sim["status"] == "planned"
+    data_sim = run_ramp_list(req_sim, sleep=lambda seconds: None)
+    assert data_sim["status"] == "completed"
 
     req_real = OperationRequest(
         command="ramp-list",

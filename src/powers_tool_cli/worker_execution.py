@@ -375,7 +375,7 @@ def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
             sample_reporter=report_sample if cmd == "log" else None,
         )
         if state.job_cancel_event.is_set() and cmd in {"ramp", "ramp-list", "sequence"}:
-            if config["mode"] == "simulate" or runtime.dry_run:
+            if runtime.dry_run:
                 raise CommandCancelled(
                     "workflow cancelled after no-hardware planning completed",
                     data={

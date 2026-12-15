@@ -411,15 +411,13 @@ def test_live_panel_read_psm_unknown_output_range_is_none():
 
 
 def test_live_panel_read_reports_protection_by_channel(monkeypatch):
-    from powers_tool_core.testing import simulator
-
     resource = "USB0::SIM::E36312A::INSTR"
     runtime = RuntimeOptions(resource=resource, simulate=True)
     req = OperationRequest(command="live-panel", runtime=runtime)
 
     def trip_opener(resource_name, manager, backend=None, timeout_ms=5000):
         monkeypatch.setitem(
-            simulator.SIMULATED_PROTECTION_TRIPS[resource_name][2],
+            manager._state.protection_trips[resource_name][2],
             "current",
             True,
         )

@@ -45,6 +45,7 @@ export function createInitialState({
     previewJobId: null,
     samples: [],
     livePanel: null,
+    simulationPanels: {},
     basicJobActions: {},
     basicActionStates: {},
     basicStatusActionKey: null,

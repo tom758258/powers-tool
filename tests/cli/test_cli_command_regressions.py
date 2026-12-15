@@ -33,8 +33,8 @@ def test_new_commands_simulate_without_real_visa(monkeypatch, capsys) -> None:
     )
     measure_all_data = json.loads(capsys.readouterr().out)["data"]
     assert measure_all_data["channels"][1]["measurements"] == {
-        "voltage": 2.2,
-        "current": 0.22,
+        "voltage": 0.0,
+        "current": 0.0,
     }
     assert measure_all_data["idn"] == {
         "manufacturer": "KEYSIGHT",

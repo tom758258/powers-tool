@@ -99,7 +99,7 @@ modes. PSM-2010 does not support Powers trigger workflows.
 
 ## No-Hardware Planning Identity Matrix
 
-Dry-run and simulate planning do not open real VISA hardware. Model-specific
+Dry-run and simulate do not open real VISA hardware. Dry-run plans without changing state; simulate executes supported commands against model-specific, isolated simulator state. Simulator availability does not grant or expand Product LIVE support. Model-specific
 no-hardware commands require an explicit planning identity or a known
 deterministic SIM resource. Fake or live-looking resource strings are
 placeholders and must not imply a model.

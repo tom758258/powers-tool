@@ -17,7 +17,7 @@ export function openJobEvents({ jobId, baseUrl, closeEvents, onEvent, onError, e
   return events;
 }
 
-export function createJobEventController({ state, fetchJson, closeEventSource, updateHistory, setWorkflowControl, updateJobResult, jobCommand, refreshSnapshotFormIfVisible, renderJobDetail, populateResourceSelect, captureResourceScanFailure, refreshHealth, startLivePreviewSnapshot, shouldRefreshLiveAfterCommand, captureLatestSnapshotDocument, captureWorkspaceResult, updateBasicActionFromJob, updateResourceModelFromJob, finishResourceLiveSupportEvaluation, jobLabel, captureRestorePlanPreview, renderForm, updateSelectedCommandState, reconcileWorkflowJob }) {
+export function createJobEventController({ state, fetchJson, closeEventSource, updateHistory, setWorkflowControl, updateJobResult, jobCommand, refreshSnapshotFormIfVisible, renderJobDetail, populateResourceSelect, captureResourceScanFailure, refreshHealth, startLivePreviewSnapshot, shouldRefreshLiveAfterCommand, captureLatestSnapshotDocument, captureWorkspaceResult, captureSimulationPanel, updateBasicActionFromJob, updateResourceModelFromJob, finishResourceLiveSupportEvaluation, jobLabel, captureRestorePlanPreview, renderForm, updateSelectedCommandState, reconcileWorkflowJob }) {
   function subscribeToJob(jobId, baseUrl) {
     const generation = state.backendGeneration;
     state.events = openJobEvents({
@@ -57,6 +57,7 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     if (event.type === "finished" && job) { captureLatestSnapshotDocument(job); captureWorkspaceResult(job); }
     if (jobCommand(jobId) === "snapshot") refreshSnapshotFormIfVisible(jobId);
     if (state.basicJobActions[jobId]) updateBasicActionFromJob(jobId, event, job);
+    captureSimulationPanel?.(job);
     if (event.type === "finished") updateResourceModelFromJob(job);
     await finishResourceLiveSupportEvaluation?.(jobId);
     if (jobLabel(jobId) === "Restore plan preview") { captureRestorePlanPreview(job); if (state.selected === "restore-from-snapshot") { renderForm("restore-from-snapshot"); updateSelectedCommandState(); } }

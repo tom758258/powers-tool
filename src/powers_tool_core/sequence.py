@@ -22,6 +22,7 @@ from powers_tool_core.model_resolution import (
     resolve_no_hardware_runtime,
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
+from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.safety import SafetyConfigError, SafetyLimits, SafetyValidationError, resolve_safety_config, validate_channel, validate_setpoint
 from powers_tool_core.setpoint_limits import validate_effective_setpoint
 from powers_tool_core.stop_cleanup import CleanupReporter, cancel_workflow_with_safe_off
@@ -138,6 +139,8 @@ def _run_sequence_admitted(
             "cleanup": {"safe_off_attempted": False, "errors": []},
         }
 
+    if request.runtime.simulate and opener is open_resource:
+        opener = SimulatedResourceManager().open_session
     return execute_sequence(
         request,
         plan,
@@ -431,11 +434,12 @@ def execute_sequence(
             if request.runtime.log_scpi and scpi_logger is not None:
                 instrument = ScpiLoggingSession(str(request.runtime.resource), instrument, scpi_logger)
             idn_raw = instrument.query(IDN_QUERY)
-            enforce_live_support_for_idn(
-                request,
-                idn_raw,
-                feature_requirements=sequence_feature_requirements(plan),
-            )
+            if not request.runtime.simulate:
+                enforce_live_support_for_idn(
+                    request,
+                    idn_raw,
+                    feature_requirements=sequence_feature_requirements(plan),
+                )
             power_supply = create_power_supply(instrument, idn_raw)
             _preflight_sequence(request, power_supply, plan, model=_model_from_idn(idn_raw))
             for loop_index in range(1, plan["loop_count"] + 1):
