@@ -892,7 +892,7 @@ async function previewRestorePlan() {
     };
     const response = await submitJob(payload);
     addHistory(response.job_id, "restore-from-snapshot", "accepted", "Restore plan preview");
-    subscribeToJob(response.job_id, "/api/events");
+    subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
     state.restorePlanPreviewStatus = "failed";
     state.restorePlanPreview = { error: error.message || String(error) };

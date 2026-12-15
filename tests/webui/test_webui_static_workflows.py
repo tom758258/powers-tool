@@ -2384,3 +2384,200 @@ def test_frontend_simulation_workflow_recovery_updates_next_output_action() -> N
         });
         """
     )
+
+
+def test_frontend_terminal_event_recovers_when_job_detail_is_unavailable() -> None:
+    run_frontend_javascript_assertions(
+        r"""
+        const strictAssert = require("node:assert/strict");
+        (async () => {
+          const perChannel = "keysight-e36312a";
+          const globalOutput = "keysight-e3646a";
+          let model = perChannel;
+          document.getElementById = (id) => id === "expected-model-id" ? { value: model }
+            : id === "resource" ? { value: "RESOURCE-A" } : null;
+          document.querySelector = () => null;
+          document.querySelectorAll = () => [];
+          state.executionMode = "simulate";
+          const rendered = [], results = [], commands = [], livePreviews = [];
+          updateJobResult = (id, status, summary, job) => results.push({ id, status, job });
+          renderResult = (result) => rendered.push(result);
+          syncBasicFromLivePanel = () => {};
+          channelUnsupportedReason = () => null;
+          basicOutputLockAction = () => null;
+          basicOutputPresentation = () => model === globalOutput
+            ? { mode: "e3646a-global", capability: { channels: [1, 2] } }
+            : { mode: "ordinary" };
+          submitBasicJob = async (command, parameters) => commands.push({ command, parameters });
+          const panel = (enabled, voltage = 2) => ({
+            channels: (model === globalOutput ? [1, 2] : [1, 2, 3]).map((channel) => ({
+              channel, output_enabled: enabled, setpoints: { voltage, current: 0.1 }
+            }))
+          });
+          class FakeJobEvents {
+            constructor() { this.handlers = {}; this.closed = false; }
+            addEventListener(type, handler) { this.handlers[type] = handler; }
+            close() { this.closed = true; }
+            emit(type, data) { return this.handlers[type]({ data: JSON.stringify({ type, data }) }); }
+          }
+          globalThis.EventSource = FakeJobEvents;
+          const noop = () => {};
+          const controller = webuiJobTransport.createJobEventController({
+            state, updateHistory: noop,
+            closeEventSource: (key) => { state[key]?.close(); state[key] = null; },
+            setWorkflowControl: (phase) => { state.workflowControl.phase = phase; },
+            updateJobResult, jobCommand: (id) => state.jobs.find((job) => job.jobId === id)?.command,
+            refreshSnapshotFormIfVisible: noop, renderJobDetail,
+            populateResourceSelect: noop, refreshHealth: async () => ({}),
+            startLivePreviewSnapshot: (_health, resource) => livePreviews.push(resource),
+            shouldRefreshLiveAfterCommand, captureLatestSnapshotDocument: noop,
+            captureWorkspaceResult: noop, captureSimulationPanel, updateBasicActionFromJob,
+            updateResourceModelFromJob: noop, finishResourceLiveSupportEvaluation: noop,
+            jobLabel: () => "", captureRestorePlanPreview: noop, renderForm: noop,
+            updateSelectedCommandState: noop, reconcileWorkflowJob: noop
+          });
+          let serial = 0;
+          const begin = (command, runtime = { simulate: true, planning_model_id: model },
+            channel = 1, basic = false, parameters = { channel }) => {
+            const id = "job-" + (++serial);
+            state.jobs.unshift({ jobId: id, command });
+            state.workflowControl = { phase: ["ramp", "ramp-list", "sequence"].includes(command) ? "active" : "idle",
+              jobId: id, command };
+            state.basicActionStates = {};
+            if (basic) {
+              const actionKey = (command === "set" ? "set:" : "output:") + channel;
+              state.basicJobActions[id] = { actionKey, command, parameters,
+                ...(command === "set" ? {} : { desiredOutput: command === "output-on" }) };
+              state.basicActionStates[actionKey] = { status: "pending" };
+            }
+            controller.subscribeToJob(id, "/api/events", { command, runtime, parameters });
+            return { id, source: state.events };
+          };
+          const failedGet = async () => { throw new Error("temporary detail failure"); };
+          const finish = async (command, data, runtime, channel, basic, detailAvailable = false) => {
+            const { id, source } = begin(command, runtime, channel, basic);
+            webuiApi.fetchJson = detailAvailable
+              ? async () => ({ job_id: id, command, status: "finished",
+                runtime: runtime || { simulate: true, planning_model_id: model },
+                parameters: { channel }, result: data.result })
+              : failedGet;
+            await source.emit("finished", data);
+            strictAssert.equal(source.closed, true);
+            strictAssert.equal(results.at(-1).status, "finished");
+            strictAssert.equal(rendered.at(-1).status, "finished");
+          };
+
+          for (const detailAvailable of [true, false]) {
+            for (const command of ["ramp", "ramp-list", "sequence"]) {
+              state.simulationPanels[model] = panel(false);
+              await finish(command, { result: { simulation_panel: panel(true) } },
+                undefined, 1, false, detailAvailable);
+              strictAssert.equal(state.workflowControl.phase, "idle");
+              strictAssert.equal(basicLiveChannel(1).output_enabled, true);
+              strictAssert.equal(basicLiveChannel(1).set_voltage, 2);
+            }
+          }
+          for (const selected of [perChannel, globalOutput]) {
+            model = selected;
+            for (const channel of selected === globalOutput ? ["all"] : [1, "all"]) {
+              state.simulationPanels[model] = panel(false);
+              await finish("output-on", { result: { simulation_panel: panel(true) } }, undefined, channel, true);
+              strictAssert.equal(state.basicActionStates["output:" + channel].status, "success");
+              if (channel === "all") await runBasicOutputAll();
+              else await runBasicOutput(channel);
+              strictAssert.deepEqual(commands.at(-1), { command: "output-off", parameters: { channel } });
+              await finish("output-off", { result: { simulation_panel: panel(false) } }, undefined, channel, true);
+              strictAssert.equal(state.basicActionStates["output:" + channel].status, "success");
+              if (channel === "all") await runBasicOutputAll();
+              else await runBasicOutput(channel);
+              strictAssert.deepEqual(commands.at(-1), { command: "output-on", parameters: { channel } });
+            }
+          }
+          model = perChannel;
+          await finish("set", { result: { simulation_panel: panel(false, 3) } }, undefined, 1, true);
+          strictAssert.equal(state.basicActionStates["set:1"].status, "success");
+          strictAssert.equal(basicLiveChannel(1).set_voltage, 3);
+
+          // Missing or invalid readback must not preserve stale state.
+          state.simulationPanels[globalOutput] = { channels: [{ channel: 1, output_enabled: true }] };
+          for (const data of [{}, { result: { simulation_panel: null } },
+            { result: { simulation_panel: {} } }]) {
+            state.simulationPanels[model] = panel(true);
+            await finish("set", data, undefined, 1, true);
+            strictAssert.equal(basicLiveChannel(1), null);
+            strictAssert.equal(state.basicActionStates["set:1"].status, "success");
+          }
+          state.simulationPanels[model] = panel(true);
+          await finish("identify", { result: { idn: { model: "E36312A" } } });
+          strictAssert.equal(basicLiveChannel(1).output_enabled, true);
+          for (const [status, data] of [["cancelled", {}],
+            ["failed", { error: "cleanup error", code: "cleanup_failed" }]]) {
+            state.simulationPanels[model] = panel(true);
+            const { source } = begin("ramp");
+            webuiApi.fetchJson = failedGet;
+            await source.emit(status, data);
+            strictAssert.equal(state.workflowControl.phase, "idle");
+            strictAssert.equal(basicLiveChannel(1), null);
+            strictAssert.equal(results.at(-1).status, status);
+            if (status === "failed") strictAssert.equal(results.findLast((entry) => entry.job)?.job.error_code, "cleanup_failed");
+            strictAssert.equal(state.simulationPanels[globalOutput].channels[0].output_enabled, true);
+          }
+          state.simulationPanels[model] = panel(false);
+          for (const simulate of [false, true]) {
+            state.executionMode = simulate ? "simulate" : "dry-run";
+            await finish("set", { result: { simulation_panel: panel(true) } },
+              { simulate, dry_run: true, planning_model_id: model });
+            strictAssert.equal(state.simulationPanels[model].channels[0].output_enabled, false);
+          }
+          strictAssert.deepEqual(livePreviews, []);
+          state.executionMode = "real";
+          await finish("output-on", { result: {} },
+            { simulate: false, dry_run: false, resource: "RESOURCE-A" }, 1, true, true);
+          strictAssert.equal(state.basicActionStates["output:1"].status, "pending");
+          strictAssert.equal(state.basicActionStates["output:1"].awaitingReadback, true);
+          strictAssert.deepEqual(livePreviews, ["RESOURCE-A"]);
+          strictAssert.equal(state.simulationPanels[model].channels[0].output_enabled, false);
+
+          // An obsolete event or in-flight detail cannot affect a newer subscription.
+          state.executionMode = "simulate";
+          for (const change of ["subscription", "generation"]) {
+            state.simulationPanels[model] = panel(false);
+            const old = begin("ramp");
+            let resolveDetail;
+            webuiApi.fetchJson = () => new Promise((resolve) => { resolveDetail = resolve; });
+            const pending = old.source.emit("finished", { result: { simulation_panel: panel(true) } });
+            if (change === "generation") state.backendGeneration += 1;
+            const current = begin("sequence");
+            const before = rendered.length;
+            resolveDetail({ job_id: old.id, command: "ramp", status: "finished",
+              runtime: { simulate: true, planning_model_id: model }, result: { simulation_panel: panel(true) } });
+            await pending;
+            await old.source.emit("finished", { result: { simulation_panel: panel(true) } });
+            strictAssert.equal(current.source.closed, false);
+            strictAssert.equal(state.workflowControl.phase, "active");
+            strictAssert.equal(rendered.length, before);
+            strictAssert.equal(state.simulationPanels[model].channels[0].output_enabled, false);
+          }
+          // Use the submission context rather than the current selector.
+          model = perChannel;
+          state.simulationPanels[globalOutput] = { channels: [{ channel: 1, output_enabled: false }] };
+          const old = begin("output-on");
+          const originalPanel = panel(true);
+          model = globalOutput;
+          webuiApi.fetchJson = failedGet;
+          await old.source.emit("finished", { result: { simulation_panel: originalPanel } });
+          strictAssert.equal(state.simulationPanels[perChannel].channels[0].output_enabled, true);
+          strictAssert.equal(state.simulationPanels[globalOutput].channels[0].output_enabled, false);
+
+          // Restore may derive the planning identity from an admitted snapshot.
+          const restore = begin("restore-from-snapshot", { simulate: true }, "all", false,
+            { document: { resolved_identity: { model_id: perChannel } } });
+          await restore.source.emit("finished", { result: { simulation_panel: originalPanel } });
+          strictAssert.equal(results.at(-1).job.runtime.planning_model_id, perChannel);
+          strictAssert.equal(state.simulationPanels[perChannel].channels[0].output_enabled, true);
+        })().catch((error) => {
+          console.error(error);
+          process.exitCode = 1;
+        });
+        """
+    )

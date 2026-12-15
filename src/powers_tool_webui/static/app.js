@@ -612,7 +612,7 @@ async function submitBasicJob(command, parameters, actionKey, label, actionState
     const response = await submitJob(payload);
     state.basicJobActions[response.job_id] = { actionKey, command, parameters, ...actionState };
     addHistory(response.job_id, command, "accepted", label);
-    subscribeToJob(response.job_id, "/api/events");
+    subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
     failBasicAction(actionKey, "Submit failed", error.message || String(error), { command, parameters, label });
   }
@@ -747,7 +747,7 @@ async function runSelected() {
     if (STOPPABLE_WORKFLOWS.has(submittedCommand)) {
       setWorkflowControl("active", { command: submittedCommand, jobId: response.job_id });
     }
-    subscribeToJob(response.job_id, "/api/events");
+    subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
     if (STOPPABLE_WORKFLOWS.has(submittedCommand)) {
       setWorkflowControl("idle");
@@ -820,7 +820,9 @@ function updateWorkflowRunButton() {
 
 async function reconcileWorkflowJob(jobId, originalError = null) {
   const generation = state.backendGeneration;
-  const isCurrent = () => generation === state.backendGeneration && state.workflowControl.jobId === jobId;
+  const source = state.events;
+  const isCurrent = () => generation === state.backendGeneration
+    && state.workflowControl.jobId === jobId && state.events === source;
   if (!isCurrent()) return;
   try {
     const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
@@ -882,28 +884,47 @@ function captureLatestSnapshotDocument(job) {
   return true;
 }
 
-async function renderJobDetail(jobId, event, generation = state.backendGeneration) {
+async function renderJobDetail(jobId, event, generation = state.backendGeneration, submitted = null, isCurrent = () => generation === state.backendGeneration) {
+  let job;
   try {
-    const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
-    if (generation !== state.backendGeneration) return null;
-    updateJobResult(job.job_id, job.status, webuiResults.jobSummary(job, event), job);
-    renderResult({
-      job_id: job.job_id,
-      command: job.command,
-      status: job.status,
-      runtime: job.runtime,
-      parameters: job.parameters,
-      result: job.result,
-      error: job.error
-    });
-    return job;
+    job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
   } catch (error) {
-    if (generation !== state.backendGeneration) return null;
-    const rawError = event.data?.error || event.data?.detail;
-    updateJobResult(jobId, event.type, rawError || { key: event.type === "failed" ? "job.summary.failed" : `job.summary.${event.type}` });
-    renderResult(event.data);
-    return null;
+    if (!isCurrent()) return null;
+    if (!submitted) {
+      const rawError = event.data?.error || event.data?.detail;
+      updateJobResult(jobId, event.type, rawError || { key: event.type === "failed" ? "job.summary.failed" : `job.summary.${event.type}` });
+      renderResult(event.data);
+      return null;
+    }
+    // The terminal event is authoritative for a submitted no-hardware job.
+    // A failed detail request must not turn a completed operation into a failure.
+    const runtime = { ...submitted.runtime };
+    if (submitted.command === "restore-from-snapshot" && !runtime.planning_model_id) {
+      runtime.planning_model_id = submitted.parameters?.document?.resolved_identity?.model_id;
+    }
+    job = {
+      job_id: jobId,
+      command: submitted.command,
+      status: event.type,
+      runtime,
+      parameters: submitted.parameters,
+      result: event.data?.result,
+      error: event.data?.error,
+      error_code: event.data?.code
+    };
   }
+  if (!isCurrent()) return null;
+  updateJobResult(job.job_id, job.status, webuiResults.jobSummary(job, event), job);
+  renderResult({
+    job_id: job.job_id,
+    command: job.command,
+    status: job.status,
+    runtime: job.runtime,
+    parameters: job.parameters,
+    result: job.result,
+    error: job.error
+  });
+  return job;
 }
 
 function shouldRefreshLiveAfterCommand(event, job) {
@@ -947,7 +968,7 @@ function captureSimulationPanel(job) {
         set_current: channel.setpoints?.current
       }))
     };
-  } else if (job.status !== "finished" || job.result?.simulation_panel === null) {
+  } else if (job.status !== "finished" || !job.result || Object.hasOwn(job.result, "simulation_panel")) {
     delete state.simulationPanels[model];
   }
   if (state.executionMode === "simulate" && selectedPlanningIdentity() === model) syncBasicFromLivePanel(state.livePanel);
