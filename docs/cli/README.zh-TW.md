@@ -32,7 +32,9 @@ boundary，並透過 `powers-tool` console command 將操作員命令轉接到�
 `powers-tool user-guide` 會在預設瀏覽器開啟 bundled CLI Help；
 `powers-tool user-guide --language zh-TW` 會開啟 Traditional Chinese Help。
 Bundled pages 是由維護中的 CLI `USER_GUIDE` Markdown 與
-[Supported Models](../core/supported-models.zh-TW.md) 文件生成。Generated HTML
+[Supported Models](../core/supported-models.zh-TW.md) 文件生成。
+
+Generated HTML
 是 runtime bundle 的 presentation output，不是另一份需要分開維護的文件來源。
 
 ## 用途
@@ -99,16 +101,22 @@ SCPI logging，以及供 orchestrator／agent 使用的本機 Power Worker daemo
 Parser construction 使用明確的 runner callable。各 command family module 直接從
 `powers_tool_cli.cli_parser` 匯入共用 argparse primitives，且只接收自己的 execution
 callback；解析後的 `argparse.Namespace` 不會攜帶 top-level `powers_tool_cli.cli`
-module 或其他 service-locator object。各 module 負責自己的 handler、parser
+module 或其他 service-locator object。
+
+各 module 負責自己的 handler、parser
 registration 與 request mapping；`cli.py` 是 composition root，而非 re-export facade。
 
 CLI 負責參數解析、request mapping、文字與 machine rendering、JSON/JSONL
 envelope、exit-code mapping 與 top-level composition；上述三個 root handler
-仍由 `cli.py` 實作。Core 負責 IDN/model
+仍由 `cli.py` 實作。
+
+Core 負責 IDN/model
 resolution、capability metadata、exact live-support admission、driver selection
 與 model-specific execution。`validate-readonly` 使用窄的
 `powers_tool_core.readonly.run_validate_readonly()` adapter boundary；不將它加入
-`COMMAND_CONTRACTS` 或共用 command routing。支援既有 command contract 的 model
+`COMMAND_CONTRACTS` 或共用 command routing。
+
+支援既有 command contract 的 model
 應整合在 Core，不需要在 CLI 增加 concrete driver branch。
 
 `measurement_cli_name` 等 CLI-only fields、解析後的 `argparse.Namespace` 值、command
@@ -132,13 +140,16 @@ support matrix；本節不會為其他 model、transport 或 backend 增加支�
 省略 `--backend` 時，CLI 會透過 `pyvisa.ResourceManager("@ivi")` 明確選擇 System
 VISA。IVI 無法載入就會失敗，即使設定 `PYVISA_LIBRARY=@py` 也不會 fallback。
 Python 安裝與 Windows bundle 均包含 PyVISA-py，須明確使用 `--backend "@py"` 選擇。
+
 其他明確 selector 與 custom VISA library 仍可使用；其 backend package 必須安裝於
 同一環境，且 PyVISA 必須能載入。
 
 `@bt` 會對應到獨立的 `pyvisa_bt` support-policy identity。Backend package 已安裝
 或 PyVISA 可載入都不會自行授予 Product support；model-aware live execution 仍須符合
 exact Product-open `model + command + transport + backend + required feature`
-scope。目前沒有使用 `pyvisa_bt` 的 Product-open exact scope，因此搭配
+scope。
+
+目前沒有使用 `pyvisa_bt` 的 Product-open exact scope，因此搭配
 `--backend "@bt"` 的 model-aware Product live execution 會 fail closed。封裝後的
 `powers-tool.exe` 包含 PyVISA-py，但不包含選用的 USB 或 serial dependencies，
 也不包含 `pyvisa_bt`、BT runtime 或 service。
@@ -222,7 +233,9 @@ scopes 仍會 fail closed。CLI model list 僅包含 Product-active models。
 GW Instek PSM-2010 的 Product LIVE scope 僅限 ASRL / RS-232 + system VISA，
 並開放 Core Product matrix 所列的 23 個 model-aware commands，包括
 setpoint／output、protection、snapshot／restore、ramp 與 software sequence
-workflows。Powers Trigger commands 與 OCP delay 設定、讀回及 trigger 仍不支援；
+workflows。
+
+Powers Trigger commands 與 OCP delay 設定、讀回及 trigger 仍不支援；
 USB、TCPIP、GPIB、pyvisa-py、pyvisa-bt 與 custom VISA scopes 仍會 fail closed。
 
 ## 測試
@@ -243,9 +256,12 @@ Focused suites：
 
 原 monolithic `test_cli.py` 已依 command family 拆到 `tests/cli/`（例如
 `test_cli_discovery.py`、`test_cli_generic_io.py`、
-`test_cli_output_commands.py`）。CLI 解析器測試（`tests/cli/test_cli_parser.py`）
+`test_cli_output_commands.py`）。
+
+CLI 解析器測試（`tests/cli/test_cli_parser.py`）
 包含 Core → CLI command completeness drift guard，確保 `COMMAND_CONTRACTS`
 中的所有正式 Core 指令皆存在於 CLI 的 `COMMAND_NAMES` 清單中。
+
 共用 CLI test helpers 位於 `tests/cli/cli_test_helpers.py`。
 
 pytest 預設使用 repository-local、已忽略的 `.tmp_pytest`，因此不依賴
@@ -257,7 +273,9 @@ Windows system temporary directory。請從 repository 根目錄執行 pytest；
 以下是支援的 standalone validation entry points。請從 repository 根目錄在
 PowerShell 執行這些腳本。每個 validation result 僅涵蓋實際執行的 models、
 connections、suites 與 checks；執行 validation entry point 不會擴大 Product
-support。請參閱 [Contributing](../CONTRIBUTING.md) 了解 contributor workflow。
+support。
+
+請參閱 [Contributing](../CONTRIBUTING.md) 了解 contributor workflow。
 
 | Script | Hardware use | Purpose |
 | --- | --- | --- |
@@ -269,7 +287,9 @@ support。請參閱 [Contributing](../CONTRIBUTING.md) 了解 contributor workfl
 以 `scripts\live-cli-check.ps1` 進行實機 validation 時，假設目標 physical
 instrument 僅由單一 client 存取。live execution 前，請確認沒有其他 Powers
 WebUI、CLI、logger、test process 或外部 VISA 應用程式正在使用同一個 physical
-instrument resource。同一台儀器上的獨立 client 可能互相干擾 SCPI
+instrument resource。
+
+同一台儀器上的獨立 client 可能互相干擾 SCPI
 request/response ordering，也可能在彼此不知情下改變 instrument state。Powers
 Tool 不會強制 single-client ownership；這是 live validation 的操作前提。
 
@@ -323,6 +343,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\preflight-cli.
 Preflight artifacts 預設寫入 `.tmp_tests\cli_preflight`，自訂 `-OutputRoot`
 仍必須位於 `.tmp_tests` 下。每次執行只為實際執行的各型號保留
 `shareable/report.json` 與 `shareable/summary.md`，不另外產生頂層彙總報告。
+
 逐案例的 assertions 與失敗原因記錄於報告中。一般 CLI 輸出優先在記憶體擷取；
 必要的 Sequence、Snapshot 檔案僅作暫存。指定 `-DebugArtifacts` 時，
 則保留完整 private 原始檔及詳細遮蔽後的 shareable 附件。
@@ -337,7 +358,9 @@ Preflight artifacts 預設寫入 `.tmp_tests\cli_preflight`，自訂 `-OutputRoo
 Live 與 PlanOnly 預設採用記憶體優先的 Minimal 模式，當次執行最後只保留
 `shareable/report.json` 與 `shareable/summary.md`。CSV／JSONL、Snapshot、
 Trigger 等必要暫存檔會先完成驗證再清理；自動執行的外部 Preflight 結果會
-整合進 Live report。指定 `-DebugArtifacts` 才保留完整 private 與詳細
+整合進 Live report。
+
+指定 `-DebugArtifacts` 才保留完整 private 與詳細
 shareable 資料。一般 PASS／FAIL 留存兩份報告；Shareable 產生失敗時，
 整次驗證 FAIL，僅保留該 Run 遮蔽的 `private/error-summary.md`。
 驗證通過不代表自動開放 Product 功能。
@@ -365,7 +388,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\live-cli-check
 
 `-PlanOnly` 會產生並驗證 suite 的 CLI dry-run 與 simulator plans，但不開啟 VISA
 resource。即使 plan-only 仍必須提供 explicit `-Resource`，planned commands 與
-artifacts 才會代表預期 connection。plan-only 模式下，預設仍會執行 external
+artifacts 才會代表預期 connection。
+
+plan-only 模式下，預設仍會執行 external
 no-hardware preflight（同一 target 的 `preflight-cli.ps1`）。
 
 若 preflight 已另行完成，只要產生 live plans，可在 `-PlanOnly` 搭配
@@ -395,7 +420,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\live-cli-check
 
 Live run 會先執行 external preflight 並產生 suite 的 no-hardware plans，接著列出
 可能的 instrument state changes，並要求互動式 Enter 確認後才執行 live SCPI。stdin
-被 redirect 時無法核准 live run。state-changing suite 使用有界低功率 cases（通常
+被 redirect 時無法核准 live run。
+
+state-changing suite 使用有界低功率 cases（通常
 1 V / 0.05 A），且 `-Restore` 維持預設 `$true` 時會嘗試 safe-off cleanup。
 
 支援的參數：
@@ -478,7 +505,9 @@ Live-validation output 寫在 `.tmp_tests\live_cli_check` 之下：
 
 每次 run 會在 `private\` 保留 private raw validation material，並在 `shareable\`
 提供可分享的 artifact set；完成時會印出 shareable `report.json` 與 `summary.md`
-路徑。validation report 會記錄 target、connection、backend scope、suite、package
+路徑。
+
+validation report 會記錄 target、connection、backend scope、suite、package
 version、Git HEAD、no-hardware plans、executed cases、cleanup evidence 與 result
 status。
 
@@ -504,11 +533,16 @@ status。
 
 完整的 Product-open command inventory 以
 [Product LIVE exact-scope matrix](../core/supported-models.zh-TW.md#product-live-exact-scope-matrix)
-為準。只有該 matrix 中明確列出的 commands 才會在對應 connections 上開放一般 LIVE
+為準。
+
+只有該 matrix 中明確列出的 commands 才會在對應 connections 上開放一般 LIVE
 使用。E3646A 與 PSM-2010 的 live use 仍限於 ASRL / RS-232 + system VISA；兩者的
-USB 與 LAN 路徑不在目前 scope 內。PSM-2010 對 Core Product matrix 所列的 23 個
+USB 與 LAN 路徑不在目前 scope 內。
+
+PSM-2010 對 Core Product matrix 所列的 23 個
 model-aware commands 維持 Product-open。
 Sequence actions 與 Trigger Step/List sources 也是 exact feature-policy 要求。
+
 一般 CLI Product mode 下，缺少或 pending 的 feature entries 維持關閉；
 Product-open command 不代表未註冊的 action 或 source 也開放。CLI model list
 僅包含 Product-active models。
@@ -539,12 +573,18 @@ DUT，並確認要求的 voltage/current 是安全的。
 
 Output-family commands、`ramp-list`、`sequence`、`protection-set`、
 `clear-protection` 與 trigger workflows 在 `--dry-run` 與 `--simulate` 模式下使用
-嚴格的 model resolution。在這些 no-hardware planning 路徑中，`--model` 提供
+嚴格的 model resolution。
+
+在這些 no-hardware planning 路徑中，`--model` 提供
 canonical physical planning ID，例如 `keysight-e36312a`。受支援的 dry-run commands
-另提供 `--profile generic-scpi` 作為分開的 nonphysical planning。兩個欄位互斥。
+另提供 `--profile generic-scpi` 作為分開的 nonphysical planning。
+
+兩個欄位互斥。
 Simulator mode 只接受 physical planning model 或已知的 deterministic simulator
 resource，例如 `USB0::SIM::E36312A::INSTR`。Trigger no-hardware 路徑僅限 E36312A，
-且需要 `--model keysight-e36312a` 或已知的 deterministic E36312A SIM resource。CLI
+且需要 `--model keysight-e36312a` 或已知的 deterministic E36312A SIM resource。
+
+CLI
 不會從任意的 fake、live-looking 或 alias-only resource 字串推測 model。
 
 範例：
@@ -571,7 +611,9 @@ driver。
 
 不支援的 model、command 與 mode 失敗是刻意設計的 feature-lock 行為。`--model`
 不是 feature unlock：在 dry-run/simulate 模式它只選擇 physical planning identity，
-在 live 模式它只檢查連線到的 canonical identity 是否符合預期。`generic-scpi` 只有
+在 live 模式它只檢查連線到的 canonical identity 是否符合預期。
+
+`generic-scpi` 只有
 在既有 support matrix 允許處透過 dry-run `--profile` 提供。
 
 Live guard 範例：
@@ -582,9 +624,13 @@ uv run powers-tool set --model keysight-e36312a --resource "$env:POWER_USB_RESOU
 
 這要求連線儀器的 `*IDN?` model 必須是 `E36312A`。
 
+### 規劃型號與設定檔
+
 接受的 physical planning IDs 由 Core Product-active metadata 定義，並記錄於
 [Supported Models](../core/supported-models.zh-TW.md)。在 `--simulate` 模式下，`--model`
-可以推導出對應的 deterministic simulator resource。獨立的 `generic-scpi` profile
+可以推導出對應的 deterministic simulator resource。
+
+獨立的 `generic-scpi` profile
 僅限 dry-run，不是 live expected model。若同時提供 `--model` 與 SIM resource，
 兩者的 model 必須相符。不支援的 models（包括 EDU36311A）不會暴露 trigger dry-run
 或 simulator 行為。
@@ -594,12 +640,18 @@ validation 與 `--channel all` 展開使用解析出的 planning identity：E364
 展開為 CH1 與 CH2 並拒絕 CH3；PSM-2010 使用 CH1；E36312A 與 EDU36311A 展開為
 CH1、CH2、CH3；`generic-scpi` 保守允許 CH1。
 
+### 型號專屬工作流程
+
 Trigger/native LIST workflows 僅限 E36312A。EDU36311A 支援 read-only、output 與
 protection workflows，但 trigger/native LIST、`snapshot` 與 `restore-from-snapshot`
-在 live、simulate 與 dry-run 都停用。E3646A 支援 RS-232 read-only/output workflows
+在 live、simulate 與 dry-run 都停用。
+
+E3646A 支援 RS-232 read-only/output workflows
 加上軟體 `ramp-list` 與 step-limited 軟體 `sequence`；這些不是 native LIST 支援，
 且會拒絕不受支援的 protection、trigger、snapshot、restore、native LIST 與
-completion-pulse sequence steps。E36103B 與 E36232A 不是 active supported models，
+completion-pulse sequence steps。
+
+E36103B 與 E36232A 不是 active supported models，
 會被當作 planning models 與 live expected-model guards 拒絕。若 live `*IDN?` 回報
 其中之一，model-aware commands 會拒絕該儀器而不是 fallback 到
 `GenericScpiPowerSupply`；`verify` 與 `list-resources --live-only` 仍可作 diagnostic
@@ -608,45 +660,63 @@ completion-pulse sequence steps。E36103B 與 E36232A 不是 active supported mo
 真實 CLI measurement 讓 generic instruments 固定使用 channel 1。E36312A 與
 EDU36311A 的 channel 2 與 3 使用由 IDN 選擇的 channel-list measurement queries。
 真實 CLI `set` 支援 E36312A 與 EDU36311A 的 channels 1、2、3，以及 E3646A
-RS-232 / ASRL 的 channels 1、2。它接受 `--voltage`、`--current` 或兩者。省略的
+RS-232 / ASRL 的 channels 1、2。
+
+它接受 `--voltage`、`--current` 或兩者。省略的
 設定點保持不變；同時提供兩者時，先寫 current limit 再寫 voltage。它不會啟用輸出。
 
 對所有 active models，`--voltage` 是輸出電壓設定點，`--current` 是輸出電流限制／
 電流設定值。Core 公布來自 model manuals 的官方 programming-range metadata：
 E36312A 與 EDU36311A 使用固定通道範圍，E3646A 則有 LOW/P8V 與 HIGH/P20V 的
-range-dependent voltage/current-limit ranges。此 metadata 不會新增 CLI range
+range-dependent voltage/current-limit ranges。
+
+此 metadata 不會新增 CLI range
 selector，不會靜默 round 或 truncate setpoints，也不實作硬性小數位數拒絕。
+
+### 精確實機支援
 
 Product LIVE support 以 command 為單位，不是整個 feature family。請參閱
 [Product LIVE exact-scope matrix](../core/supported-models.zh-TW.md#product-live-exact-scope-matrix)。
+
 `output-on`、`measure-all`、`trigger-pulse`、`trigger-fire`、`log`、resource-backed
 `doctor` 與 `restore-from-snapshot` scopes 只在該 matrix 文件化的 exact
 model/transport/system-VISA 組合下 Product-open；其他組合維持 fail-closed。
+
 `set`、`output-off`、`safe-off`、`apply`、`ramp` 等 accepted commands，以及
 model-appropriate 的 read/protection/trigger commands，仍需要 exact accepted 的
 model/transport/backend scope。
 
 一般 CLI 操作一律使用 product live-support policy。Pending transport/backend 或
 feature scope 不是正常 product support，也沒有公開的 force option。不支援的 model、
-command、connection、backend 或 feature 組合都會 fail closed。CLI 不會繞過 IDN
+command、connection、backend 或 feature 組合都會 fail closed。
+
+CLI 不會繞過 IDN
 selection、expected-model checks、request validation、safety limits、confirmations
 或 model feature locks。
 
 `list-resources`、`verify`、`clear`、`error`、`measure`、`identify`、
 `protection-status`、`protection-set`、`clear-protection` 與 `snapshot` 現在透過共用的
-Core runners 執行。CLI 仍擁有 argparse 處理、人類可讀文字輸出、JSON success/error
+Core runners 執行。
+
+CLI 仍擁有 argparse 處理、人類可讀文字輸出、JSON success/error
 envelope、`--save-json` 與 exit-code mapping。
+
+### Snapshot 與 Restore
 
 `snapshot` 產生 schema-2 `powers-tool-snapshot` 文件，`reported_identity` 下保留原始
 manufacturer/model/serial/firmware，並在 `resolved_identity` 下提供 canonical 的
-`vendor_id`／`model_id`。`restore-from-snapshot` 只接受該版本化文件；legacy、未版本化
+`vendor_id`／`model_id`。
+
+`restore-from-snapshot` 只接受該版本化文件；legacy、未版本化
 與任意 CLI-envelope 文件都會被拒絕。`snapshot --snapshot-json PATH` 寫入原始
 snapshot，而 `--json --save-json PATH` 寫入完整 CLI schema-2 envelope；同時使用兩個
 選項時路徑必須不同。Core 不會從單獨的 reported model 字串還原 model identity。
 
 Restore 對所有與 restore 相關的持久化欄位做驗證，不做強制轉型。Channels 必須是正整數、
 output 與 OCP 狀態必須是 JSON boolean、setpoints 必須是有限數值。諸如 `"false"` 的值會
-被拒絕，而不是被視為啟用或停用。`outputs`、`readback` 與 `protection_settings` 必須
+被拒絕，而不是被視為啟用或停用。
+
+`outputs`、`readback` 與 `protection_settings` 必須
 非空且包含完全相同的 channels；即使 protection record 的所有選用保護值都是 null，
 該 record 仍然必要。不完整的文件會被拒絕，而不是部分還原。CLI `--channel 1` 會在
 Core validation 前解析為整數，而 raw Core/JSON 數字字串會被拒絕；exact `--channel all`
@@ -657,12 +727,18 @@ Core validation 前解析為整數，而 raw Core/JSON 數字字串會被拒絕�
 programmed setpoints 使用預設容差 0.001 V/A、measured voltage 0.05 V、measured
 current 0.01 A，並在有差異時以 exit code `3` 結束。
 
+### Ramp 通道選擇
+
 `ramp` 接受 `--channel N` 或 `--channels N,N` 擇一。所有所選通道共用相同的 current
 與 voltage 參數，並依 canonical channel order 以一個 lockstep logical voltage step
-前進。既有單通道形式保持不變。Ramp 先設定 current limit，再從 `--start-voltage`
+前進。
+
+既有單通道形式保持不變。Ramp 先設定 current limit，再從 `--start-voltage`
 步進到精確的 `--stop-voltage`；除非提供 `--enable-output`，否則不會開或關輸出，且一律
 使用軟體設定點步進。E3646A 與 EDU36311A 的真實 `ramp` 不支援 completion-pulse
-options。`set`、`apply`、`output-on`、`output-off` 與 `ramp` 接受 `--settle-ms` 與
+options。
+
+`set`、`apply`、`output-on`、`output-off` 與 `ramp` 接受 `--settle-ms` 與
 `--verify-after-write`；驗證失敗會回傳 JSON error code `verification_failed` 並以
 exit code `3` 結束。
 
@@ -675,18 +751,24 @@ pulse 次數；每個 logical step 只發一次 pulse。
 
 Ramp List v5 的每個 Segment 使用非空且不重複的 `channels`，不同 Segment 可以選擇
 不同通道組合。v2/v3/v4 仍使用單一 `channel` 且可載入與執行；v5 不接受 legacy
-`channel`，舊版也不接受 `channels`。Segment pulse 使用該 Segment 第一個 canonical
+`channel`，舊版也不接受 `channels`。
+
+Segment pulse 使用該 Segment 第一個 canonical
 channel 作為內部 trigger anchor，loop pulse 使用最後一個 Segment 的第一個 canonical
 channel；anchor 不會暴露為使用者設定。`enable_output` 對 E3646A 仍遵守全域 output
 enable semantics；取消或清理時依既有安全流程處理已啟用的輸出通道。
 
 `ramp-list` 會透過單一 VISA session 執行 1 到 10 個有序的軟體設定點 ramp segments。
 它會在第一次硬體寫入前驗證完整版本化 JSON 文件與所有產生的設定點。預設不啟用也不
-停用輸出；明確的 `enable_output: true` 會對每個 workflow channel 啟用一次。它不使用
+停用輸出；明確的 `enable_output: true` 會對每個 workflow channel 啟用一次。
+
+它不使用
 native LIST，一般執行失敗時也不會自動 safe-off。
 Ramp `--completion-pulse-timing segment` 在每次完整 Ramp iteration 後發一次脈波；
 `--completion-pulse-timing step` 在每個 logical voltage step 後發一次；
-`--completion-pulse-timing loop` 在所有成功 iterations 後發一次。Every-step timing
+`--completion-pulse-timing loop` 在所有成功 iterations 後發一次。
+
+Every-step timing
 接受 `--delay-ms 0`。後面板脈波腳位不是輸出通道。Pulse workflows 僅限 E36312A，
 且 `*TRG` 可能影響其他已 armed 的 BUS-triggered 行為。
 
@@ -701,17 +783,24 @@ Ramp List v2/v3 與 Sequence v1 隱含 1。
 Ramp List version 2 以 `enable_output: false` 與單次 iteration 語意繼續被接受。
 Version 3 要求 `enable_output` 並隱含單次 iteration。Version 4 要求 exact 的
 `enable_output` 與 `loop_count` 欄位，且可包含 global `completion_pulse` 物件。
+
 這些版本的每個 Segment 使用一個 `channel`。Version 5 是最新格式，要求 `channels`、
 `enable_output` 與 `loop_count`；`channels` 是非空、由唯一正整數組成的清單。
-Version 1、格式錯誤值、未知欄位與未來版本都會被拒絕，沒有 fallback。Inline 的
+Version 1、格式錯誤值、未知欄位與未來版本都會被拒絕，沒有 fallback。
+
+Inline 的
 `--segment CHANNEL ...` 語法不變，但會以 `channels: [CHANNEL]` 建 v5 並明確寫入
 `loop_count`（包括 1）。
 
 Core 將 Ramp、Ramp List 與 Sequence 限制在 1,000,000 個 logical execution units。
 CLI 會在文字模式執行前印出 execution summary，超過 100,000 units 時警告；JSON 結果
-使用既有 warnings 欄位。長時間 run 可能只保留前 100 與後 100 筆 result details，
+使用既有 warnings 欄位。
+
+長時間 run 可能只保留前 100 與後 100 筆 result details，
 同時保留完整 aggregate counters 與 truncation metadata。
-`--file` 只從文件取得 `enable_output`，不能與 CLI flag 併用。Inline 用法接受
+`--file` 只從文件取得 `enable_output`，不能與 CLI flag 併用。
+
+Inline 用法接受
 `--completion-pulse-timing`、`--completion-pulse-pins` 與 `--completion-pulse-polarity`；
 使用 `--file` 時以文件為準，CLI pulse override 會被拒絕。
 
@@ -753,6 +842,7 @@ Powers Tool 4.0.0 要求 Worker protocol 3（`v3-only`）；v2-only client 必�
 Power Worker 以 machine mode 提供本機 lifecycle 與 command submission。`GET /status`
 只代表 control-plane health/progress，不是儀器 `read-status`；`POST /command` 的
 accepted／HTTP `202` 只代表 job 已接受或進入 queue，不代表 domain command 已完成。
+
 files mode 必須依 contract 等待 terminal `result.json`，並確認
 `status: "succeeded"`、`ok: true`、`run_id` 與 `worker_job_id` correlation 正確；
 memory mode 不會建立 `result.json`，應改由 terminal stdout JSONL event，及／或
@@ -760,7 +850,9 @@ memory mode 不會建立 `result.json`，應改由 terminal stdout JSONL event�
 
 Worker JSON/JSONL stdout 只輸出 machine evidence；human-readable stdout/stderr
 只能作 diagnostic。`ready` 不代表 domain command 完成，`request.json` 只證明
-files mode 的 request 已持久化，不代表 command 完成。請依
+files mode 的 request 已持久化，不代表 command 完成。
+
+請依
 [Power Worker 契約](../contracts/power-worker-contract.md) 與
 [Power Orchestrator 工作流程](../contracts/power-orchestrator-workflows.md) 觀察
 完整生命週期。
@@ -771,10 +863,14 @@ files mode 的 request 已持久化，不代表 command 完成。請依
 uv run powers-tool worker --id power_1 --mode simulate --control-port 0
 ```
 
+### Worker 請求 context
+
 Worker request 必須使用 top-level `context`。Mode 與 identity 分別使用
 `context.mode`、`context.planning_model_id`、`context.expected_model_id` 與
 `context.planning_profile_id`；這些欄位放在 `arguments` 會被拒絕，identity fields
-放在 settings 也會被拒絕。Deterministic SIM resource 必須符合明確指定的 physical
+放在 settings 也會被拒絕。
+
+Deterministic SIM resource 必須符合明確指定的 physical
 planning model；Worker 不提供 identity default。`send-command` client 使用
 `--context-json` 傳遞相同的 context object。
 
@@ -783,29 +879,45 @@ handler thread 執行 VISA I/O、cleanup 或 server shutdown。Worker 會等 run
 安全清理後，才送出 final `summary` 並停止 HTTP server；stop acknowledgment 不代表
 cleanup 或 shutdown 已完成。
 
+### 工作取消
+
 `POST /cancel` 是固定的 job-specific cancellation endpoint，要求 schema 3 與 exact
-active `worker_job_id`；missing、stale 或 mismatched identity 會 fail closed。它可取消
+active `worker_job_id`；missing、stale 或 mismatched identity 會 fail closed。
+
+它可取消
 Ramp、Ramp List、Sequence 與有界 Worker `log`，但不會關閉 Worker。前三種 workflow
 依既有安全清理執行 safe-off；`log` 會完成已開始的 sample cycle、保留 telemetry，
 正常關閉 session，且不會單純因取消而送出 output OFF。`/stop` 則維持關閉整個
 Worker 的語意。
 
+### 量測記錄工作
+
 CLI `powers-tool log` 使用呼叫者指定的 CSV/JSONL 路徑。Worker `log` 是有界、
 唯讀、非 output-affecting 的非同步 job。在 `files` mode，它會在自己的 job
 directory 寫入固定的 `telemetry.csv` 與 `telemetry.jsonl`，並在取消或失敗後
-保留已完成的 telemetry evidence。在 `memory` mode，它不建立 telemetry files；
+保留已完成的 telemetry evidence。
+
+在 `memory` mode，它不建立 telemetry files；
 每筆 telemetry row 會以 schema-3 `sample` stdout JSONL event 輸出，terminal
 result 只保留 bounded summary。它不是 background telemetry，也不能和另一個
-active Worker job 並行。Sequence action `log` 仍是 host-side message，
+active Worker job 並行。
+
+Sequence action `log` 仍是 host-side message，
 `--log-scpi` 則仍是 SCPI traffic tracing，而非 telemetry。
+
+### Artifact 所有權
 
 Worker 預設為 file-backed（`--artifact-mode files`）：啟動時建立 artifact 目錄與
 `events.jsonl`，每個 accepted job 在 `jobs/<worker_job_id>/` 寫入 `request.json`
-與 `result.json`。Orchestrator 可明確選用 `--artifact-mode memory`：啟動不建立
+與 `result.json`。
+
+Orchestrator 可明確選用 `--artifact-mode memory`：啟動不建立
 任何 artifact 目錄、事件檔或 request/result/telemetry 檔案；accepted 回應省略
 `artifact_path`；所有終端狀態的 `job_finished` 事件與
 `GET /status` 的 `last_job` 直接帶入完整 result envelope；`log` 的每筆
-telemetry row 改以 schema-3 `sample` stdout JSONL 事件輸出。memory 模式會拒絕
+telemetry row 改以 schema-3 `sample` stdout JSONL 事件輸出。
+
+memory 模式會拒絕
 明確的 `--events-jsonl`，因為 stdout 是唯一事件流。詳細欄位語意請參閱
 [Power Worker 契約](../contracts/power-worker-contract.md)。
 
@@ -872,7 +984,9 @@ E3646A 的 Product LIVE support 僅限 ASRL/RS-232 + system VISA。其 exact
 product-open model-aware commands 為 `measure`、`readback`、`read-status`、
 `output-state`、`capabilities`、`log`、`set`、`apply`、`output-off`、`safe-off`、
 `cycle-output`、`smoke-output`、`ramp`、`ramp-list`、`sequence`、`output-on`，以及
-resource-backed `doctor`。`identify` 與 `verify` 僅是 diagnostics。Protection、
+resource-backed `doctor`。
+
+`identify` 與 `verify` 僅是 diagnostics。Protection、
 trigger、snapshot/restore、completion pulses 與 native LIST 不是 product-open。
 `ramp-list` 是軟體設定點步進，`sequence` 是受支援 output/read-only steps 的
 step-limited 軟體工作流程；兩者都不是 native LIST。
@@ -910,7 +1024,9 @@ uv run powers-tool list-resources
 
 Serial settings 只在明確提供時生效。省略時，CLI 不會覆寫 VISA backend、Keysight IO
 Libraries Suite 或 Connection Expert 的 serial 設定；提供時也只有提供的欄位會套用到
-ASRL resources。E3646A 出廠範例為 9600 baud、8 data bits、none parity、2 stop bits
+ASRL resources。
+
+E3646A 出廠範例為 9600 baud、8 data bits、none parity、2 stop bits
 與 DTR/DSR handshake，但實際儀器面板設定可能不同：
 
 ```powershell
@@ -956,7 +1072,9 @@ PowerShell 可能把 `\r` 之類的值當成字面反斜線加 `r` 傳入；需�
 PSM-2010 的 Product LIVE support 僅限 ASRL/RS-232 + system VISA。其 exact
 model-aware scope 包含 Core Product matrix 所列的 23 個 commands，涵蓋
 setpoint／output、protection、snapshot／restore、ramp 與 software sequence
-workflows。Powers Trigger commands 與 OCP delay 設定／讀回／trigger 仍不支援。
+workflows。
+
+Powers Trigger commands 與 OCP delay 設定／讀回／trigger 仍不支援。
 USB、TCPIP、GPIB、pyvisa-py、pyvisa-bt 與 custom VISA scopes 維持關閉。
 
 ### 唯讀指令範例
@@ -1029,7 +1147,9 @@ uv run powers-tool trigger-pulse --dry-run --json --model keysight-e36312a --pin
 
 使用 `--dry-run --model keysight-e36312a` 或 deterministic E36312A SIM resource 可在
 不開啟 VISA 下預覽 trigger SCPI。Trigger dry-run 與 simulator 行為僅限 E36312A；
-不支援的 model 不會暴露 trigger no-hardware 行為。最後的 `*TRG` 也可能觸發其他已
+不支援的 model 不會暴露 trigger no-hardware 行為。
+
+最後的 `*TRG` 也可能觸發其他已
 armed 的 BUS-triggered 行為。`trigger-pulse` 只在文件記載的 exact scope 內（E36312A
 USB/TCPIP + system VISA）Product-open。accepted commands 的 live trigger 行為仍由
 IDN 決定；live `--model` 只要求連線 IDN model 相符，永遠不會覆寫連線的硬體。
@@ -1047,14 +1167,20 @@ uv run powers-tool trigger-abort --json --resource "$env:POWERS_TOOL_RESOURCE" -
 
 原生 BUS triggers 的 `trigger-step` 與 `trigger-list` 預設只 arm；加上 `--fire` 才會
 在同一命令內送出 `*TRG`。BUS 的 `--wait-complete` 需要 `--fire`。Immediate source 在
-送出 `INIT` 時啟動，並拒絕 `--fire`。Arm-only LIST 需要 `--leave-trigger-configured`；
+送出 `INIT` 時啟動，並拒絕 `--fire`。
+
+Arm-only LIST 需要 `--leave-trigger-configured`；
 沒有 `--wait-complete` 就啟動的 LIST 也需要它，否則 restore 會中止該 LIST。Trigger
 Step 保留既有非等待行為。`trigger-fire` 只有搭配 `--wait-complete` 時才需要
 `--channel N`；它選擇全儀器完成等待逾時或被中斷時要 abort 的輸出通道，但不限制
-`*TRG` 或完成等待的範圍。`trigger-fire` 與 `trigger-pulse` 對其他 model、transport
+`*TRG` 或完成等待的範圍。
+
+`trigger-fire` 與 `trigger-pulse` 對其他 model、transport
 或 backend 維持關閉。
 Canonical Trigger LIST files 與 flags 接受 per-step 的 `bost_list` 與 `eost_list`，
-以及 `trigger_output_pins` 與 `trigger_output_polarity`。啟用的脈波需要明確的輸出
+以及 `trigger_output_pins` 與 `trigger_output_polarity`。
+
+啟用的脈波需要明確的輸出
 腳位。Legacy `--completion-pulse-pins` 仍代表最後一步的 EOST pulse，且不能與 canonical
 欄位混用。完成的 wait 會還原執行前的 Trigger settings 與 LIST table，除非選擇
 `--leave-trigger-configured`。
@@ -1084,7 +1210,9 @@ uv run powers-tool output-on --simulate --json --resource USB0::SIM::E36312A::IN
 ```
 
 `output-on` 在 E36312A 與 EDU36311A 的 USB/TCPIP + system VISA、
-這兩個型號的 TCPIP + pyvisa-py (`@py`)，以及 E3646A 的 ASRL + system VISA 下 Product-open。其他 scope fail closed。E3646A 在程式化兩個通道後
+這兩個型號的 TCPIP + pyvisa-py (`@py`)，以及 E3646A 的 ASRL + system VISA 下 Product-open。
+
+其他 scope fail closed。E3646A 在程式化兩個通道後
 使用一個全域輸出開關，不是獨立的 per-channel output relay。
 
 讀回並循環輸出狀態：
@@ -1151,6 +1279,7 @@ Sequence YAML files 透過 core package 的 PyYAML runtime dependency 正式支�
 Sequence documents 也接受
 `{"action":"trigger-pulse","channel":1,"pins":[1],"polarity":"positive",
 "leave_trigger_configured":false}`。預設會在脈波後還原 trigger 與後面板腳位設定。
+
 `leave_trigger_configured` 只控制該還原行為；它不會讓脈波觸發保持 armed，且啟用它可能
 影響後續步驟或其他 BUS triggers。
 

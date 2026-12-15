@@ -4,26 +4,35 @@
 
 Powers Tool 是以安全為優先、供已支援直流電源供應器使用的 vendor-neutral Python 控制工具。
 單一發行套件 `powers-tool` 包含三個獨立 import package：`powers_tool_core`、
-`powers_tool_cli`、`powers_tool_webui`。透過 VISA 支援已登錄的 USB、LAN 與明確設定的
+`powers_tool_cli`、`powers_tool_webui`。
+
+透過 VISA 支援已登錄的 USB、LAN 與明確設定的
 RS-232/ASRL 通訊，並提供 dry-run、模擬器及 JSON/JSONL 自動化工作流程。
 
 Core 負責儀器識別、Driver、SCPI、安全驗證和精確的實機支援決策；CLI 與 WebUI 是平行
 Adapter，Power Worker 則提供相同 Core 命令邊界給本機自動化。實機以 `*IDN?` 識別，
 未知、未註冊或不符精確支援範圍的型號、命令、傳輸、Backend 與功能皆 fail closed。
+
 Vendor-specific Driver、Alias、手冊、SCPI 與支援資訊仍保留正確的廠商名稱。
 確切範圍參閱 [支援型號](docs/core/supported-models.zh-TW.md)；規劃及預期型號防護參閱
 [CLI README](docs/cli/README.zh-TW.md#planning-identities-與-live-expected-model-guards)。
 
-**VISA 後端：** Python 安裝及 Windows Bundle 都包含 PyVISA、PyVISA-py，另有支援
+## VISA 後端
+
+ Python 安裝及 Windows Bundle 都包含 PyVISA、PyVISA-py，另有支援
 TCPIP 網路介面探索的 `psutil` 和 HiSLIP 探索的 `zeroconf`。System VISA 預設選用
 IVI (`@ivi`)，需另行安裝 Keysight IO Libraries Suite、NI-VISA 等執行環境；
-載入失敗不會回退到 `@py`，即使設定 `PYVISA_LIBRARY=@py` 也是如此。可透過 CLI
-`--backend @py` 或 WebUI「裝置選項 → VISA 後端」明確選擇 PyVISA-py；CLI 也保留
+載入失敗不會回退到 `@py`，即使設定 `PYVISA_LIBRARY=@py` 也是如此。
+
+可透過 CLI
+`--backend @py` 或 WebUI「Device options（裝置選項）→ VISA Backend（VISA 後端）」明確選擇 PyVISA-py；CLI 也保留
 受政策限制的自訂 VISA Library 路徑與 Backend 選項。不隨附選用的 USB／Serial 函式庫。
 
 E36312A 和 EDU36311A 的 **TCPIP + PyVISA-py (`@py`)** 已有經驗證的 Product-open
 精確支援範圍；USB + `@py` 及其他型號／Backend 組合不得據此推論為支援，Sequence
-與 Trigger 子功能亦受個別限制。Backend 可載入、儀器可辨識，或已安裝 VISA Runtime，
+與 Trigger 子功能亦受個別限制。
+
+Backend 可載入、儀器可辨識，或已安裝 VISA Runtime，
 均不代表已取得 Product 支援。dry-run、Simulator 和一般無硬體測試不需要實體儀器或
 廠商 VISA Runtime；實機限制詳見 [支援型號](docs/core/supported-models.zh-TW.md)。
 
@@ -179,6 +188,8 @@ npm start
 
 ## 建置
 
+### Python 發行套件
+
 使用 `dev` Extra 中的 `build` 套件建立單一 Wheel 與 Sdist：
 
 ```powershell
@@ -194,6 +205,8 @@ dist\powers_tool-<version>.tar.gz
 
 Distribution Inspector 會檢查 Wheel／Sdist，排除 Validation Scripts、Private Fixtures、
 Candidate Evidence 及 Internal Tests。Windows Bundle 另以 PyInstaller Onedir 建立。
+
+### Windows Bundle
 
 先準備包含 PyInstaller 的鎖定開發環境：
 
@@ -224,6 +237,8 @@ Bundle 的 Launcher 與安裝後的 `powers-tool-webui-launcher` 都使用
 `powers_tool_webui.launcher:main`。`powers-tool-webui-host.exe` 僅供 Desktop 使用，
 不是公開 CLI 入口；三個執行檔共用單一 `_internal`。
 
+### Desktop 開發
+
 開發 Desktop 時，可在 `desktop/` 啟動重用 WebUI 的 Electron Shell：
 
 ```powershell
@@ -252,6 +267,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_desktop.
 .\dist\powers-tool\powers-tool.exe doctor --simulate --json
 ```
 
+### Release 產物
+
 組裝帶版本號的 Wheel、Sdist、Windows ZIP 與 SHA-256 Checksums：
 
 ```powershell
@@ -270,25 +287,30 @@ release\<version>\checksums.txt
 ZIP 含單一 `powers-tool-<version>\`，共用 `_internal`；`checksums.txt` 僅涵蓋
 ZIP、Wheel 與 Sdist。
 
+### 正式 Release Acceptance
+
 從 **乾淨、已提交且執行期間不變的 HEAD** 執行正式無硬體 Release Acceptance：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1
 ```
 
-驗收使用既有 `.venv`、驗證 `uv.lock`、完整執行一次無硬體測試並只建置一次 Release；
-檢查 Wheel／Sdist／Desktop ZIP、三筆 SHA-256，分別在乾淨環境安裝最終 Wheel 與 Sdist，
-確認兩者的內建 Help，以及 Sdist 的全部 Console Entry Points。另對每個 Product-active
-型號執行快速 CLI Smoke、對具代表性的 Capability／硬體結構執行較深入流程，
-並檢查模擬器 `PlanOnly`。只有新增尚未涵蓋的 Capability Family 或硬體結構，
-才需要額外的深度代表型號。報告存於被忽略的輸出目錄（`report.json`、`summary.md`）；
-如指定 `-OutputRoot`，必須位於專案的 `.tmp_tests/` 內。
+驗收使用既有 `.venv` 並驗證 `uv.lock`，包含：
+
+- 完整執行一次無硬體測試，且只建置一次 Release。
+- 檢查 Wheel、Sdist、Desktop ZIP 及三筆 SHA-256。
+- 分別在乾淨環境安裝最終 Wheel 與 Sdist，確認兩者內建 Help 及 Sdist 的全部 Console Entry Points。
+- 對每個 Product-active 型號執行快速 CLI Smoke，對具代表性的 Capability／硬體結構執行較深入流程，並檢查模擬器 `PlanOnly`。
+
+只有新增尚未涵蓋的 Capability Family 或硬體結構才需要額外的深度代表型號。報告存於被忽略的輸出目錄（`report.json`、`summary.md`）；指定 `-OutputRoot` 時必須位於專案的 `.tmp_tests/` 內。
 
 手動 GitHub Actions **Build Windows** 提供 `bundle`、`desktop`、`release` 與
 `release-acceptance`；前三者僅供下載 Build Artifacts。只有從 `main` 使用
 `release-acceptance` 並明確設定 `create_draft=true`，在報告、Commit、版本及
 Checksums 驗證成功後，才能由已驗收的原始產物及對應 CHANGELOG 建立 Draft Release；
-正式發布仍需人工審查。此驗收不做 VISA 探索、開啟 Resource、送出 SCPI，
+正式發布仍需人工審查。
+
+此驗收不做 VISA 探索、開啟 Resource、送出 SCPI，
 不會自動發布；HEAD 或工作樹改變時驗收失敗。
 
 ## 測試
@@ -318,7 +340,9 @@ Pytest 預設使用已忽略的專案內 `.tmp_pytest/`；從根目錄執行。�
 
 CI 另外驗證文字編碼／空白、WebUI JavaScript 與 Node Runtime Tests、跨版本 Python
 測試、封裝及 Console Entry Points；Windows PowerShell Contracts 與 Windows
-Packaging Smoke 依變更路徑條件執行。完整 Release Acceptance 不屬一般 PR CI。
+Packaging Smoke 依變更路徑條件執行。
+
+完整 Release Acceptance 不屬一般 PR CI。
 詳見 [測試指南](docs/testing-guidelines.md)。
 
 腳本化與實機驗證請參閱 [CLI README](docs/cli/README.zh-TW.md#scripted-validation)。

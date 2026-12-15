@@ -19,48 +19,47 @@ The WebUI ships inside the single `powers-tool` distribution while
 preserving the `powers_tool_webui` import boundary. It depends on the
 shared `powers_tool_core` runtime and the distribution's `webui` extra.
 Its frontend is static `index.html`, `styles.css`, and native JavaScript modules
-rooted at `app.js`; no Node toolchain is required. `app.js` is the bootstrap and
-integration layer. `api.js` owns the shared JSON HTTP request/response boundary;
-`execution-context.js` owns pure execution/workspace context; and `state.js`
-owns initial page-local state. `device-resource.js` owns Device/Resource and
-execution-mode controls. `command-form.js` owns command catalog/form rendering,
-payload construction, guidance, accessibility help, and parameter constraints.
-`command-params.js` owns the command parameter descriptor definitions used to
-construct forms. `dom_i18n.js` applies catalog translations to static DOM
-bindings. `theme_ui.js` owns theme preference persistence, effective-theme
-selection, and theme-control presentation.
-`results.js` owns job-result summaries and Workspace Result presentation.
-`jobs.js` owns Job HTTP submission, SSE transport, and Job History state and
-presentation. `live-data.js` owns Live Data sampling, lifecycle, and channel
-presentation.
-`json-files.js` owns shared browser JSON file picker and download helpers.
-`ramp-list.js` owns pure Ramp List document materialization and
-validation.
-`trigger-list.js` owns pure Trigger List workspace document
-materialization and validation.
-`sequence.js` owns pure Sequence document normalization and
-editor serialization through explicit action-schema dependencies.
-`snapshot-restore.js` owns Snapshot and Restore schema validation and payload
-materialization.
-`basic-controls.js` owns Basic control action and Live-readback presentation.
-`command-support.js` owns command-support and channel-capability presentation.
-`workflows.js` owns the browser-facing Ramp List, Trigger List, Sequence,
-Snapshot, and Restore editors plus their JSON Load/Save orchestration. It
-receives only the state, document helpers, and application callbacks it uses
-across module boundaries; document schemas remain owned by their focused
-document modules.
-`i18n.js` owns locale validation, catalog lookup, English fallback, and
-interpolation. `locale_ui.js` owns browser-language detection, locale
-preference storage, `<html lang>`, and the runtime language control.
-`locale_en.js` provides the English source catalog, and `locale_zh_tw.js`
-provides the maintained Traditional Chinese catalog.
+rooted at `app.js`; no Node toolchain is required.
+
+## Frontend module ownership
+
+| Module | Responsibility |
+| --- | --- |
+| `app.js` | Bootstrap and integration layer. |
+| `api.js` | Shared JSON HTTP request/response boundary. |
+| `execution-context.js` | Pure execution/workspace context. |
+| `state.js` | Initial page-local state. |
+| `device-resource.js` | Device/Resource and execution-mode controls. |
+| `command-form.js` | Command catalog/form rendering, payload construction, guidance, accessibility help, and parameter constraints. |
+| `command-params.js` | Command parameter descriptor definitions used to construct forms. |
+| `results.js` | Job-result summaries and Workspace Result presentation. |
+| `jobs.js` | Job HTTP submission, SSE transport, and Job History state/presentation. |
+| `live-data.js` | Live Data sampling, lifecycle, and channel presentation. |
+| `json-files.js` | Shared browser JSON file picker and download helpers. |
+| `ramp-list.js` | Pure Ramp List document materialization and validation. |
+| `trigger-list.js` | Pure Trigger List workspace document materialization and validation. |
+| `sequence.js` | Pure Sequence document normalization and editor serialization through explicit action-schema dependencies. |
+| `snapshot-restore.js` | Snapshot and Restore schema validation and payload materialization. |
+| `basic-controls.js` | Basic control action and Live-readback presentation. |
+| `command-support.js` | Command-support and channel-capability presentation. |
+| `workflows.js` | Browser-facing Ramp List, Trigger List, Sequence, Snapshot, and Restore editors and JSON Load/Save orchestration. |
+| `dom_i18n.js` | Applies catalog translations to static DOM bindings. |
+| `theme_ui.js` | Theme preference persistence, effective-theme selection, and theme-control presentation. |
+| `i18n.js` | Locale validation, catalog lookup, English fallback, and interpolation. |
+| `locale_ui.js` | Browser-language detection, locale preference storage, `<html lang>`, and runtime language control. |
+| `locale_en.js` | English source catalog. |
+| `locale_zh_tw.js` | Maintained Traditional Chinese catalog. |
+
+`workflows.js` receives only the state, document helpers, and application callbacks it uses across module boundaries. Document schemas remain owned by their focused document modules.
 
 `app.js` remains the bootstrap and composition root. Controller factory
 parameters represent only dependencies supplied across module boundaries;
 helpers owned by one controller call each other directly instead of being
 routed back through `app.js`. `device-resource.js` privately owns the fixed
 state-indicator class names and E3646A presentation model identifier used by
-its Device/Resource and execution-mode presentation. `command-form.js`
+its Device/Resource and execution-mode presentation.
+
+`command-form.js`
 continues to own command/form rendering, Trigger notes, and parameter and
 electrical constraints. Workflow ownership is unchanged.
 
@@ -77,7 +76,9 @@ Windows GUI launcher. The local shared PyInstaller onedir bundle contains
 `dist\powers-tool\powers-tool.exe`,
 `dist\powers-tool\powers-tool-webui-launcher.exe`, and the private
 `dist\powers-tool\powers-tool-webui-host.exe`, all using the shared
-`dist\powers-tool\_internal\` directory. The packaged Electron Desktop uses
+`dist\powers-tool\_internal\` directory.
+
+The packaged Electron Desktop uses
 the private `powers-tool-webui-host.exe`. Source-mode Electron launches the
 same private host implementation through the Python module
 `powers_tool_webui._desktop_host`. `powers-tool-webui-host.exe` remains private
@@ -133,16 +134,22 @@ fallback locale. Locale selection switches at runtime without reloading the
 page and is presentation-only: it must not create HTTP requests, Jobs,
 workflow actions, or EventSource side effects. Machine values, API schemas,
 command IDs, model IDs, VISA resources, SCPI, and raw diagnostics remain
-unchanged. The locale preference uses the independent browser storage key
+unchanged.
+
+The locale preference uses the independent browser storage key
 `powers-tool.webui.locale`; storage failures safely fall back without making
 the WebUI unusable.
+
+### Language and appearance controls
 
 The upper-right header presents labeled Appearance and Language controls. The
 Language control displays the current locale (`English` or `繁體中文`), while
 its accessible name describes the destination locale. Appearance displays the
 current theme preference and cycles through System, Light, and Dark. The theme
 preference is stored in the `powers-tool.webui.theme` cookie with a one-year
-expiry and is shared by the browser WebUI and the Electron shell. System mode
+expiry and is shared by the browser WebUI and the Electron shell.
+
+System mode
 follows `prefers-color-scheme`; the Electron shell synchronizes its native
 window theme from the same loopback cookie.
 The selected theme applies to the main panels, cards, fields, and status
@@ -213,7 +220,9 @@ With no arguments, the launcher starts automatically on `127.0.0.1`, beginning
 at port `7999` and trying up to 100 ports through `8098`. The launcher remains
 hidden during automatic startup. Each candidate is tested by binding the server
 socket, so a port used by another Powers Tool WebUI or any other service is
-skipped without opening that existing service. A candidate that the operating
+skipped without opening that existing service.
+
+A candidate that the operating
 system refuses to bind, for example a port inside a reserved or excluded local
 TCP port range, is skipped the same way. After the newly started WebUI
 reports ready at `/api/health`, the browser opens and the launcher shows a
@@ -235,7 +244,9 @@ Automatic candidates never exceed port `65535`. Only when every automatic
 candidate is unavailable, either because its address is already in use or
 because the operating system refuses to bind it, does the launcher show
 the full port fallback window, report the attempted range, and allow a
-different port to be entered manually. Start then tries only that port. If the
+different port to be entered manually.
+
+Start then tries only that port. If the
 manually entered port is also unavailable, the full fallback window stays open
 and re-enables the port field and Start button for another retry. The fallback
 message states whether the port is already in use or whether access to bind it
@@ -254,6 +265,7 @@ server. Quit first requests cancellation of active WebUI jobs, including Live
 Data and simulation or dry-run workflows, and waits for their normal cleanup
 before stopping the launcher-owned server. If job cleanup or server shutdown
 times out, the launcher stays open and reports that shutdown is incomplete.
+
 The compact/fallback presentation does not change port selection, startup
 failure classification, cleanup, or process exit-code behavior.
 
@@ -280,7 +292,9 @@ under `command_support_by_model_id`, `live_support_by_model_id`,
 `channel_capabilities_by_model_id`, `electrical_ratings_by_model_id`, and
 `setpoint_ranges_by_model_id`. The separate `planning_profiles` object carries
 nonphysical profiles such as `generic-scpi`; it is never mixed into a physical
-model map. Its metadata is projected directly from Core; WebUI only serializes
+model map.
+
+Its metadata is projected directly from Core; WebUI only serializes
 it with the command response. Evidence and private support metadata are not
 exposed.
 
@@ -326,23 +340,31 @@ Dry-run example:
 }
 ```
 
+### Identity resolution
+
 Legacy `runtime.model_profile` and `runtime.model` fields are rejected. The
 WebUI does not infer a dry-run/simulate model from fake or live-looking resource strings;
 use a V2 planning field or a deterministic SIM resource such as
 `USB0::SIM::E36312A::INSTR`. WebUI live resource support is learned from
-scan/job IDN metadata. The browser provides page-local Real, Simulate, and
+scan/job IDN metadata.
+
+The browser provides page-local Real, Simulate, and
 Dry-run execution modes. It always reloads in Real mode and never persists
 mode, identity, or write authorization in browser storage. Simulate requires a
 canonical physical planning model; Dry-run accepts either a physical planning
 model or a planning profile. No-hardware requests omit the live resource,
 serial settings, expected-model guard, and confirmation.
 
+### Strict JSON validation
+
 Raw runtime values are type-strict. Boolean fields accept only JSON `true` or
 `false`; strings such as `"false"` never satisfy confirmation or enable a
 mode. Integer, string, identity, and serial-option fields are likewise
 validated before job submission. Raw `parameters.channel` accepts only an
 exact positive JSON integer or exact `"all"` for commands that support it;
-booleans, floats, and numeric strings are not coerced. Core-owned command admission rejects missing
+booleans, floats, and numeric strings are not coerced.
+
+Core-owned command admission rejects missing
 or conflicting planning identity and malformed restore/snapshot booleans
 before creating a WebUI job. Unknown commands and commands intentionally
 unsupported by `/api/jobs` are also rejected synchronously before job or task
@@ -350,6 +372,12 @@ creation. Physical model
 options and every model-keyed support/rating map are generated from the same
 Core Product-active metadata inventory; `generic-scpi` remains a separate
 nonphysical planning profile.
+
+#### Snapshot document requirements
+
+Snapshot Restore accepts only `schema_version: 2`, `kind: "powers-tool-snapshot"` documents with separate reported and canonical resolved identity. Restore flags and persisted output/protection states require exact JSON booleans.
+
+The snapshot `outputs`, `readback`, and `protection_settings` sections must be non-empty and contain exactly the same channels. Each channel needs a protection record even when its optional values are null.
 
 Dry-run diagnostic requests for `list-resources`, `verify`, `error`, `identify`,
 and `measure` are rejected with HTTP 400 before job creation. Resource-backed
@@ -367,12 +395,16 @@ the current thread I/O and Core stop cleanup finish. Only then does the job
 become `cancelled`; cleanup failure makes it `failed`. Accepted jobs that have
 not started can become `cancelled` immediately.
 
+### Workflow Run and Stop
+
 For Ramp, Ramp List, and Sequence, the primary Run button is stateful:
 `Run`, `Starting...`, red `Stop`, `Stopping...`, then `Run` only after the
 terminal SSE event confirms the active job was cleared. Stop means “Stop the
 active workflow and safely turn all outputs off.” While cleanup runs, the UI
 shows `Waiting for safe-off and cleanup` and keeps command switching and Live
-Data hardware access blocked. SSE interruption uses job-status reconciliation;
+Data hardware access blocked.
+
+SSE interruption uses job-status reconciliation;
 normal completion does not require an extra health/lock poll.
 
 ## UI
@@ -389,6 +421,8 @@ The static UI is a three-panel dashboard:
 
 Machine-facing command IDs remain kebab-case. Human-facing WebUI command names
 use spaces and sentence case.
+
+### Device and resource selection
 
 The connection area includes a **Supported devices** read-only list and advanced device options. In Real mode, `Expected model`
 defaults to `Auto-detect`, which omits `runtime.expected_model_id`. Auto-detect
@@ -434,13 +468,17 @@ pass through WebUI backend validation and Core support gates, so unsupported
 model/command/mode combinations are rejected even when a caller bypasses the
 browser controls.
 
+### Command support and availability
+
 The browser distinguishes profile support from exact Product-mode live
 availability. Before a real resource has returned capabilities, commands keep
 their model-planning behavior and show that the connection scope has not been
 evaluated. A successful resource-backed `capabilities` result on an already
 Product-open scope, or a successful real `identify` diagnostic, adds the
 IDN-detected model, normalized transport/backend scope, and per-command exact
-status. The diagnostic path reads identity under the expected-model guard but
+status.
+
+The diagnostic path reads identity under the expected-model guard but
 does not open pending feature commands. Validated commands remain available;
 pending or missing exact scopes are shown disabled with distinct reasons,
 while identity/status diagnostics remain explicitly policy-exempt. Changing
@@ -458,7 +496,9 @@ The Device / Resource summary shows the detected model, expected-model guard,
 transport/backend scope, and compact validated/pending/unavailable counts when
 that exact context is known. Pending metadata appears only when the actual
 runtime transport/backend matches a registered pending scope. WebUI remains
-Product-only. Device options selects System VISA (default, `runtime.backend: null`)
+Product-only.
+
+Device options selects System VISA (default, `runtime.backend: null`)
 or PyVISA-py (`runtime.backend: "@py"`) for all Real jobs, Scan, Identify, and
 Live Data. No-hardware payloads omit backend settings. System VISA explicitly
 loads IVI and never falls back to PyVISA-py. There is no validation mode. These displays and disabled
@@ -469,7 +509,9 @@ The safe Core projection can also include additive `sequence_action` and
 and Product availability only; they do not expose evidence or internal notes.
 The projection contract is schema version 2: evaluated physical results use
 canonical `model_id`, while unevaluated diagnostics keep reported manufacturer
-and model separate from a nullable resolved `model_id`. The projection never
+and model separate from a nullable resolved `model_id`.
+
+The projection never
 exposes evidence IDs, historical paths, checksums, or private evidence notes.
 Because documents and trigger requests select features at run time, the
 command rail remains command-level and does not globally disable a command
@@ -486,23 +528,31 @@ Pure offline utilities are classified separately from identity/status
 diagnostics. They do not represent Product-open live commands and are not
 described as policy-exempt hardware diagnostics.
 
+### Basic setpoint and output controls
+
 The `set` command accepts Voltage, Current, or both in Basic command and
 Commands. Blank setpoint fields are omitted from the job payload and left
 unchanged by Core; Live Data/readback remains the source for complete
 instrument setpoint state.
 Voltage is the output voltage setpoint, and Current is the output current
-limit/current setting for E36312A, EDU36311A, and E3646A. `/api/commands`
+limit/current setting for E36312A, EDU36311A, and E3646A.
+
+`/api/commands`
 includes official setpoint programming-range metadata for these active models.
 E3646A metadata is range-dependent for LOW/P8V and HIGH/P20V; the current
 WebUI does not add a range selector from that metadata. Browser constraints
-and hints are UX only, and backend Core validation remains authoritative. The
+and hints are UX only, and backend Core validation remains authoritative.
+
+The
 metadata does not introduce hard decimal-place rejection or silent
 rounding/truncation.
 Basic output controls are lit-state ON buttons: an unlit ON control represents
 OFF/unknown, and a lit ON control represents ON according to fresh Live Data.
 E3646A uses one global output switch: its CH1 and CH2 output controls are
 disabled and identify that they are controlled by ALL, while their Voltage,
-Current, and Set controls remain independent. The E3646A ALL control remains
+Current, and Set controls remain independent.
+
+The E3646A ALL control remains
 available when readback is unknown and submits output-on; fresh Live Data
 continues to determine the displayed hardware state after the command.
 
@@ -512,17 +562,22 @@ to accept real hardware jobs; it reflects the WebUI hardware I/O lock, not an
 instrument-internal state register. Live State remains tied to real Live Data
 readback and one-shot post-command refreshes.
 
+### Workflow editors
+
 The frontend keeps one job SSE controller and one live-data SSE controller.
 Ramp List uses a dedicated segment-card editor with versioned JSON Load/Save.
 It loads v2/v3/v4/v5 and always saves strict v5 with explicit `enable_output`,
 `loop_count`, and `channels`, including loop count 1. Each Segment has a
 model-aware channel-combination selector and may use a different combination;
-All is saved as the model's explicit canonical channel list. The editor supports
+All is saved as the model's explicit canonical channel list.
+
+The editor supports
 up to 10 ordered segments and full-list channel/rating/trip guarding before
 submission.
 For Ramp and each Ramp List segment, `Wait between steps (ms)` applies only
 after a non-final voltage step. Ramp List `Wait after final step (ms)` applies
 after the final voltage step and before that segment completes.
+
 Sequence uses collapsed step cards with JSON Load/Save and supports up to 250
 steps in the WebUI. It loads v1 as one execution and always saves/runs strict
 v2 as `{"version": 2, "loop_count": N, "steps": [...]}`. It never serializes
@@ -540,20 +595,27 @@ For a multi-channel Ramp List Segment, Every-step and Segment-complete fire once
 using the first canonical selected channel as an internal anchor. Loop-complete
 uses the last Segment's first canonical channel. The anchor is not configurable.
 
+#### Ramp channel selection
+
 Ramp places Enable output first, then Enable loop, Channel/Current, Ramp
 setpoints, and Pulse timing. Its Channel selector is generated from the
 current model metadata: single channels are followed by channel combinations
 and All when the model has multiple channels. Singletons submit `channel`;
-combinations and All submit an explicit canonical `channels` list. All selected
+combinations and All submit an explicit canonical `channels` list.
+
+All selected
 channels share the same Ramp parameters and advance as lockstep logical steps.
 The full-width multi-channel helper appears below Channel and Current only for
 a channel combination or All; a single-channel selection leaves no empty helper
 row, so the remaining Ramp parameters stay aligned in the two-column form.
+
 Ramp List places Enable loop between Auto-enable
 output for each channel and Pulse timing. Sequence places Enable loop between
 its toolbar and Step 1; Create snapshot has no Loop state. Loop count is
 conditionally created inline only when enabled, defaults to 2, and accepts
 integers 2 through 10,000.
+
+#### Loop limits and progress
 
 Ramp, Ramp List, and Sequence admission allows at most 1,000,000 logical
 execution units and shows a long-running warning above 100,000. Workflow jobs
@@ -561,19 +623,25 @@ publish integer-percent execution-unit progress through the existing Job/SSE
 stream. Results retain at most the first 100 and last 100 execution details
 with additive truncation metadata; aggregate counters still describe all
 completed work.
+
 Turning Loop off removes the field, makes the effective value 1, and resets a
 selected Loop-complete pulse to None. The Loop-complete option is disabled
 while Loop is off. An invalid enabled Loop count remains visible across editor
 re-renders and keeps Run and Save disabled until it is corrected or Loop is
-explicitly turned off. If Ramp List Loop-complete timing was selected, an
+explicitly turned off.
+
+If Ramp List Loop-complete timing was selected, an
 invalid draft temporarily disables that option without clearing the selection;
 correcting the count immediately restores the option and selection.
+
+#### Pulse support and safety
 
 Pulse rear pins are independent of output channels and are E36312A-only.
 Controls are disabled when the selected resource is definitively known to be
 another model. While identity is unknown, pulse details remain configurable,
 but Run stays blocked with E36312A planning/support guidance until a suitable
 model is selected or detected.
+
 Pulse detail fields in Cycle Output and Ramp appear only after a pulse option
 is enabled. Rear-pin fields use a selector for every valid pin combination,
 including All. Ramp and Ramp List Every-step pulse accept a zero millisecond
@@ -616,7 +684,9 @@ back the pre-run Trigger settings and LIST table. The running table may be
 briefly visible before restore. Select Leave configured to retain the new
 table and Trigger settings.
 Live Data samples include parsed model identity and channel-local OVP/OCP trip
-state. A valid Live Data model can repair the selected resource's command
+state.
+
+A valid Live Data model can repair the selected resource's command
 support cache; results without a model do not replace an already known model.
 For PSM-2010, the CH1 card also shows the current actual LOW/HIGH output range
 as a read-only badge. It shows `--` when the range is unknown or not yet
@@ -636,7 +706,9 @@ Advanced Diagnostics exposes Clear Status / Errors, Get capabilities, Read
 device information, and Read errors. The Workspace keeps the latest successful
 result for each complete execution context: Real includes resource, Expected
 Model guard, and resolved canonical identity; Simulate and Dry-run include
-their physical planning model or planning profile. Result Detail keeps the
+their physical planning model or planning profile.
+
+Result Detail keeps the
 complete raw job payload. Read errors removes each returned entry from the
 instrument error queue.
 
@@ -656,6 +728,7 @@ current policy; it does not expose evidence paths or promote status. Suite
 names are evidence groupings and do not open every command in a feature
 family. Core requires an exact canonical `model_id`, command, transport,
 backend, and required-feature scope; missing and pending scopes fail closed.
+
 The authoritative current
 command list is the
 [Product LIVE exact-scope matrix](../core/supported-models.md#product-live-exact-scope-matrix).

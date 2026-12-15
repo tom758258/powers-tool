@@ -35,35 +35,34 @@ To confirm the launcher version from PowerShell:
 For the Electron Desktop application included in the formal Windows release,
 see [Desktop Application](#desktop-application) below.
 
-With no command-line options, the launcher remains hidden while it
-automatically tries port `7999` followed by up to 99 higher ports. Wait for the
-browser to open. After startup succeeds, the launcher shows a compact Running
-window with the actual URL, Running status, and `Quit`; the port settings and
-`Start` are hidden.
+### Port selection and startup
 
-Only if every automatic candidate is unavailable, because another service already
-uses its address or because Windows refuses to bind it, does the launcher show
-the full port settings window. Enter another local port and click `Start`. If
-that manually entered port is also unavailable, the full fallback window stays
-open and lets you edit the port and try again. After a retry succeeds, the
-launcher returns to the compact Running window.
+| Startup option | Behavior |
+| --- | --- |
+| No options | Tries port `7999` on `127.0.0.1`, followed by up to 99 higher ports (normally through `8098`). |
+| `--port 9000` | Uses the specified port; does not switch automatically. |
+| `--port 9000 --auto-port` | Starts automatic selection at the specified port. |
 
-From PowerShell, `--port` requests one fixed port. It never switches to another
-port unless `--auto-port` is also supplied:
+Without `--auto-port`, a fixed port never switches automatically.
+
+Each automatic candidate is tested by binding. The launcher skips ports in use or denied by Windows; it never opens an existing service. It stays hidden during automatic selection and opens the browser after the new WebUI passes `/api/health` readiness. The compact Running window then shows the actual URL, Running status, and Quit; port settings and Start are hidden.
+
+From PowerShell:
 
 ```powershell
 .\dist\powers-tool\powers-tool-webui-launcher.exe --port 9000
 .\dist\powers-tool\powers-tool-webui-launcher.exe --port 9000 --auto-port
 ```
 
-A fixed port that cannot be bound, whether because its address is already in use
-or because access was denied, reports the selected port and exits instead of
-opening the manual port window. Other startup failures, including application
-startup, server exit, or readiness errors, also report their original details,
-clean up, and exit. Only automatic candidate exhaustion opens the manual
-fallback, and only another unavailable candidate keeps that fallback window open.
-This window presentation does not change port selection, startup failure,
-cleanup, or exit-code behavior.
+### Startup failures
+
+| Situation | Result and next step |
+| --- | --- |
+| All automatic candidates unavailable | Opens the manual port settings window. Enter another local port and click Start. An unavailable manual candidate keeps the window open; a successful retry returns to the compact Running window. |
+| Fixed port unavailable | Reports the selected port, cleans up, and exits with a nonzero status; does not open manual fallback. |
+| Other bind, application startup, server exit, or readiness errors | Reports original details, cleans up, and exits without manual fallback. |
+
+The window presentation does not change port selection, startup failure, cleanup, or exit-code behavior.
 
 If the browser does not open automatically after the launcher reports that the
 server is running, open the URL shown by the launcher. For the default port it
@@ -194,6 +193,8 @@ The switch changes browser presentation only. It does not make an HTTP request,
 create a Job, run a workflow action, or create, stop, or otherwise affect an
 EventSource.
 
+### Appearance
+
 The Appearance control displays the current System / Light / Dark preference
 and cycles to the next preference when clicked. System follows the operating
 system's appearance preference. The selected preference is retained for normal
@@ -202,6 +203,8 @@ The selected theme applies to the main panels, cards, fields, and status
 surfaces, not only the page background.
 Dark theme keeps primary controls, status text, and unavailable or disabled
 controls visually distinguishable against dark surfaces.
+
+### Language and machine values
 
 Machine-facing values remain unchanged and are not translated, including
 command IDs, model IDs, VISA resources, API payloads and schemas, SCPI, raw
@@ -213,18 +216,19 @@ back without affecting normal operation.
 
 ## Screen Overview
 
-The page is an instrument control console. The main areas are:
+The page is an instrument control console.
 
-- `Execution mode`: page-local Real, Simulate, or Dry-run selection. The page
-  always opens in Real mode.
-- `VISA resource`: the explicit instrument address used by Real command jobs.
-- `Live resource`: resources discovered by the Scan Device workflow.
-- `Scan Device`: searches for live VISA resources and fills the selector.
-- `Live Data`: read-only channel cards and state indicators.
-- `Basic command`: per-channel Voltage, Current, Set, and output controls.
-- `Show more commands`: opens the advanced command rail and generated form.
-- `Job Result`: recent submitted jobs and their state.
-- `Result Detail`: raw JSON details for the selected job.
+| UI area | Purpose |
+| --- | --- |
+| Execution mode | Page-local Real, Simulate, or Dry-run selection. The page always opens in Real mode. |
+| VISA resource | Explicit instrument address used by Real command jobs. |
+| Live resource | Resources discovered by Scan Device. |
+| Scan Device | Searches for live VISA resources and fills the selector. |
+| Live Data | Read-only channel cards and state indicators. |
+| Basic command | Per-channel Voltage, Current, Set, and output controls. |
+| Show more commands | Opens the advanced command rail and generated form. |
+| Job Result | Recent submitted jobs and their state. |
+| Result Detail | Raw JSON details for the selected job. |
 
 Hardware-affecting jobs remain explicit and confirmed.
 
@@ -238,7 +242,7 @@ supply setup.
    `Powers Tool.exe`. You do not need to run both.
 3. Click `Scan Device`.
 4. Select the intended live resource or copy it into `VISA resource`.
-5. Start `Live Data` to confirm read-only communication and channel state.
+5. Click Start Monitor in Live Data to confirm read-only communication and channel state.
 6. Review model identity, output state, programmed setpoints, and protection
    state before running any output-affecting command.
 7. Use Basic command or the advanced command rail only after the target channel
@@ -252,54 +256,58 @@ Do not guess a resource when more than one instrument may be connected.
 enabled. It is intended to show resources that currently answer, not stale VISA
 cache entries.
 
-The first valid scan result is selected automatically and copied into the
-`VISA resource` input. That automatic selection runs one read-only identity
-job to evaluate exact Product live support. Selecting a different live
-resource runs the same evaluation again. The evaluation does not enable
-output, change instrument settings, or require real-write authorization. You
-may also type a known operator-provided VISA resource manually.
+### Scan results
 
-Device options include execution mode and, in Real mode, `Expected model`. Leave it on `Auto-detect` for normal
-live use. The **Supported devices** button to the left of the gear icon opens a read-only list of
-Product-open models and connections for the selected VISA backend (Vendor, Model, Connections), with expandable command and feature details. Auto-detect uses the connected instrument IDN. When `Require
-<model>` is selected, the WebUI uses it for frontend capability planning and
-sends it as an expected-model guard: the connected `*IDN?` model must match
-before setup or write SCPI, and the selection does not force that model's
-driver. The Device / Resource summary shows the detected live model and
-expected model selection separately, for example `live E3646A / Auto-detect`
-or `live E3646A / Require E36312A`.
+1. The first valid scan result is automatically selected and copied to VISA resource.
+2. That selection runs a read-only identity job to evaluate exact Product live support.
+3. Selecting another live resource runs the same evaluation again.
 
-The normal model dropdown is generated from Core Product-active metadata.
-Current supported models and exact connection/backend scopes are defined by
-[Supported Models](../core/supported-models.md). Unsupported direct model
-submissions are still rejected by the WebUI backend and Core. Auto-detect may
-still use detected live model metadata when available, but frontend state
-never overrides the Core IDN-selected live driver.
+The evaluation does not enable output, change settings, or require real-write authorization. You may also type a known operator-provided VISA resource.
 
-After the read-only identity evaluation succeeds on a Product-open scope, the
-Device / Resource summary shows the detected transport/backend scope without
-command-count statistics. The diagnostic can show that commands are pending,
-but it does not enable them. Changing `Expected model` updates
-planning guidance only; it does not rewrite the detected model or connection
-scope. The WebUI uses the normal Product policy and provides no validation mode.
-In Device options, **VISA Backend** selects **System VISA** (default) or
-**PyVISA-py**. System VISA requires an installed system/vendor VISA runtime,
-explicitly uses IVI, and fails if unavailable; it never automatically falls back
-to PyVISA-py, even when `PYVISA_LIBRARY` selects another backend.
-All Real commands, Scan Device, Identify, and Live Data use the same selection.
-Simulate and Dry-run do not use a real backend.
+### Instrument identity and expected model
 
-Switching is blocked while a job is unfinished. Live Data and Preview must stop
-and finish before the switch completes. Switching clears the old scan, detected
-identity, live samples, exact support, and current Workspace results, and reads
-identity again. VISA resource, Expected model, serial settings, command drafts,
-and Job History are retained. Real write authorization is revoked: enable it
-again explicitly after checking the new connection. Backend loading, Scan, or
-Identify success does not grant Product support. PyVISA-py is included; its only
-Product-open combinations are E36312A and EDU36311A over TCPIP, with exact
-command and feature checks. Supported devices shows only those exact
-combinations for `@py` rather than reusing the System VISA list. USB + `@py`
-remains closed. Unverified feature values remain pending.
+Device options includes execution mode and, in Real mode, Expected model.
+
+| Option | Behavior |
+| --- | --- |
+| Auto-detect | Recommended for normal live use. The connected instrument IDN determines the actual model. |
+| `Require <model>` | Frontend capability planning and expected-model guard. The connected `*IDN?` model must match before setup or write SCPI; the selection does not force that model's driver. |
+
+The Supported devices button to the left of the gear icon opens a read-only list of Product-open vendors, models, and connections for the selected VISA backend, with expandable command and feature details.
+
+The Device / Resource summary shows detected and expected models separately, for example `live E3646A / Auto-detect` or `live E3646A / Require E36312A`.
+
+- The model dropdown uses Core Product-active metadata; see [Supported Models](../core/supported-models.md) for exact connections and backends.
+- Auto-detect may use available detected live model metadata, but frontend state never overrides the Core IDN-selected driver. Unsupported direct model submissions are rejected.
+- After successful read-only evaluation of a Product-open scope, the summary shows detected transport/backend without command-count statistics.
+- Diagnostics may show pending commands but cannot enable them. Changing Expected model only updates planning guidance; it does not rewrite the detected model or scope. WebUI has no validation mode.
+
+### VISA backend
+
+Select VISA Backend in Device options.
+
+| Backend | Behavior |
+| --- | --- |
+| System VISA (default) | Requires installed vendor/system VISA runtime; explicitly uses IVI. Loading fails without automatic fallback to PyVISA-py, even if `PYVISA_LIBRARY` selects another backend. |
+| PyVISA-py | Included; only E36312A and EDU36311A over TCPIP + `@py` have exact Product-open scopes. USB + `@py` and unverified features remain closed. |
+
+All Real commands, Scan Device, Identify, and Live Data use the same selection. Simulate and Dry-run do not use a real backend.
+
+### Changing the backend
+
+Switching is blocked while a job is unfinished. Live Data and Preview must stop and finish cleanup first.
+
+| After switching | Items |
+| --- | --- |
+| Cleared | Old scan, detected identity, live samples, exact support, current Workspace results. |
+| Retained | VISA resource, Expected model, serial settings, command drafts, Job History. |
+| Repeated | Read-only identity evaluation. |
+
+Real write authorization is revoked; enable it explicitly after checking the new connection.
+
+Backend loading, Scan, or Identify success does not grant Product support. Supported devices displays exact scopes for the selected backend rather than reusing the System VISA list. Each command and feature still requires exact support.
+
+### Unresolved instruments and missing resources
 
 If identity succeeds for an unknown or de-scoped instrument, the WebUI shows
 that no Product-open live scope could be resolved instead of showing an
@@ -328,7 +336,7 @@ For E3646A, the documented factory example is 9600 baud, 8 data bits, none parit
 
 ## Live Data
 
-`Live Data` is a read-only monitor. It reads the selected resource on an
+Live Data is a read-only monitor. Use Start Monitor to begin monitoring and Stop Monitor to stop it. It reads the selected resource on an
 interval, updates channel cards, and shows WebUI, command, and live monitor
 state.
 
@@ -340,6 +348,8 @@ Use Live Data before output commands to confirm:
 - output state is known;
 - OVP/OCP trip state is visible when supported.
 
+### Refresh and model-specific information
+
 Live Data may refresh once after successful real hardware commands. It remains
 read-only and should be treated as the source of displayed instrument state.
 For PSM-2010, the CH1 card also shows the current actual LOW/HIGH output range
@@ -350,28 +360,40 @@ available; other models do not show this badge.
 
 The Basic command panel is for common per-channel setpoint and output actions.
 
+### Setting voltage and current
+
 Voltage and Current fields are blankable. Blank fields are omitted and left
 unchanged by Core. To set both, fill both fields and click `Set` for the
 channel.
 
-Output controls show the next action from fresh Live Data: `Turn on` when the
-output is OFF or unknown, and `Turn off` when it is ON. A lit control still
-means the output is ON; an unlit control is not a confirmed OFF state unless
-Live Data is fresh. In Real mode, `Enable real hardware writes for this
-resource` is enabled and selected by default whenever a non-blank VISA resource
-is present. Clear
-the checkbox in Device options to disable writes for the current resource and
-identity context. Selecting or typing another resource, changing Expected
-model, detecting a different model, or returning to Real mode creates a new
-context with writes enabled by default. With no resource, the checkbox is
-disabled and no write authorization exists. The Device / Resource header shows
-`Real · Writes locked` or `Real · Writes enabled`; it is a status indicator,
-not a control.
+### Output controls and write authorization
+
+Output controls show the next action from fresh Live Data.
+
+| Latest output state | Button |
+| --- | --- |
+| OFF or unknown | Turn on |
+| ON | Turn off |
+
+A lit control means the latest Live Data reports ON. **An unlit control is not confirmation of OFF unless Live Data is fresh.**
+
+#### Real hardware write authorization
+
+- In Real mode, `Enable real hardware writes for this resource` is enabled and selected by default whenever a non-blank VISA resource is present.
+- Clear the checkbox in Device options to disable writes for the current resource and identity context.
+- Selecting or typing another resource, changing Expected model, detecting a different model, or returning to Real mode creates a new context with writes enabled by default.
+- With no resource, the checkbox is disabled and no write authorization exists.
+
+The Device / Resource header shows `Real · Writes locked` or `Real · Writes enabled`. This is a status indicator, not a control.
+
+### E3646A global output
 
 E3646A does not support independent CH1 or CH2 output switching. Their output
 controls show `Controlled by ALL`; use the ALL control to turn both channels on
 or off together. CH1 and CH2 Voltage, Current, and Set controls remain
 independent.
+
+### Before enabling output
 
 Before enabling output:
 
@@ -382,9 +404,18 @@ Before enabling output:
 
 ## Advanced Commands
 
-Use `Show more commands` for the command rail and generated command form.
-Commands are grouped by purpose, such as Output, Output Workflows, Protection,
-Trigger, Snapshot, and Advanced Diagnostics.
+Use Show more commands for the command rail and generated form.
+
+| Command category | Purpose |
+| --- | --- |
+| Output | Setpoints and output control. |
+| Output Workflows | Ramp, Ramp List, and Sequence workflows. |
+| Protection | Protection settings and status. |
+| Trigger | Trigger and LIST workflows. |
+| Snapshot | Capture, compare, and restore state. |
+| Advanced Diagnostics | Instrument identity, capabilities, and errors. |
+
+### Availability and required fields
 
 The form is generated from WebUI command metadata. Required fields must be
 filled before Run. Disabled commands or controls indicate unsupported model,
@@ -404,6 +435,8 @@ or source that lacks metadata. The browser may display this additive inventory,
 but Core validates the actual request and keeps missing or pending features
 closed in normal Product mode.
 
+### Understanding disabled commands
+
 The command rail omits repeated positive live-support labels for commands that
 are available. Disabled, pending, model-unsupported, unresolved, missing exact
 scope, and `Connection scope not evaluated` reasons remain visible. Pending
@@ -421,70 +454,92 @@ support.
 
 ### Protection And Diagnostics
 
-`Clear Protection` is different from `Clear Status / Errors`. Clear Protection
-acts on OVP/OCP protection state and should be used only after the cause of a
-trip is understood. Clear Status / Errors clears instrument status/error state;
-it does not clear OVP/OCP protection latches.
+| Command or workflow | Purpose and precautions |
+| --- | --- |
+| Clear protection | Acts on OVP/OCP protection state. Use only after the cause of a trip is understood. |
+| Clear Status / Errors | Clears instrument status/error state, not OVP/OCP protection latches. |
+| Get capabilities | Inspect instrument capabilities. |
+| Read device information | Inspect instrument identity. |
+| Read errors | Read the error queue; returned entries are removed from the queue. |
 
-Advanced Diagnostics also includes `Get capabilities`, `Read device
-information`, and `Read errors`. These are inspection/diagnostic tools rather
-than output workflows. Reading the error queue removes the returned entries from
-that queue.
+Advanced Diagnostics commands are inspection/diagnostic tools, not output workflows.
 
-Snapshot is a state-capture workflow. Restore can reapply saved setpoints,
-output state, and protection state, so inspect the selected snapshot and use
-Dry-run first when practical.
+#### Snapshot and Restore
+
+Create snapshot captures instrument state. Restore snapshot can reapply saved setpoints, output state, and protection state. Preview restore plan shows the restore steps without opening VISA, locking hardware, or changing the instrument.
+
+**Safety:** Inspect the selected snapshot and use Dry-run first when practical.
 
 ### Trigger And Pulse Workflows
 
-Trigger and LIST controls are advanced operations with exact model/connection
-scope. On E36312A, `Trigger Fire` sends instrument-wide `*TRG`; it may also
-affect other behavior already armed for BUS trigger.
+Trigger and LIST controls require exact model/connection support.
 
-For Trigger Step/List, Immediate starts when `INIT` is sent, so `Fire now` is
-not used. BUS `Wait complete` requires `Fire now` in the same command. A LIST
-that continues asynchronously requires `Leave configured` so the active
-trigger/LIST configuration is not restored while the list is still running.
+| Trigger condition | Behavior |
+| --- | --- |
+| Immediate | Trigger Step/List starts when `INIT` is sent; Fire now is not used. |
+| BUS + Wait complete | Requires Fire now in the same command. |
+| LIST continues asynchronously | Requires Leave configured so active Trigger/LIST configuration is not restored during execution. |
 
-Completion-pulse controls and Sequence Trigger pulse can temporarily change
-trigger/rear-pin configuration. Rear pulse pins are not output channels, and
-the supported pulse workflows are E36312A-only. Global `*TRG` can affect other
-armed BUS-triggered behavior, so use pulse options only when the surrounding
-trigger state is understood.
+#### Completion pulses
+
+- Completion-pulse controls and the Sequence Trigger pulse action can temporarily change trigger/rear-pin configuration.
+- Rear pulse pins are not output channels.
+- Supported pulse workflows are E36312A-only.
+
+**Safety:** On E36312A, Trigger fire sends instrument-wide `*TRG`. Global `*TRG` may also affect other armed BUS-triggered behavior. Use pulse options only when the surrounding trigger state is understood.
 
 ### Output Workflow State
 
-Ramp `Enable output` and Ramp List `Auto-enable output for each channel` are
-explicit output-enabling controls. When selected, the workflow stages the
-required initial setpoint before enabling output. Normal completion leaves
-outputs that the workflow enabled ON; turn them off explicitly when the test is
-finished. Leaving output enabling off preserves the prior output state.
+#### Output enabling
 
-Some editors support JSON Load/Save, including Sequence, Ramp List, and Trigger
-List workspaces. Use these for repeatable workflows, and keep saved files free
-of private lab resource strings unless they are intentionally local-only.
+| Workflow | Output-enable control |
+| --- | --- |
+| Ramp | Enable output |
+| Ramp List | Auto-enable output for each channel |
 
-Ramp, Ramp List, and Sequence provide an `Enable loop` checkbox. When enabled,
-an inline Loop count appears with a range of 2 through 10,000; this is the total
-number of workflow executions, not additional repeats. Turning Loop off hides
-the field and means one execution. Ramp and Ramp List offer Loop complete in
-Pulse timing only while Loop is enabled. Ramp List saves v5 documents and
-Sequence saves v2 documents, both with explicit `loop_count`, including 1.
+- Selected: the workflow stages the required initial setpoint before enabling output.
+- Not selected: the prior output state is preserved.
 
-Ramp's Channel selector follows the selected or detected model. It lists each
-channel, supported channel combinations, and All for multi-channel models.
-Selected channels share the same current and voltage settings and advance in
-lockstep; a voltage step completes only after every selected channel succeeds.
-For a channel combination or All, a full-width note below Channel and Current
-explains this shared lockstep behavior. The note is absent for a single channel,
-without leaving an empty row in the Ramp form.
+**Safety:** Normal completion leaves outputs enabled by the workflow ON. Turn them off explicitly when the test is finished.
 
-Ramp List loads v2 through v5 and always saves v5. Each Segment has its own
-channel-combination selector; All is written as an explicit channel list.
-Multi-channel Segments advance in lockstep, while progress and pulses count one
-logical voltage step rather than one action per channel. Pulse trigger channels
-are selected internally. On E3646A, Auto-enable pre-stages the first safe
-setpoint for every channel used in the list before enabling global output once.
+#### Loop execution
+
+Ramp, Ramp List, and Sequence provide an Enable loop checkbox.
+
+| Enable loop | Loop count | Total executions |
+| --- | --- | --- |
+| Off | Hidden | 1 |
+| On | Inline field, 2–10,000 | Specified count |
+
+Loop count is the total number of workflow executions, not additional repeats. Ramp and Ramp List offer Loop complete in Pulse timing only while Loop is enabled.
+
+#### Ramp channel selection
+
+- Channel follows the selected or detected model and lists each channel, supported channel combinations, and All for multi-channel models.
+- Selected channels share the same current and voltage settings and advance in lockstep. A voltage step completes only after every selected channel succeeds.
+- A channel combination or All shows a full-width note below Channel and Current explaining this behavior. The note is absent for a single channel, without leaving an empty row.
+
+#### Ramp List channels
+
+- Each Segment has its own channel-combination selector. All is written as an explicit channel list.
+- Multi-channel Segments advance in lockstep. Progress and pulses count one logical voltage step rather than one action per channel.
+- Pulse trigger channels are selected internally.
+
+**E3646A:** With Auto-enable output for each channel selected, Ramp List pre-stages the first safe setpoint for every channel used in the list before enabling global output once.
+
+#### JSON Load/Save
+
+Use the following controls for repeatable workflows.
+
+| Workspace | Load | Save |
+| --- | --- | --- |
+| Ramp List | Load Ramp List (v2–v5) | Save Ramp List (v5) |
+| Sequence | Load Sequence | Save Sequence (v2) |
+| Trigger List | Load Trigger List | Save Trigger List |
+
+Ramp List and Sequence save explicit `loop_count` values, including 1.
+
+**Privacy:** Keep saved files free of private lab resource strings unless intentionally local-only.
 
 ## Job Results
 
@@ -495,41 +550,36 @@ Typical job states include accepted, started, progress, finished, failed,
 cancel requested, and cancelled. A failed job should include a message in the
 result payload.
 
-The browser provides Simulate and Dry-run controls in Device options. Both
-modes disable VISA resource, scanning, serial controls, and Live Data; they do
-not open or lock real hardware. Simulate accepts only a physical planning
-model. Dry-run accepts a physical planning model or a planning profile. For
-live raw API jobs, `runtime.expected_model_id` is an optional
-canonical safety guard checked after manufacturer-plus-model IDN resolution;
-mismatch fails before setup or write SCPI. The browser learns live model
-support from scan/job IDN metadata; fake resource strings do not imply a
-model. Browser disabled or hidden state is not the safety boundary; direct
-`/api/jobs` submissions are still rejected by the WebUI backend and Core when
-the model, command, or mode is unsupported.
+### Execution modes
 
-Raw runtime JSON is type-strict: boolean fields require JSON booleans, and a
-string such as `"false"` is rejected rather than treated as confirmation.
-Raw job channels require a positive JSON integer; exact `"all"` is accepted
-only by commands that support all-channel selection. Boolean, floating-point,
-and numeric-string channel values are rejected.
-Model-specific dry-run/simulator requests are rejected before job creation if
-no explicit or deterministic-SIM planning identity is available. Snapshot
-restore accepts only `schema_version: 2`, `kind: "powers-tool-snapshot"`
-documents with separate reported and canonical resolved identity. Restore
-request flags and persisted output/protection states also require exact JSON
-booleans. The snapshot `outputs`, `readback`, and `protection_settings`
-sections must be non-empty and contain exactly the same channels; every
-channel needs a protection record even when its optional values are null.
-Unknown and intentionally unsupported `/api/jobs` commands are
-rejected before a job or background task is created.
+Use Device options to select Simulate or Dry-run for no-hardware work.
+
+| Mode | Planning selection |
+| --- | --- |
+| Simulate | Physical planning model only |
+| Dry-run | Physical planning model or planning profile |
+
+Both modes disable VISA resource, scanning, serial controls, and Live Data. Neither opens or locks real hardware.
+
+### Safety and result validation
+
+- For live raw API jobs, the optional `runtime.expected_model_id` guard is checked after manufacturer-plus-model IDN resolution. A mismatch fails before setup or write SCPI.
+- The browser learns live model support from scan/job IDN metadata. Fake resource strings do not imply a model.
+- Browser disabled or hidden state is not the safety boundary: the WebUI backend and Core reject direct `/api/jobs` submissions for unsupported models, commands, or modes.
+
+### JSON files and results
+
+Use the workspace Load/Save controls for repeatable workflows. JSON values must have the required types; for example, the string `"false"` is not a boolean. A snapshot must have the supported document version, identity, and complete channel records before it can be restored. Review the job error message if a file or request is rejected.
 
 ## Stop And Cancel
+
+Use Stop for Ramp, Ramp List, or Sequence. When Stopping... is displayed, allow cleanup to finish.
 
 If a job has not started, cancel can finish quickly. If a real hardware job is
 already executing, cancellation is cooperative: the WebUI requests cancellation
 and waits for Core cleanup to finish.
 
-Do not close the browser or kill the process to interrupt normal cleanup unless
+**Safety:** Do not close the browser or kill the process to interrupt normal cleanup unless
 there is an external safety reason. Cleanup and release/local behavior belong
 to Core and may take time.
 
@@ -569,7 +619,7 @@ release the port range.
 Check that:
 
 - the instrument is powered on;
-- USB or LAN is connected;
+- USB, LAN, or applicable ASRL/RS-232 is connected;
 - the VISA driver can see the instrument;
 - no other program is holding the resource;
 - the correct backend is available on this PC.
@@ -579,8 +629,9 @@ You can still type a known VISA resource manually.
 ### Run is blocked
 
 Read the visible validation message and Result Detail. Common causes are a
-missing resource, missing required command field, unsupported model, unsafe
-setpoint, or missing confirmation for real output-affecting commands.
+missing resource, missing required command field, unsupported model or exact connection scope,
+unsafe setpoint, or missing write authorization/required confirmation for real
+output-affecting commands.
 Selecting an expected model does not unlock disabled commands; it only plans
 no-hardware requests or guards a live command against the connected `*IDN?`
 model.
