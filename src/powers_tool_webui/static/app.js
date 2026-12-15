@@ -76,7 +76,9 @@ const deviceResourceController = webuiDevice.createDeviceResourceController({
   closeEventSource: (...args) => closeEventSource(...args),
   renderClientResult: (...args) => renderClientResult(...args),
   renderBlankLivePanel: (...args) => renderBlankLivePanel(...args),
-  onBackendChanged: (...args) => onBackendChanged(...args)
+  onBackendChanged: (...args) => onBackendChanged(...args),
+  onRuntimeChanged: () => onRuntimeChanged(),
+  invalidateSimulationReadback: () => invalidateSimulationReadback()
 });
 
 var {
@@ -250,6 +252,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   await loadCommands();
   renderSupportedDevices();
   drawTrend();
+  // No-hardware state belongs to this server runtime, not the page lifetime.
+  window.setInterval?.(() => {
+    if (!document.hidden && (state.executionMode === "simulate"
+      || state.noHardwareJobsPending || state.noHardwareSubmissionsPending)) checkSimulationRuntime();
+  }, 3000);
 });
 
 function bind() {
@@ -545,6 +552,7 @@ function setAdvancedCommandsExpanded(expanded) {
 }
 
 async function runBasicSet(channel) {
+  if (state.executionMode === "simulate" && !(await confirmSimulationRuntime())) return;
   const actionKey = basicActionKey("set", channel);
   const unsupported = channelUnsupportedReason(channel);
   if (unsupported) {
@@ -560,6 +568,7 @@ async function runBasicSet(channel) {
 }
 
 async function runBasicOutput(channel) {
+  if (state.executionMode === "simulate" && !(await confirmSimulationRuntime())) return;
   const unsupported = channelUnsupportedReason(channel);
   if (unsupported) {
     failBasicAction(basicActionKey("output", channel), "Unsupported channel", unsupported, { channel, label: `Basic CH${channel} Output` });
@@ -574,6 +583,7 @@ async function runBasicOutput(channel) {
 }
 
 async function runBasicOutputAll() {
+  if (state.executionMode === "simulate" && !(await confirmSimulationRuntime())) return;
   const presentation = basicOutputPresentation();
   if (presentation.mode === "e3646a-disabled") return;
   if (basicOutputLockAction("all")) return;
@@ -642,6 +652,9 @@ async function runSelected() {
     return;
   }
   if (state.workflowControl.phase !== "idle") return;
+  const selected = state.selected;
+  if (state.executionMode === "simulate" && (!(await confirmSimulationRuntime())
+    || state.selected !== selected || state.workflowControl.phase !== "idle")) return;
 
   let validatedSequenceDocument = null;
   if (state.selected === "sequence") {
@@ -743,6 +756,7 @@ async function runSelected() {
     return;
   }
   const submittedCommand = state.selected;
+  const noHardwareGeneration = state.noHardwareGeneration;
   if (STOPPABLE_WORKFLOWS.has(submittedCommand)) {
     setWorkflowControl("submitting", { command: submittedCommand });
   }
@@ -757,6 +771,8 @@ async function runSelected() {
     }
     subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
+    if ((payload.runtime.simulate || payload.runtime.dry_run)
+      && noHardwareGeneration !== state.noHardwareGeneration) return;
     if (STOPPABLE_WORKFLOWS.has(submittedCommand)) {
       setWorkflowControl("idle");
     }
@@ -868,14 +884,17 @@ async function reconcileWorkflowJob(jobId, originalError = null) {
 async function submitJob(payload) {
   const real = !payload.runtime?.simulate && !payload.runtime?.dry_run;
   if (real && state.executionModeTransition) throw new Error("Connection change in progress.");
+  const generation = state.noHardwareGeneration;
   if (real) state.realSubmissionsPending += 1;
   else state.noHardwareSubmissionsPending += 1;
   updateExecutionModeUi({ renderCommands: false });
   try {
-    return await webuiJobTransport.submitJob(webuiApi.fetchJson, payload);
+    const response = await webuiJobTransport.submitJob(webuiApi.fetchJson, payload);
+    if (!real && generation !== state.noHardwareGeneration) throw new Error("WebUI runtime changed.");
+    return response;
   } finally {
     if (real) state.realSubmissionsPending -= 1;
-    else state.noHardwareSubmissionsPending -= 1;
+    else if (generation === state.noHardwareGeneration) state.noHardwareSubmissionsPending -= 1;
     updateExecutionModeUi({ renderCommands: false });
   }
 }
@@ -972,7 +991,7 @@ function currentWorkspaceResultContext(command) {
 }
 
 function captureSimulationPanel(job, eventTimestamp, allowUntimed = true) {
-  if (job?.runtime?.simulate !== true || job.runtime.dry_run) return;
+  if (job?.runtime?.simulate !== true || job.runtime.dry_run || state.health?.status === "failed") return;
   const model = job.runtime.planning_model_id;
   if (!model) return;
   const panel = job.result?.simulation_panel;
@@ -1479,6 +1498,62 @@ function renderLoopControl({
   });
   if (enabled.checked) mountCount(hasExplicitState ? countDraft : current);
   return wrapper;
+}
+
+let simulationHealthCheck = null;
+
+function checkSimulationRuntime() {
+  if (!simulationHealthCheck) {
+    simulationHealthCheck = refreshHealth().finally(() => { simulationHealthCheck = null; });
+  }
+  return simulationHealthCheck;
+}
+
+async function confirmSimulationRuntime() {
+  const runtimeId = state.runtimeId;
+  const model = selectedPlanningIdentity();
+  // Do not reuse a poll that might have started before this user action.
+  const health = await refreshHealth();
+  return health.serverReady && Boolean(state.runtimeId)
+    && (!runtimeId || runtimeId === state.runtimeId)
+    && state.executionMode === "simulate" && selectedPlanningIdentity() === model;
+}
+
+function invalidateSimulationReadback(force = false) {
+  const hadReadback = Object.keys(state.simulationPanels).length > 0;
+  state.simulationPanels = {};
+  state.simulationReadbackInvalidated ||= hadReadback || force;
+  if ((hadReadback || force) && state.executionMode === "simulate") syncBasicFromLivePanel(state.livePanel);
+}
+
+function onRuntimeChanged() {
+  state.noHardwareGeneration += 1;
+  state.noHardwareSubmissionsPending = 0;
+  invalidateSimulationReadback(true);
+  state.simulationPanelTimes = {};
+  const lostJobs = jobEventController.invalidateNoHardwareJobs();
+  for (const [key, action] of Object.entries(state.basicActionStates)) {
+    if (action.submission) clearBasicActionState(key);
+  }
+  for (const [id, action] of Object.entries(state.basicJobActions)) {
+    if (action.submission || lostJobs.includes(id)) delete state.basicJobActions[id];
+  }
+  if (!state.basicActionStates[state.basicStatusActionKey]) {
+    state.basicStatusActionKey = null;
+    setBasicStatus("");
+  }
+  if (lostJobs.includes(state.workflowControl.jobId)
+    || (isNoHardwareMode() && state.workflowControl.phase !== "idle")) setWorkflowControl("idle");
+  for (const [key, job] of Object.entries(state.workspaceResults)) {
+    if (job.runtime?.simulate && !job.runtime?.dry_run) delete state.workspaceResults[key];
+  }
+  if (state.restorePlanPreviewStatus === "running") {
+    clearRestorePlanPreview();
+    if (state.selected === "restore-from-snapshot") renderForm("restore-from-snapshot");
+  }
+  if (isNoHardwareMode()) renderResult({});
+  updateExecutionModeUi({ renderCommands: false });
+  renderWorkspaceSummary();
 }
 
 async function onBackendChanged({ evaluate = false } = {}) {

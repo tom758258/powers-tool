@@ -426,6 +426,7 @@ export const ZH_TW_MESSAGES = Object.freeze({
   "job.summary.failed_detail": "指令失敗 - {detail}",
   "job.summary.finished": "指令已成功完成",
   "job.summary.running": "執行中",
+  "job.summary.runtime_restarted": "WebUI 已重新啟動，工作結果未知。",
   "job.summary.started": "已開始",
   "locale.display_en": "English",
   "locale.display_zh_tw": "繁體中文",

@@ -38,6 +38,23 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
   let latestSnapshotJobId = null;
   let latestRestorePreviewJobId = null;
 
+  function invalidateNoHardwareJobs() {
+    const lostJobs = [...noHardwareJobs.keys()];
+    for (const [jobId, subscription] of noHardwareJobs) {
+      if (!subscription.terminal) {
+        updateJobResult(jobId, "unknown", { key: "job.summary.runtime_restarted" });
+      }
+      subscription.terminal = true;
+      closeSubscription(subscription);
+      if (activeSubscription === subscription) activeSubscription = null;
+    }
+    noHardwareJobs.clear();
+    state.noHardwareJobsPending = 0;
+    latestSnapshotJobId = null;
+    latestRestorePreviewJobId = null;
+    return lostJobs;
+  }
+
   function recoverNoHardwareJob(jobId) {
     const subscription = noHardwareJobs.get(jobId);
     if (!subscription) return null;
@@ -190,7 +207,7 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     if (jobLabel(jobId) === "Restore plan preview") { captureRestorePlanPreview(job); if (state.selected === "restore-from-snapshot") { renderForm("restore-from-snapshot"); updateSelectedCommandState(); } }
     if (!healthState) refreshHealth();
   }
-  return { subscribeToJob, handleJobEvent, recoverNoHardwareJob };
+  return { subscribeToJob, handleJobEvent, recoverNoHardwareJob, invalidateNoHardwareJobs };
 }
 
 export function addHistory(state, jobId, command, status, label, helpers) {

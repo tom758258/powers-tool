@@ -281,6 +281,18 @@ implementation 建置，但不是上面安裝的 server wrapper。
 - `GET /api/live/{job_id}/events`：即時資料 (live-data) SSE 串流。
 - `POST /api/live/{job_id}/stop`：停止即時資料輪詢。
 
+`GET /api/health` 包含不透明的 `runtime_id`，在目前 WebUI JobManager
+生命週期內保持不變，backend 重新啟動時會改變。用戶端不得沿用先前
+runtime 的模擬讀回資料。
+
+實際執行的 Simulate 工作（非 Dry-run）中，受支援的寫入及 trigger 指令、
+`readback`、`output-state` 與 `read-status` 可能在 Job Detail 與成功的
+terminal SSE 結果中包含 `result.simulation_panel`。內容包含模擬 resource、
+IDN、各 channel 的輸出狀態、設定值、量測值及可用的保護資訊。
+欄位不存在表示該指令未提供 panel；`null` 表示補充讀回失敗，Job Detail
+會附有 `simulation_readback_failed` 警告。這些結果均不代表已確認的實體
+儀器狀態。Panel 是目前 backend runtime 內的模擬狀態快照，並非 Real Live Data 串流。
+
 `/api/health` 在 `package` 欄位保留了轉接器識別碼 `powers-tool-webui`，而 `version` 則是來自單一安裝的 `powers-tool` 發行套件。
 
 來自 `/api/commands` 的 physical metadata 只以 canonical `model_id` 鍵值存放於

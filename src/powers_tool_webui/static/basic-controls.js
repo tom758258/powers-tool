@@ -187,8 +187,14 @@ function syncBasicFromLivePanel(panel) {
 function syncBasicSetpointInput(channel, kind, value, fresh) {
   const input = document.querySelector(`[data-basic-${kind}="${channel}"]`);
   if (!input) return;
-  if (!fresh || typeof value !== "number" || !Number.isFinite(value)) return;
   if (input.dataset.basicDirty === "true") return;
+  if (!fresh || typeof value !== "number" || !Number.isFinite(value)) {
+    if (!fresh && state.executionMode === "simulate" && state.simulationReadbackInvalidated && input.value !== "") {
+      input.value = "";
+      validateBasicInput(input);
+    }
+    return;
+  }
   input.value = String(value);
   validateBasicInput(input);
 }

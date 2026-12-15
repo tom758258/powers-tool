@@ -171,6 +171,29 @@ getJob = async () => { throw new Error("offline"); };
 await second.emit("finished", 9);
 strictAssert.deepEqual(state.basicJobActions, {});
 strictAssert.equal(state.events, null);
+
+// Restart invalidates both a pending stream and a terminal detail still in flight.
+let resolveRestartDetail;
+getJob = () => new Promise((resolve) => { resolveRestartDetail = resolve; });
+first = start("restart-detail", "set", true);
+const delayed = first.emit("finished", 10);
+second = start("restart-stream", "ramp");
+const beforeRestart = actions.length;
+strictAssert.deepEqual(controller.invalidateNoHardwareJobs(), ["restart-detail", "restart-stream"]);
+strictAssert.equal(first.closed, true);
+strictAssert.equal(second.closed, true);
+strictAssert.equal(state.noHardwareJobsPending, 0);
+strictAssert.equal(state.events, null);
+resolveRestartDetail({ job_id: "restart-detail", status: "finished", runtime: { simulate: true } });
+await delayed;
+await second.emit("finished", 11);
+strictAssert.equal(actions.length, beforeRestart);
+strictAssert.equal(panels.some(([id]) => id === "restart-detail" || id === "restart-stream"), false);
+getJob = async () => { throw new Error("offline"); };
+const fresh = start("fresh-runtime", "set", true);
+await fresh.emit("finished", 12);
+strictAssert.deepEqual(actions.at(-1), ["fresh-runtime", "finished"]);
+strictAssert.equal(state.noHardwareJobsPending, 0);
 """,
         ("jobs.js",),
     )

@@ -2716,6 +2716,36 @@ def test_worker_simulate_ramp_list_document(running_worker):
     assert result["data"]["segment_count"] == 1
 
 
+@pytest.mark.parametrize("command", ["ramp", "ramp-list", "sequence"])
+@pytest.mark.parametrize("mode", ["simulate", "dry_run", "live"])
+def test_worker_workflow_late_cancel_diagnostic(tmp_path, monkeypatch, command, mode):
+    state = _worker_validation_state(tmp_path, mode="live" if mode != "simulate" else "simulate")
+    context = {"simulate": SIMULATE_CONTEXT, "dry_run": DRY_RUN_CONTEXT, "live": LIVE_CONTEXT}[mode]
+
+    def finish_and_cancel(request, **kwargs):
+        state.job_cancel_event.set()
+        return {"status": "planned" if mode == "dry_run" else "completed"}
+
+    monkeypatch.setattr(worker_execution_mod, "run_core_command", finish_and_cancel)
+    _run_job_impl(state, {
+        "job_id": None,
+        "worker_job_id": "late-cancel",
+        "command": command,
+        "arguments": {},
+        "context": context,
+        "dir": tmp_path,
+    })
+    terminal = state.last_job
+    assert terminal["status"] == ("cancelled" if mode == "dry_run" else "failed")
+    assert terminal["error"]["code"] == ("cancelled" if mode == "dry_run" else "cleanup_failed")
+    if mode == "simulate":
+        assert "simulated output-off cleanup was not confirmed" in terminal["error"]["message"]
+        assert "VISA" not in terminal["result"]["cleanup"][0]["message"]
+    elif mode == "live":
+        assert terminal["error"]["message"] == "workflow cancellation cleanup failed"
+        assert terminal["result"]["cleanup"][0]["message"] == "cancellation arrived after the VISA session had closed"
+
+
 def test_worker_simulated_state_across_jobs_and_dry_run(running_worker):
     port = running_worker["port"]
     artifacts = running_worker["artifacts_dir"]

@@ -265,5 +265,13 @@ def test_workflow_late_cancel_preserves_execution_mode(
         else:
             assert job.error_code == "cleanup_failed"
             assert job.result["partial_result"] == result
+            message = job.result["cleanup"][0]["message"]
+            if simulate:
+                assert "simulated output-off cleanup was not confirmed" in message
+                assert "VISA" not in message
+                assert job.error == message
+            else:
+                assert message == "cancellation arrived after the VISA session had closed"
+                assert job.error == "Cancellation arrived after the VISA session had closed"
 
     asyncio.run(check_lifecycle())

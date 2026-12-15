@@ -134,6 +134,21 @@ def test_health_check(client: TestClient):
     assert data["status"] == "ok"
     assert data["package"] == "powers-tool-webui"
     assert data["version"] == __version__
+    assert data["runtime_id"]
+    assert client.get("/api/health").json()["runtime_id"] == data["runtime_id"]
+
+
+def test_health_runtime_id_changes_with_job_manager(client: TestClient, monkeypatch):
+    import importlib
+
+    from powers_tool_webui.jobs import JobManager
+
+    app_module = importlib.import_module("powers_tool_webui.app")
+    first = client.get("/api/health").json()["runtime_id"]
+    monkeypatch.setattr(app_module, "job_manager", JobManager())
+    second = client.get("/api/health").json()["runtime_id"]
+    assert first != second
+    assert client.get("/api/health").json()["runtime_id"] == second
 
 
 def test_commands_metadata(client: TestClient):

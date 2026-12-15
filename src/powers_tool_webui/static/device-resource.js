@@ -60,9 +60,13 @@ export function createDeviceResourceController({
   closeEventSource,
   renderClientResult,
   renderBlankLivePanel,
-  onBackendChanged
+  onBackendChanged,
+  onRuntimeChanged,
+  invalidateSimulationReadback
 }) {
 let supportedDevicesBackend = null;
+let healthRequestSerial = 0;
+let latestHealthResponse = 0;
 
 function setDeviceOptionsExpanded(expanded) {
   const panel = document.getElementById("device-options-panel");
@@ -615,8 +619,17 @@ function updateLiveMonitorButton(monitoring, disabled = false) {
 }
 
 async function refreshHealth() {
+  const requestSerial = ++healthRequestSerial;
   try {
     const health = await fetchJson("/api/health");
+    if (requestSerial < latestHealthResponse) return {
+      serverReady: state.health.readiness === "ok",
+      deviceIdle: state.health.readiness === "ok" && !state.health.hardwareLocked
+    };
+    latestHealthResponse = requestSerial;
+    const runtimeId = typeof health.runtime_id === "string" && health.runtime_id ? health.runtime_id : null;
+    const previousRuntimeId = state.runtimeId;
+    state.runtimeId = runtimeId;
     state.health = {
       status: "loaded",
       readiness: health.status,
@@ -626,9 +639,16 @@ async function refreshHealth() {
     };
     const serverReady = health.status === "ok";
     const deviceIdle = serverReady && !health.hardware_locked;
+    if (previousRuntimeId && previousRuntimeId !== runtimeId) onRuntimeChanged?.();
+    if (!serverReady || !runtimeId) invalidateSimulationReadback?.();
     refreshHealthPresentation();
     return { serverReady, deviceIdle };
   } catch (error) {
+    if (requestSerial < latestHealthResponse) return {
+      serverReady: state.health.readiness === "ok",
+      deviceIdle: state.health.readiness === "ok" && !state.health.hardwareLocked
+    };
+    latestHealthResponse = requestSerial;
     state.health = {
       status: "failed",
       readiness: null,
@@ -636,6 +656,7 @@ async function refreshHealth() {
       activeJob: null,
       detail: error.message || String(error)
     };
+    invalidateSimulationReadback?.();
     refreshHealthPresentation();
     renderBlankLivePanel("error", error.message || String(error));
     return { serverReady: false, deviceIdle: false, error };

@@ -125,6 +125,7 @@ class Job:
 
 class JobManager:
     def __init__(self) -> None:
+        self.runtime_id = uuid.uuid4().hex
         self.jobs: Dict[str, Job] = {}
         self.active_job_id: Optional[str] = None
         self._lock = asyncio.Lock()
