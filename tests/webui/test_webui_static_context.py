@@ -39,6 +39,7 @@ strictAssert.notEqual(context.buildWorkspaceResultKey(real), context.buildWorksp
 const fallback = context.buildWorkspaceResultContextForJob({ command: "identify", runtime: { resource: "R" }, result: {} }, maps);
 strictAssert.equal(fallback.canonicalModelId, "keysight-e36312a");
 strictAssert.deepEqual(context.buildWorkspaceResultContextForJob({ command: "set", runtime: { simulate: true, planning_model_id: "keysight-e36312a" } }), { command: "set", executionMode: "simulate", planningModelId: "keysight-e36312a" });
+strictAssert.deepEqual(context.buildWorkspaceResultContextForJob({ command: "restore-from-snapshot", runtime: { simulate: true, dry_run: true, planning_model_id: "keysight-e36312a" } }), { command: "restore-from-snapshot", executionMode: "dry-run", planningModelId: "keysight-e36312a", planningProfileId: "" });
 strictAssert.deepEqual(context.buildCurrentWorkspaceResultContext({ command: "set", executionMode: "dry-run", planningIdentity: "profile:generic-scpi" }), { command: "set", executionMode: "dry-run", planningProfileId: "generic-scpi" });
 const pythonJob = { ...job, runtime: { ...job.runtime, backend: "@py" } };
 const pythonContext = context.buildWorkspaceResultContextForJob(pythonJob, maps);

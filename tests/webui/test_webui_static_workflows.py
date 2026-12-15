@@ -1607,6 +1607,16 @@ def test_frontend_resource_single_flight_and_execution_mode_context_refresh() ->
         formLimits.length = 0;
         workspaceViews.length = 0;
 
+        state.noHardwareJobsPending = 1;
+        updateExecutionModeUi({ renderCommands: false });
+        strictAssert.equal(radios.every((radio) => radio.disabled), true);
+        state.noHardwareJobsPending = 0;
+        state.noHardwareSubmissionsPending = 1;
+        updateExecutionModeUi({ renderCommands: false });
+        strictAssert.equal(radios.every((radio) => radio.disabled), true);
+        state.noHardwareSubmissionsPending = 0;
+        updateExecutionModeUi({ renderCommands: false });
+        strictAssert.equal(radios.every((radio) => !radio.disabled), true);
         await handleExecutionModeChange({ target: radios[1] });
         strictAssert.equal(identity.value, "keysight-e3646a");
         strictAssert.equal(writeCheckbox.checked, false);
@@ -2575,6 +2585,133 @@ def test_frontend_terminal_event_recovers_when_job_detail_is_unavailable() -> No
           await restore.source.emit("finished", { result: { simulation_panel: originalPanel } });
           strictAssert.equal(results.at(-1).job.runtime.planning_model_id, perChannel);
           strictAssert.equal(state.simulationPanels[perChannel].channels[0].output_enabled, true);
+        })().catch((error) => {
+          console.error(error);
+          process.exitCode = 1;
+        });
+        """
+    )
+
+def test_frontend_overlapping_simulation_jobs_preserve_actions_and_model_readback() -> None:
+    run_frontend_javascript_assertions(
+        r"""
+        const strictAssert = require("node:assert/strict");
+        (async () => {
+          const firstModel = "keysight-e36312a", secondModel = "keysight-e3646a";
+          let model = firstModel;
+          document.getElementById = (id) => id === "expected-model-id" ? { value: model } : null;
+          document.querySelector = () => null;
+          document.querySelectorAll = () => [];
+          state.executionMode = "simulate";
+          const rendered = [], history = new Map();
+          updateJobResult = (id, status) => history.set(id, status);
+          updateHistory = (id, status) => history.set(id, status);
+          renderResult = (result) => rendered.push(result);
+          syncBasicFromLivePanel = () => {};
+          renderWorkspaceSummary = () => {};
+          const panel = (enabled, voltage) => ({
+            channels: [{ channel: 1, output_enabled: enabled, setpoints: { voltage, current: 0.1 } }]
+          });
+          class FakeJobEvents {
+            constructor() { this.handlers = {}; this.closed = false; }
+            addEventListener(type, handler) { this.handlers[type] = handler; }
+            close() { this.closed = true; }
+            emit(type, timestamp, data) { return this.handlers[type]({ data: JSON.stringify({ type, timestamp, data }) }); }
+          }
+          globalThis.EventSource = FakeJobEvents;
+          const noop = () => {};
+          const controller = webuiJobTransport.createJobEventController({
+            state, fetchJson: (...args) => webuiApi.fetchJson(...args), updateHistory,
+            closeEventSource: (key) => { state[key]?.close(); state[key] = null; },
+            setWorkflowControl: (phase) => { state.workflowControl.phase = phase; },
+            updateJobResult, jobCommand, refreshSnapshotFormIfVisible: noop, renderJobDetail,
+            populateResourceSelect: noop, refreshHealth: noop, shouldRefreshLiveAfterCommand,
+            captureLatestSnapshotDocument: noop, captureWorkspaceResult, captureSimulationPanel,
+            updateBasicActionFromJob, jobLabel, captureRestorePlanPreview, renderForm: noop,
+            updateSelectedCommandState: noop
+          });
+          const start = (id, command, runtime = { simulate: true, planning_model_id: model }, actionKey = null) => {
+            state.jobs.unshift({ jobId: id, command, status: "accepted",
+              label: id === "preview" ? "Restore plan preview" : null });
+            if (actionKey) {
+              const action = { actionKey, command, parameters: { channel: 1 },
+                desiredOutput: command === "output-on", submission: {} };
+              state.basicJobActions[id] = action;
+              state.basicActionStates[actionKey] = { ...action, status: "pending" };
+            }
+            controller.subscribeToJob(id, "/api/events", { command, runtime, parameters: {} });
+            return state.events;
+          };
+          let resolveOld;
+          webuiApi.fetchJson = (url) => url.endsWith("/old")
+            ? new Promise((resolve) => { resolveOld = resolve; })
+            : Promise.reject(new Error("detail unavailable"));
+          const old = start("old", "output-on", undefined, "output:1");
+          const next = start("next", "output-off", undefined, "output:2");
+          const oldPending = old.emit("finished", 10, { result: { simulation_panel: panel(true, 2) } });
+          await next.emit("finished", 20, { result: { simulation_panel: panel(false, 3) } });
+          strictAssert.equal(state.noHardwareJobsPending, 1);
+          strictAssert.equal(state.basicActionStates["output:1"].status, "pending");
+          resolveOld({ job_id: "old", command: "output-on", status: "finished",
+            runtime: { simulate: true, planning_model_id: model }, result: { simulation_panel: panel(true, 2) }, updated_at: 10 });
+          await oldPending;
+          strictAssert.equal(state.basicActionStates["output:1"].status, "success");
+          strictAssert.equal(state.basicActionStates["output:2"].status, "success");
+          strictAssert.deepEqual(state.basicJobActions, {});
+          strictAssert.equal(state.noHardwareJobsPending, 0);
+          strictAssert.equal(rendered.at(-1).job_id, "next");
+          strictAssert.equal(basicLiveChannel(1).output_enabled, false);
+          strictAssert.equal(basicLiveChannel(1).set_voltage, 3);
+          strictAssert.equal(history.get("old"), "finished");
+
+          // A later submission of the same action owns its presentation.
+          commandMeta = () => ({});
+          runtimePayload = () => ({ simulate: true, planning_model_id: model });
+          electricalRatingGuardReason = () => "";
+          tripGuardReason = () => "";
+          addHistory = (id, command, status) => state.jobs.unshift({ jobId: id, command, status });
+          subscribeToJob = controller.subscribeToJob;
+          let submissionCount = 0;
+          submitJob = async () => ({ job_id: ++submissionCount === 1 ? "same-old" : "same-new" });
+          await submitBasicJob("set", { channel: 1, voltage: 4 }, "set:1", "old");
+          const sameOld = state.events;
+          await submitBasicJob("set", { channel: 1, voltage: 5 }, "set:1", "new");
+          const sameNew = state.events;
+          strictAssert.notEqual(state.basicJobActions["same-old"].submission, state.basicJobActions["same-new"].submission);
+          await sameNew.emit("finished", 40, { result: { simulation_panel: panel(false, 5) } });
+          await sameOld.emit("failed", 30, { error: "older failure" });
+          strictAssert.equal(state.basicActionStates["set:1"].status, "success");
+          strictAssert.equal(basicLiveChannel(1).set_voltage, 5);
+          strictAssert.deepEqual(state.basicJobActions, {});
+          strictAssert.equal(history.get("same-old"), "failed");
+
+          // A different model's terminal result is not a stale result for this model.
+          const modelA = start("model-a", "set");
+          model = secondModel;
+          const modelB = start("model-b", "set");
+          await modelB.emit("finished", 60, { result: { simulation_panel: panel(true, 6) } });
+          await modelA.emit("finished", 50, { result: { simulation_panel: panel(false, 4) } });
+          strictAssert.equal(basicLiveChannel(1).set_voltage, 6);
+          strictAssert.equal(state.simulationPanels[firstModel].channels[0].set_voltage, 4);
+          const workspace = (model, mode) => webuiContext.findWorkspaceResult(state.workspaceResults,
+            { command: "set", executionMode: mode, planningModelId: model });
+          strictAssert.equal(workspace(firstModel, "simulate").job_id, "model-a");
+          strictAssert.equal(workspace(secondModel, "simulate").job_id, "model-b");
+
+          // Restore Plan Preview may overlap a simulation result, but is dry-run only.
+          const preview = start("preview", "restore-from-snapshot",
+            { simulate: true, dry_run: true, planning_model_id: secondModel });
+          const actual = start("actual", "restore-from-snapshot");
+          // Clearing displayed history must not discard an accepted preview.
+          state.jobs = [];
+          await actual.emit("finished", 80, { result: { simulation_panel: panel(false, 8) } });
+          await preview.emit("finished", 70, { result: { plan: { steps: [] }, simulation_panel: panel(true, 7) } });
+          strictAssert.equal(state.restorePlanPreviewStatus, "finished");
+          strictAssert.equal(basicLiveChannel(1).set_voltage, 8);
+          strictAssert.equal(basicLiveChannel(1).output_enabled, false);
+          strictAssert.equal(rendered.at(-1).job_id, "actual");
+          strictAssert.equal(state.noHardwareJobsPending, 0);
+          strictAssert.equal(state.events, null);
         })().catch((error) => {
           console.error(error);
           process.exitCode = 1;

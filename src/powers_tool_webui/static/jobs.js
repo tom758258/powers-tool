@@ -11,14 +11,58 @@ export function openJobEvents({ jobId, baseUrl, closeEvents, onEvent, onError, e
   closeEvents();
   const events = eventSourceFactory(`${baseUrl}?job_id=${encodeURIComponent(jobId)}`);
   JOB_EVENT_TYPES.forEach((type) => {
-    events.addEventListener(type, (event) => onEvent(jobId, JSON.parse(event.data)));
+    events.addEventListener(type, (event) => {
+      if (typeof event.data === "string") return onEvent(jobId, JSON.parse(event.data));
+    });
   });
   events.onerror = () => onError(jobId);
   return events;
 }
 
-export function createJobEventController({ state, fetchJson, closeEventSource, updateHistory, setWorkflowControl, updateJobResult, jobCommand, refreshSnapshotFormIfVisible, renderJobDetail, populateResourceSelect, captureResourceScanFailure, refreshHealth, startLivePreviewSnapshot, shouldRefreshLiveAfterCommand, captureLatestSnapshotDocument, captureWorkspaceResult, captureSimulationPanel, updateBasicActionFromJob, updateResourceModelFromJob, finishResourceLiveSupportEvaluation, jobLabel, captureRestorePlanPreview, renderForm, updateSelectedCommandState, reconcileWorkflowJob }) {
+export function createJobEventController({ state, fetchJson, closeEventSource, updateHistory, setWorkflowControl, updateJobResult, jobCommand, refreshSnapshotFormIfVisible, renderJobDetail, populateResourceSelect, captureResourceScanFailure, refreshHealth, startLivePreviewSnapshot, shouldRefreshLiveAfterCommand, captureLatestSnapshotDocument, captureWorkspaceResult, captureSimulationPanel, updateBasicActionFromJob, updateResourceModelFromJob, finishResourceLiveSupportEvaluation, jobLabel, captureRestorePlanPreview, renderForm, updateSelectedCommandState, reconcileWorkflowJob, refreshJobControls }) {
   let activeSubscription = null;
+  const noHardwareJobs = new Map();
+  const terminalTypes = ["finished", "failed", "cancelled"];
+
+  function closeSubscription(subscription) {
+    if (activeSubscription === subscription) closeEventSource("events");
+    else subscription.source.close();
+  }
+
+  function forgetNoHardwareJob(jobId, subscription) {
+    if (noHardwareJobs.get(jobId) === subscription) noHardwareJobs.delete(jobId);
+    state.noHardwareJobsPending = noHardwareJobs.size;
+  }
+
+  // Snapshot and Restore Preview state must survive a user clearing Job History.
+  let latestSnapshotJobId = null;
+  let latestRestorePreviewJobId = null;
+
+  function recoverNoHardwareJob(jobId) {
+    const subscription = noHardwareJobs.get(jobId);
+    if (!subscription) return null;
+    return recoverSubscription(jobId, subscription);
+  }
+
+  async function recoverSubscription(jobId, subscription) {
+    if (subscription.terminal || subscription.recovering) return true;
+    subscription.recovering = true;
+    try {
+      const job = await fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+      if (subscription.terminal || noHardwareJobs.get(jobId) !== subscription
+        || subscription.generation !== state.backendGeneration) return true;
+      if (terminalTypes.includes(job.status)) {
+        await handleJobEvent(jobId, { type: job.status, timestamp: job.updated_at, data: {
+          result: job.result, error: job.error, code: job.error_code
+        } }, subscription.generation, subscription, job);
+      } else if (job.status === "cancel_requested" && state.workflowControl.jobId === jobId) {
+        setWorkflowControl("stopping", { jobId, command: state.workflowControl.command });
+      }
+      return terminalTypes.includes(job.status) || job.status === "cancel_requested";
+    } finally {
+      subscription.recovering = false;
+    }
+  }
   function subscribeToJob(jobId, baseUrl, payload = null) {
     const generation = state.backendGeneration;
     // Keep the submitted no-hardware context for terminal-event recovery.
@@ -26,23 +70,51 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     const submitted = payload?.runtime?.simulate === true || payload?.runtime?.dry_run === true
       ? JSON.parse(JSON.stringify(payload))
       : null;
-    const subscription = { submitted, terminal: false };
+    const previous = activeSubscription;
+    const subscription = { submitted, terminal: false, generation, label: jobLabel?.(jobId) };
+    // A newer foreground job must not disconnect an accepted no-hardware job.
+    // Real jobs retain the existing single-stream behavior.
+    if (submitted) {
+      noHardwareJobs.set(jobId, subscription);
+      state.noHardwareJobsPending = noHardwareJobs.size;
+      if (submitted.command === "snapshot") latestSnapshotJobId = jobId;
+      if (subscription.label === "Restore plan preview") latestRestorePreviewJobId = jobId;
+    }
     activeSubscription = subscription;
     state.events = openJobEvents({
-      jobId, baseUrl, closeEvents: () => closeEventSource("events"),
+      jobId, baseUrl, closeEvents: () => {
+        if (!previous?.submitted || previous.generation !== generation) closeEventSource("events");
+      },
       onEvent: (id, event) => handleJobEvent(id, event, generation, subscription),
       onError: (activeJobId) => {
-        if (activeSubscription === subscription && !subscription.terminal && generation === state.backendGeneration
+        if (subscription.terminal || generation !== state.backendGeneration) return;
+        if (submitted) {
+          // EventSource can reconnect; a terminal GET also recovers a lost event.
+          return recoverNoHardwareJob(activeJobId)?.catch(() => {});
+        }
+        if (activeSubscription === subscription
           && state.workflowControl.jobId === activeJobId && state.workflowControl.phase !== "idle") reconcileWorkflowJob(activeJobId);
       }
     });
+    subscription.source = state.events;
   }
-  async function handleJobEvent(jobId, event, generation = state.backendGeneration, subscription = null) {
+  async function handleJobEvent(jobId, event, generation = state.backendGeneration, subscription = null, recoveredJob = null) {
     const isCurrent = () => generation === state.backendGeneration
       && (subscription === null || activeSubscription === subscription);
+    const ownsNoHardwareJob = () => Boolean(subscription?.submitted)
+      && generation === state.backendGeneration && noHardwareJobs.get(jobId) === subscription;
+    // Duplicate no-hardware events must not regress a settled job's history.
+    if (subscription?.submitted && subscription.terminal) return;
     // Preserve the old job's history without applying its effects to the current context.
     updateHistory(jobId, event.type);
-    if (!isCurrent() || subscription?.terminal) return;
+    if ((!isCurrent() && !ownsNoHardwareJob()) || subscription?.terminal) {
+      if (subscription?.submitted && generation !== state.backendGeneration) {
+        subscription.terminal = true;
+        closeSubscription(subscription);
+        forgetNoHardwareJob(jobId, subscription);
+      }
+      return;
+    }
     if (state.workflowControl.jobId === jobId) {
       if (event.type === "cancel_requested") { setWorkflowControl("stopping", { jobId, command: state.workflowControl.command }); updateJobResult(jobId, "cancel_requested", { key: "job.summary.waiting_cleanup" }); }
       else if (["started", "progress"].includes(event.type) && state.workflowControl.phase !== "stopping") setWorkflowControl("active", { jobId, command: state.workflowControl.command });
@@ -50,8 +122,47 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     if (typeof event.data?.message === "string" && ["accepted", "progress"].includes(event.type)) {
       updateJobResult(jobId, event.type, event.data.message);
     }
-    if (jobCommand(jobId) === "snapshot" && ["accepted", "started", "progress"].includes(event.type)) refreshSnapshotFormIfVisible(jobId);
-    if (!["finished", "failed", "cancelled"].includes(event.type)) return;
+    if (["accepted", "started", "progress"].includes(event.type)) {
+      if (ownsNoHardwareJob() && latestSnapshotJobId === jobId) refreshSnapshotFormIfVisible();
+      else if (isCurrent() && jobCommand(jobId) === "snapshot") refreshSnapshotFormIfVisible(jobId);
+    }
+    if (!terminalTypes.includes(event.type)) return;
+    if (ownsNoHardwareJob()) {
+      subscription.terminal = true;
+      closeSubscription(subscription);
+      try {
+        const job = await renderJobDetail(jobId, event, generation, subscription.submitted,
+          ownsNoHardwareJob, isCurrent, recoveredJob);
+        if (!ownsNoHardwareJob() || !job) return;
+        if (state.workflowControl.jobId === jobId && terminalTypes.includes(job.status)) {
+          if (job.status === "failed" && job.error_code === "cleanup_failed") updateJobResult(jobId, "failed", { key: "job.summary.cleanup_failed" });
+          else if (job.status === "cancelled") updateJobResult(jobId, "cancelled", { key: "job.summary.cancelled" });
+          setWorkflowControl("idle");
+        }
+        if (state.basicJobActions[jobId]) updateBasicActionFromJob(jobId, event, job);
+        captureSimulationPanel?.(job, event.timestamp, isCurrent());
+        if (event.type === "finished") {
+          if (latestSnapshotJobId === jobId) captureLatestSnapshotDocument(job);
+          captureWorkspaceResult(job, isCurrent());
+          if (isCurrent()) updateResourceModelFromJob?.(job);
+        }
+        if (latestSnapshotJobId === jobId) refreshSnapshotFormIfVisible();
+        if (latestRestorePreviewJobId === jobId) {
+          captureRestorePlanPreview(job);
+          if (state.selected === "restore-from-snapshot") { renderForm("restore-from-snapshot"); updateSelectedCommandState(); }
+        }
+      } finally {
+        forgetNoHardwareJob(jobId, subscription);
+        if (generation === state.backendGeneration) {
+          refreshJobControls?.();
+          if (isCurrent()) {
+            activeSubscription = null;
+            refreshHealth?.();
+          }
+        }
+      }
+      return;
+    }
     if (subscription) subscription.terminal = true;
     closeEventSource("events");
     const job = await renderJobDetail(jobId, event, generation, subscription?.submitted, isCurrent);
@@ -79,7 +190,7 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     if (jobLabel(jobId) === "Restore plan preview") { captureRestorePlanPreview(job); if (state.selected === "restore-from-snapshot") { renderForm("restore-from-snapshot"); updateSelectedCommandState(); } }
     if (!healthState) refreshHealth();
   }
-  return { subscribeToJob, handleJobEvent };
+  return { subscribeToJob, handleJobEvent, recoverNoHardwareJob };
 }
 
 export function addHistory(state, jobId, command, status, label, helpers) {
@@ -90,7 +201,8 @@ export function addHistory(state, jobId, command, status, label, helpers) {
     status,
     summary: null
   });
-  state.jobs = state.jobs.slice(0, 20);
+  state.jobs = state.jobs.filter((job, index) => index < 20
+    || ["accepted", "started", "progress", "running", "cancel_requested"].includes(job.status));
   renderHistory(state, helpers);
   helpers.updateExecutionModeUi();
 }

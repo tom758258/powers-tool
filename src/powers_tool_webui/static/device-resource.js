@@ -342,6 +342,7 @@ function updateExecutionModeUi({
 
 function executionModeBusy() {
   return state.executionModeTransition
+    || Boolean(state.noHardwareSubmissionsPending || state.noHardwareJobsPending)
     || state.workflowControl.phase !== "idle"
     || Object.values(state.basicActionStates).some((action) => ["pending", "submitting", "active", "stopping"].includes(action.status))
     || state.jobs.some((job) => ["accepted", "started", "progress", "running", "cancel_requested"].includes(job.status));

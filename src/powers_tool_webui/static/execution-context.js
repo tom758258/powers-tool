@@ -17,7 +17,7 @@ export function buildWorkspaceResultKey(context) {
 
 export function buildWorkspaceResultContextForJob(job, modelMaps = {}) {
   const runtime = job?.runtime || {};
-  const executionMode = runtime.simulate === true ? "simulate" : runtime.dry_run === true ? "dry-run" : "real";
+  const executionMode = runtime.dry_run === true ? "dry-run" : runtime.simulate === true ? "simulate" : "real";
   if (executionMode === "simulate") {
     return { command: job.command, executionMode, planningModelId: runtime.planning_model_id || "" };
   }

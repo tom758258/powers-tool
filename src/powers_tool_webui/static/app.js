@@ -226,7 +226,8 @@ const jobEventController = webuiJobTransport.createJobEventController({
   captureRestorePlanPreview: (...args) => captureRestorePlanPreview(...args),
   renderForm: (...args) => renderForm(...args),
   updateSelectedCommandState: (...args) => updateSelectedCommandState(...args),
-  reconcileWorkflowJob: (...args) => reconcileWorkflowJob(...args)
+  reconcileWorkflowJob: (...args) => reconcileWorkflowJob(...args),
+  refreshJobControls: () => updateExecutionModeUi({ renderCommands: false })
 });
 
 var { subscribeToJob, handleJobEvent } = jobEventController;
@@ -607,14 +608,21 @@ async function submitBasicJob(command, parameters, actionKey, label, actionState
     return;
   }
 
-  setBasicActionState(actionKey, "pending", { key: "basic_controls.status.running" }, { command, parameters, ...actionState });
+  const action = { command, parameters, ...actionState };
+  if (payload.runtime.simulate || payload.runtime.dry_run) {
+    action.submission = {};
+    action.planningModelId = payload.runtime.planning_model_id;
+  }
+  setBasicActionState(actionKey, "pending", { key: "basic_controls.status.running" }, action);
   try {
     const response = await submitJob(payload);
-    state.basicJobActions[response.job_id] = { actionKey, command, parameters, ...actionState };
+    state.basicJobActions[response.job_id] = { actionKey, ...action };
     addHistory(response.job_id, command, "accepted", label);
     subscribeToJob(response.job_id, "/api/events", payload);
   } catch (error) {
-    failBasicAction(actionKey, "Submit failed", error.message || String(error), { command, parameters, label });
+    if (!action.submission || state.basicActionStates[actionKey]?.submission === action.submission) {
+      failBasicAction(actionKey, "Submit failed", error.message || String(error), { command, parameters, label });
+    }
   }
 }
 
@@ -825,6 +833,11 @@ async function reconcileWorkflowJob(jobId, originalError = null) {
     && state.workflowControl.jobId === jobId && state.events === source;
   if (!isCurrent()) return;
   try {
+    const recovery = jobEventController.recoverNoHardwareJob(jobId);
+    if (recovery) {
+      if (!(await recovery) && originalError) throw originalError;
+      return;
+    }
     const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
     if (!isCurrent()) return;
     if (["finished", "failed", "cancelled"].includes(job.status)) {
@@ -856,11 +869,13 @@ async function submitJob(payload) {
   const real = !payload.runtime?.simulate && !payload.runtime?.dry_run;
   if (real && state.executionModeTransition) throw new Error("Connection change in progress.");
   if (real) state.realSubmissionsPending += 1;
+  else state.noHardwareSubmissionsPending += 1;
   updateExecutionModeUi({ renderCommands: false });
   try {
     return await webuiJobTransport.submitJob(webuiApi.fetchJson, payload);
   } finally {
     if (real) state.realSubmissionsPending -= 1;
+    else state.noHardwareSubmissionsPending -= 1;
     updateExecutionModeUi({ renderCommands: false });
   }
 }
@@ -884,10 +899,10 @@ function captureLatestSnapshotDocument(job) {
   return true;
 }
 
-async function renderJobDetail(jobId, event, generation = state.backendGeneration, submitted = null, isCurrent = () => generation === state.backendGeneration) {
+async function renderJobDetail(jobId, event, generation = state.backendGeneration, submitted = null, isCurrent = () => generation === state.backendGeneration, shouldPresent = isCurrent, recoveredJob = null) {
   let job;
   try {
-    job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    job = recoveredJob || await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
   } catch (error) {
     if (!isCurrent()) return null;
     if (!submitted) {
@@ -910,12 +925,13 @@ async function renderJobDetail(jobId, event, generation = state.backendGeneratio
       parameters: submitted.parameters,
       result: event.data?.result,
       error: event.data?.error,
-      error_code: event.data?.code
+      error_code: event.data?.code,
+      updated_at: event.timestamp
     };
   }
   if (!isCurrent()) return null;
   updateJobResult(job.job_id, job.status, webuiResults.jobSummary(job, event), job);
-  renderResult({
+  if (shouldPresent()) renderResult({
     job_id: job.job_id,
     command: job.command,
     status: job.status,
@@ -955,11 +971,17 @@ function currentWorkspaceResultContext(command) {
   });
 }
 
-function captureSimulationPanel(job) {
+function captureSimulationPanel(job, eventTimestamp, allowUntimed = true) {
   if (job?.runtime?.simulate !== true || job.runtime.dry_run) return;
   const model = job.runtime.planning_model_id;
   if (!model) return;
   const panel = job.result?.simulation_panel;
+  if (job.status === "finished" && job.result && !Object.hasOwn(job.result, "simulation_panel")) return;
+  const timestamp = eventTimestamp ?? job.updated_at;
+  if (typeof timestamp === "number" && Number.isFinite(timestamp)) {
+    if ((state.simulationPanelTimes[model] ?? -Infinity) > timestamp) return;
+    state.simulationPanelTimes[model] = timestamp;
+  } else if (!allowUntimed) return;
   if (job.status === "finished" && Array.isArray(panel?.channels)) {
     state.simulationPanels[model] = {
       channels: panel.channels.map((channel) => ({
@@ -974,12 +996,18 @@ function captureSimulationPanel(job) {
   if (state.executionMode === "simulate" && selectedPlanningIdentity() === model) syncBasicFromLivePanel(state.livePanel);
 }
 
-function captureWorkspaceResult(job) {
+function captureWorkspaceResult(job, allowUntimed = true) {
   const entry = webuiContext.buildWorkspaceResultEntry(job, {
     commandModelByResource: state.resourceModels,
     channelModelByResource: state.resourceChannelModels
   });
   if (!entry) return false;
+  if (job.runtime?.simulate || job.runtime?.dry_run) {
+    const timestamp = job.updated_at;
+    if (typeof timestamp === "number" && Number.isFinite(timestamp)) {
+      if ((state.workspaceResults[entry.key]?.updated_at ?? -Infinity) > timestamp) return false;
+    } else if (!allowUntimed) return false;
+  }
   const resource = entry.context.resource || "";
   if (["capabilities", "identify", "verify"].includes(job.command)) {
     captureResourceLiveSupport(job, resource);

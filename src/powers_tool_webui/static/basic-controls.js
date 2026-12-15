@@ -143,9 +143,13 @@ function renderBasicChannelActionState(channel) {
 function updateBasicActionFromJob(jobId, event, job) {
   const action = state.basicJobActions[jobId];
   if (!action) return;
+  if (action.submission && state.basicActionStates[action.actionKey]?.submission !== action.submission) {
+    delete state.basicJobActions[jobId];
+    return;
+  }
   if (event.type === "finished" && job?.status === "finished") {
     if (action.command === "set") {
-      clearBasicInputDirty(action.parameters.channel);
+      if (!action.planningModelId || action.planningModelId === valueOrNull("expected-model-id")) clearBasicInputDirty(action.parameters.channel);
       setBasicActionState(action.actionKey, "success", { key: "basic_controls.status.completed" }, action);
     } else if (typeof action.desiredOutput === "boolean" && state.executionMode === "real") {
       setBasicActionState(action.actionKey, "pending", { key: "basic_controls.status.waiting_readback" }, { ...action, awaitingReadback: true });
