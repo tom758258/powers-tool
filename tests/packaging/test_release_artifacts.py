@@ -26,18 +26,44 @@ def test_release_hashes_bind_original_acceptance(tmp_path):
         (release / name).write_bytes(name.encode())
     accepted = write_checksums(release, VERSION)
     assert len(accepted) == 4
-    assert verify_assets(release, VERSION, accepted_hashes=accepted) == accepted
-    asset = release / release_names(VERSION)[0]
+    checks = []
+    assert verify_assets(release, VERSION, accepted_hashes=accepted, checks=checks) == accepted
+    assert len(checks) == 6
+    assert all(check["passed"] is True for check in checks)
+    asset = release / release_names(VERSION)[2]
     asset.write_bytes(b"replacement")
+    checks.clear()
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        verify_assets(release, VERSION)
+        verify_assets(release, VERSION, checks=checks)
+    assert checks[-1]["name"] == f"SHA-256 {asset.name}"
+    assert checks[-1]["passed"] is False
+    assert len(checks) == 6
+    assert all(check["passed"] is True for check in checks[:-1])
     (release / "checksums.txt").unlink()
     write_checksums(release, VERSION)
     with pytest.raises(ValueError, match="acceptance report"):
         verify_assets(release, VERSION, accepted_hashes=accepted)
+    checksum_path = release / "checksums.txt"
+    original = checksum_path.read_bytes()
+    for damaged, failed_check in (
+        (b"\xef\xbb\xbf" + original, "checksums UTF-8 without BOM"),
+        (original.splitlines(keepends=True)[0], "checksum artifact coverage"),
+    ):
+        checksum_path.write_bytes(damaged)
+        checks.clear()
+        with pytest.raises(ValueError):
+            verify_assets(release, VERSION, checks=checks)
+        assert checks[-1]["name"] == failed_check
+        assert checks[-1]["passed"] is False
+        assert all(check["passed"] is True for check in checks[:-1])
+    checksum_path.write_bytes(original)
     (release / "extra.txt").touch()
+    checks.clear()
     with pytest.raises(ValueError, match="exactly"):
-        verify_assets(release, VERSION)
+        verify_assets(release, VERSION, checks=checks)
+    assert [(check["name"], check["passed"]) for check in checks] == [
+        ("versioned release folder contents", False),
+    ]
 
 
 def make_bundle(root):

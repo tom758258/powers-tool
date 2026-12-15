@@ -409,16 +409,13 @@ def inspect_runtime(bundle, work, version, invoke, *, basic=False, report=None, 
 
 
 def smoke_release(directory, work, version, invoke, *, basic=False, report=None):
-    hashes = verify_assets(directory, version)
+    checks = report["artifact_checks"] if report is not None else None
+    hashes = verify_assets(directory, version, checks=checks)
     if report is not None:
         report["artifact_hashes"] = hashes
         report["build_artifacts"] = [
             f"artifacts/release/{version}/{name}" for name in release_names(version)
         ]
-        for name in ("versioned release folder contents", "checksum artifact coverage",
-                     "checksums UTF-8 without BOM",
-                     *(f"SHA-256 {name}" for name in release_names(version)[:-1])):
-            record_check(report["artifact_checks"], name)
     check_distribution_metadata(directory, version)
     invoke("inspect_final_distribution", sys.executable,
            ROOT / "tests/packaging/inspect_distribution.py", "--expected-version", version, directory)
@@ -469,7 +466,8 @@ def acceptance(output_root, mode):
         except Exception as exc:
             item.update(status="FAIL", exit_code=1)
             report["failed_step"] = name
-            failed_check = next((check["name"] for field in ("entry_point_checks", "standalone_checks")
+            failed_check = next((check["name"]
+                                 for field in ("artifact_checks", "entry_point_checks", "standalone_checks")
                                  for check in report[field] if check["passed"] is False), None)
             detail = f": {failed_check}" if failed_check else ""
             report["failure_message"] = f"{name} failed{detail} ({type(exc).__name__}); see local logs."

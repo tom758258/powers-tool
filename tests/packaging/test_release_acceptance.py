@@ -803,6 +803,7 @@ def test_runner_retains_failure_and_private_logs(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("failed_command,check_field,check_name,failed_step", [
     (None, None, None, None),
+    ("artifact-checksum", "artifact_checks", "SHA-256 powers_tool-4.0.0.tar.gz", "release-layout"),
     ("packaged-cli-version", "standalone_checks", "CLI --version", "release-layout"),
     ("packaged-webui-launcher-version", "standalone_checks", "WebUI --version", "release-layout"),
     ("wheel-powers-tool-version", "entry_point_checks", "powers-tool --version", "wheel-install"),
@@ -879,6 +880,14 @@ def test_full_acceptance_produces_stageable_report(
             return ""
 
     monkeypatch.setattr(tool, "Runner", FixtureRunner)
+    if failed_command == "artifact-checksum":
+        smoke_release = tool.smoke_release
+
+        def damaged_release(directory, *args, **kwargs):
+            (directory / release_names(version)[2]).write_bytes(b"private fixture output")
+            return smoke_release(directory, *args, **kwargs)
+
+        monkeypatch.setattr(tool, "smoke_release", damaged_release)
     output = root / ".tmp_tests/acceptance"
     if failed_command:
         with pytest.raises(RuntimeError, match="Release acceptance failed"):
@@ -897,7 +906,11 @@ def test_full_acceptance_produces_stageable_report(
         assert check_name in report["failure_message"]
         assert "private fixture output" not in json.dumps(report)
         assert report["steps"][-1]["status"] == "NOT RUN"
-        if failed_step == "release-layout":
+        if failed_command == "artifact-checksum":
+            assert len(report["artifact_checks"]) == 6
+            assert report["artifact_hashes"] is None
+            assert all(status == "NOT RUN" for status in report["runtime_checks"].values())
+        elif failed_step == "release-layout":
             runtime_check = "cli" if failed_command == "packaged-cli-version" else "launcher"
             assert report["runtime_checks"][runtime_check] == "FAIL"
             assert report["runtime_checks"]["worker"] == "NOT RUN"

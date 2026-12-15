@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 
 
@@ -71,20 +72,44 @@ def write_checksums(directory: Path, version: str) -> dict[str, str]:
     return verify_assets(directory, version)
 
 
+@contextmanager
+def _artifact_check(checks, name):
+    passed = False
+    try:
+        yield
+        passed = True
+    finally:
+        if checks is not None:
+            checks.append({"name": name, "passed": passed, "detail": ""})
+
+
 def verify_assets(
-    directory: Path, version: str, *, accepted_hashes: dict[str, str] | None = None
+    directory: Path, version: str, *, accepted_hashes: dict[str, str] | None = None,
+    checks: list[dict[str, object]] | None = None,
 ) -> dict[str, str]:
     names = release_names(version)
-    _exact_files(directory, names)
+    with _artifact_check(checks, "versioned release folder contents"):
+        _exact_files(directory, names)
+    with _artifact_check(checks, "checksums UTF-8 without BOM"):
+        text = (directory / names[-1]).read_text(encoding="utf-8")
+        if text.startswith("\ufeff"):
+            raise ValueError("Malformed checksum file: unexpected BOM")
     entries: dict[str, str] = {}
-    for line in (directory / names[-1]).read_text(encoding="utf-8").splitlines():
-        match = re.fullmatch(r"([0-9a-fA-F]{64})  (.+)", line)
-        if not match or match[2] not in names[:-1] or match[2] in entries:
-            raise ValueError("Malformed, duplicate, or unexpected checksum entry")
-        entries[match[2]] = match[1].lower()
-    actual = {name: sha256_file(directory / name) for name in names}
-    if entries != {name: actual[name] for name in names[:-1]}:
-        raise ValueError("Release SHA-256 mismatch")
+    with _artifact_check(checks, "checksum artifact coverage"):
+        for line in text.splitlines():
+            match = re.fullmatch(r"([0-9a-fA-F]{64})  (.+)", line)
+            if not match or match[2] not in names[:-1] or match[2] in entries:
+                raise ValueError("Malformed, duplicate, or unexpected checksum entry")
+            entries[match[2]] = match[1].lower()
+        if set(entries) != set(names[:-1]):
+            raise ValueError("Release SHA-256 mismatch: incomplete checksum coverage")
+    actual = {}
+    for name in names[:-1]:
+        with _artifact_check(checks, f"SHA-256 {name}"):
+            actual[name] = sha256_file(directory / name)
+            if actual[name] != entries[name]:
+                raise ValueError(f"Release SHA-256 mismatch: {name}")
+    actual[names[-1]] = sha256_file(directory / names[-1])
     if accepted_hashes is not None and actual != accepted_hashes:
         raise ValueError("Release files differ from acceptance report")
     return actual
