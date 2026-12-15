@@ -214,9 +214,10 @@ def smoke(bundle, work, version, invoke, env, *, basic=False, report=None):
         print(f"[passed] runtime-{name}", flush=True)
 
     def cli_smoke():
-        require(invoke("packaged-cli-version", cli, "--version", cwd=work).strip()
-                == f"powers-tool {version}", "Packaged CLI version mismatch")
-        checks.append({"name": "CLI --version", "passed": True, "detail": version})
+        passed = (invoke("packaged-cli-version", cli, "--version", cwd=work).strip()
+                  == f"powers-tool {version}")
+        checks.append({"name": "CLI --version", "passed": passed, "detail": version})
+        require(passed, "Packaged CLI version mismatch")
         require("usage:" in invoke("packaged-cli-help", cli, "--help", cwd=work).lower(),
                 "Missing packaged CLI usage")
         invoke("packaged-cli-user-guide", sys.executable, ROOT / "scripts/smoke_cli_user_guide.py",
@@ -237,10 +238,10 @@ def smoke(bundle, work, version, invoke, env, *, basic=False, report=None):
         # This existing windowed Tk executable may not expose stdout on Windows.
         output = invoke("packaged-webui-launcher-version", launcher, "--version", cwd=work,
                         timeout=30).strip()
-        require(not output or output == f"powers-tool-webui-launcher {version}",
-                "Packaged Launcher version mismatch")
-        checks.append({"name": "WebUI --version", "passed": True,
-                       "detail": output or "Windowed process exited successfully"})
+        passed = not output or output == f"powers-tool-webui-launcher {version}"
+        checks.append({"name": "WebUI --version", "passed": passed,
+                       "detail": version if output else "Windowed process exited successfully"})
+        require(passed, "Packaged Launcher version mismatch")
 
     check("cli", cli_smoke)
     check("launcher", launcher_smoke)

@@ -238,6 +238,40 @@ def test_acceptance_gate_uses_current_original_artifacts(acceptance_run):
     assert before == {p.name: p.read_bytes() for p in release.iterdir()}
 
 
+@pytest.mark.parametrize("actions,source,mode,allowed", [
+    (True, "local", "Auto", False),
+    (True, "github", "Auto", True),
+    (False, "local", "Auto", True),
+    (False, "local", "Full", False),
+])
+def test_acceptance_gate_requires_fresh_test_record_when_needed(
+    acceptance_run, monkeypatch, actions, source, mode, allowed,
+):
+    _, run, release, report = acceptance_run
+    monkeypatch.setenv("GITHUB_ACTIONS", "true" if actions else "false")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    report["test_mode"] = mode
+    if source == "github":
+        report["test_evidence"] = dict(
+            commit="a" * 40, profile=PROFILE, source="github", status="passed",
+            repository="owner/repo", run_id=12, run_attempt=1, job_id=33,
+        )
+    report["commands"] = [command for command in report["commands"]
+                          if command["name"] != "pytest-full-no-hardware"]
+    report_path = run / "report.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    destination = tool.ROOT / "action-artifacts"
+    if allowed:
+        tool.stage(run.parent, destination, "4.0.0", "a" * 40, mode)
+        tool.verify_accepted(destination, report_path, "4.0.0", "a" * 40, mode)
+    else:
+        with pytest.raises(RuntimeError, match="Incomplete acceptance commands"):
+            tool.stage(run.parent, destination, "4.0.0", "a" * 40, mode)
+        with pytest.raises(RuntimeError, match="Incomplete acceptance commands"):
+            tool.verify_accepted(release, report_path, "4.0.0", "a" * 40, mode)
+        assert not destination.exists()
+
+
 @pytest.mark.parametrize("field,value", [
     ("ok", False), ("ok", "true"), ("full_acceptance_completed", False),
     ("acceptance_mode", "dirty-head"), ("source_commit", "b" * 40),

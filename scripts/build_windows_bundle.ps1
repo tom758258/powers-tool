@@ -13,6 +13,28 @@ if (-not (Test-Path -LiteralPath $Python)) {
     throw "Python executable not found: $Python"
 }
 
+if ([System.IO.Path]::IsPathRooted($DistPath)) {
+    $distFull = [System.IO.Path]::GetFullPath($DistPath)
+} else {
+    $distFull = [System.IO.Path]::GetFullPath((Join-Path $RepoRoot $DistPath))
+}
+$repoFull = [System.IO.Path]::GetFullPath($RepoRoot)
+$sourceRootFull = $RepoRoot
+if (-not [string]::IsNullOrWhiteSpace($SourceRoot)) {
+    $sourceRootFull = (Resolve-Path -LiteralPath $SourceRoot).Path
+}
+
+$bundlePath = Join-Path $distFull "powers-tool"
+$specPath = Join-Path $sourceRootFull "scripts\powers-tool-windows.spec"
+$workPath = Join-Path $sourceRootFull "build\pyinstaller-windows"
+
+& $Python -E -s (Join-Path $PSScriptRoot "release_tool.py") check-build-paths `
+    --source-root $sourceRootFull --dist-root $distFull `
+    $bundlePath $specPath $workPath
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
 $pythonBits = & $Python -c "import struct; print(struct.calcsize('P') * 8)"
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
@@ -40,36 +62,9 @@ if ($LASTEXITCODE -ne 0) {
     throw "Windows shared bundle includes a Tkinter WebUI Launcher and requires a working Tcl/Tk runtime; no bundle was built."
 }
 
-if ([System.IO.Path]::IsPathRooted($DistPath)) {
-    $distFull = [System.IO.Path]::GetFullPath($DistPath)
-} else {
-    $distFull = [System.IO.Path]::GetFullPath((Join-Path $RepoRoot $DistPath))
-}
-$repoFull = [System.IO.Path]::GetFullPath($RepoRoot)
-$repoPrefix = $repoFull.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
-if (-not (
-    $distFull.Equals($repoFull, [System.StringComparison]::OrdinalIgnoreCase) -or
-    $distFull.StartsWith($repoPrefix, [System.StringComparison]::OrdinalIgnoreCase)
-)) {
-    throw "DistPath must stay under the repository: $distFull"
-}
-
-$sourceRootFull = $RepoRoot
-if (-not [string]::IsNullOrWhiteSpace($SourceRoot)) {
-    $sourceRootFull = (Resolve-Path -LiteralPath $SourceRoot).Path
-}
-if (-not ($sourceRootFull.Equals($repoFull, [System.StringComparison]::OrdinalIgnoreCase) -or
-    $sourceRootFull.StartsWith($repoPrefix, [System.StringComparison]::OrdinalIgnoreCase))) {
-    throw "SourceRoot must stay under the repository: $sourceRootFull"
-}
-
-$bundlePath = Join-Path $distFull "powers-tool"
 if (Test-Path -LiteralPath $bundlePath) {
     Remove-Item -LiteralPath $bundlePath -Recurse -Force
 }
-
-$specPath = Join-Path $sourceRootFull "scripts\powers-tool-windows.spec"
-$workPath = Join-Path $sourceRootFull "build\pyinstaller-windows"
 
 # Keep the bundled LGPL library version aligned with the reviewed notice.
 $zeroconfVersion = & $Python -c "from importlib.metadata import version; print(version('zeroconf'))"

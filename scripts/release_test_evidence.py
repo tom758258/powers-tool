@@ -28,27 +28,35 @@ def ci_evidence(commit, get, repository):
     query = urllib.parse.urlencode({"head_sha": commit, "event": "push", "per_page": 100})
     response = get(f"/actions/workflows/tests.yml/runs?{query}")
     runs = response["workflow_runs"]
-    complete = response.get("total_count", len(runs)) == len(runs)
-    runs = [r for r in runs if r.get("head_sha") == commit and r.get("event") == "push"
+    complete = (type(response.get("total_count")) is int
+                and response["total_count"] == len(runs)
+                and all(isinstance(r, dict) for r in runs))
+    runs = [r for r in runs if isinstance(r, dict)
+            and r.get("head_sha") == commit and r.get("event") == "push"
             and r.get("head_branch") == "main"
             and (r.get("head_repository") or {}).get("full_name") == repository]
     if not runs:
         return None
     # The endpoint reports the latest attempt of each run. A newer
     # incomplete run cannot supersede an already observed failed run.
-    runs.sort(key=lambda r: (r["run_number"], r["run_attempt"]), reverse=True)
-    failure = next((r for r in runs if r.get("status") == "completed"
-                    and r.get("conclusion") in {
-                        "failure", "timed_out", "startup_failure", "action_required",
-                    }), None)
+    failures = [r for r in runs if r.get("status") == "completed"
+                and r.get("conclusion") in {
+                    "failure", "timed_out", "startup_failure", "action_required",
+                }]
+    failure = failures[0] if failures else None
 
     def unavailable():
         if failure is not None:
-            raise CiFailure(f"Tests CI failed for {commit} (run {failure['id']})")
+            raise CiFailure(f"Tests CI failed for {commit} (run {failure.get('id', 'unknown')})")
         return None
 
-    if not complete:
+    if not complete or not all(
+        type(r.get(key)) is int and r[key] > 0
+        for r in runs for key in ("id", "run_number", "run_attempt")
+    ):
         return unavailable()
+    runs.sort(key=lambda r: (r["run_number"], r["run_attempt"]), reverse=True)
+    failure = next((r for r in runs if r in failures), None)
     run = runs[0]
     if failure is not None:
         # Only a later, complete successful evidence run can clear a failure.

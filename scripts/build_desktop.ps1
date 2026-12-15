@@ -17,19 +17,21 @@ $SharedBundle = Join-Path $DistRoot "powers-tool"
 $DesktopDist = Join-Path $DistRoot "desktop"
 $DesktopDirectory = Join-Path $DesktopDist "win-unpacked"
 
+# Validate all owned paths before any deletion, using the shared release path guard.
+$Python = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $Python)) {
+    throw "Python executable not found: $Python"
+}
+& $Python -E -s (Join-Path $PSScriptRoot "release_tool.py") check-build-paths `
+    --source-root $sourceRootFull --dist-root $DistRoot `
+    $DesktopRoot $DesktopDist $SharedBundle $DesktopDirectory
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
 foreach ($ownedPath in @($DesktopDist, $SharedBundle)) {
-    $ownedPathFull = [System.IO.Path]::GetFullPath($ownedPath)
-    $repoPrefix = [System.IO.Path]::GetFullPath($RepoRoot).TrimEnd(
-        [System.IO.Path]::DirectorySeparatorChar
-    ) + [System.IO.Path]::DirectorySeparatorChar
-    if (-not $ownedPathFull.StartsWith(
-        $repoPrefix,
-        [System.StringComparison]::OrdinalIgnoreCase
-    )) {
-        throw "Desktop build path must stay under the repository: $ownedPathFull"
-    }
-    if (Test-Path -LiteralPath $ownedPathFull) {
-        Remove-Item -LiteralPath $ownedPathFull -Recurse -Force
+    if (Test-Path -LiteralPath $ownedPath) {
+        Remove-Item -LiteralPath $ownedPath -Recurse -Force
     }
 }
 

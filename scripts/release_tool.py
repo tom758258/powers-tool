@@ -358,8 +358,8 @@ assert opened[0].startswith("file:")
 """
 
 
-def record_check(target, name, detail=""):
-    target.append({"name": name, "passed": True, "detail": detail})
+def record_check(target, name, detail="", *, passed=True):
+    target.append({"name": name, "passed": passed, "detail": detail})
 
 
 def installed_smoke(artifact, work, version, requirements, invoke, report=None):
@@ -379,14 +379,15 @@ def installed_smoke(artifact, work, version, requirements, invoke, report=None):
         exe = venv / "Scripts" / f"{entry}.exe"
         require(exe.is_file(), "Missing installed entry point")
         output = invoke(f"{kind}-{entry}-version", exe, "--version", cwd=work, timeout=30)
-        require(output.strip() == f"{entry} {version}", "Installed version mismatch")
+        passed = output.strip() == f"{entry} {version}"
         if report is not None:
-            record_check(report["entry_point_checks"], f"{entry} --version", kind)
+            record_check(report["entry_point_checks"], f"{entry} --version", kind, passed=passed)
+        require(passed, "Installed version mismatch")
         output = invoke(f"{kind}-{entry}-help", exe, "--help", cwd=work, timeout=30)
-        require(re.search(r"(?im)^usage:\s*", output) and entry in output,
-                "Missing installed usage output")
+        passed = bool(re.search(r"(?im)^usage:\s*", output) and entry in output)
         if report is not None:
-            record_check(report["entry_point_checks"], f"{entry} --help", kind)
+            record_check(report["entry_point_checks"], f"{entry} --help", kind, passed=passed)
+        require(passed, "Missing installed usage output")
 
 
 def export_runtime(work, invoke):
@@ -468,7 +469,10 @@ def acceptance(output_root, mode):
         except Exception as exc:
             item.update(status="FAIL", exit_code=1)
             report["failed_step"] = name
-            report["failure_message"] = f"{name} failed ({type(exc).__name__}); see local logs."
+            failed_check = next((check["name"] for field in ("entry_point_checks", "standalone_checks")
+                                 for check in report[field] if check["passed"] is False), None)
+            detail = f": {failed_check}" if failed_check else ""
+            report["failure_message"] = f"{name} failed{detail} ({type(exc).__name__}); see local logs."
             (work / "failure.txt").write_text(str(exc) + "\n", encoding="utf-8")
             print(str(exc), file=sys.stderr)
             raise
@@ -611,7 +615,9 @@ def validate_report(report, version, commit, mode=None):
         required.update(f"{kind}-{entry}-{option}" for entry in
                         ("powers-tool", "powers-tool-webui", "powers-tool-webui-launcher")
                         for option in ("version", "help"))
-    if report["test_mode"] == "Full":
+    if (report["test_mode"] == "Full"
+            or (os.environ.get("GITHUB_ACTIONS") == "true"
+                and report["test_evidence"]["source"] == "local")):
         required.add("pytest-full-no-hardware")
     require(required <= {item.get("name") for item in commands}, "Incomplete acceptance commands")
     for field, expected in {
@@ -665,6 +671,10 @@ def stage(output_root, destination, version, commit, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("check-build-paths")
+    p.add_argument("--source-root", required=True, type=Path)
+    p.add_argument("--dist-root", required=True, type=Path)
+    p.add_argument("paths", nargs="+", type=Path)
     p = commands.add_parser("build")
     p.add_argument("--release-root", default="release", type=Path)
     p.add_argument("--version")
@@ -690,7 +700,12 @@ def main():
     p.add_argument("--commit")
     p.add_argument("--test-mode", choices=("Auto", "Full"))
     args = parser.parse_args()
-    if args.command == "build":
+    if args.command == "check-build-paths":
+        output_path(args.source_root, allow_base=True)
+        output_path(args.dist_root, allow_base=True)
+        for path in args.paths:
+            output_path(path)
+    elif args.command == "build":
         build(args.release_root, args.version)
     elif args.command == "acceptance":
         acceptance(args.output_root, args.test_mode)

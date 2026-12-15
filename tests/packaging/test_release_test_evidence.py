@@ -15,7 +15,8 @@ REPOSITORY = "owner/repo"
 
 
 def fixture_api(*, conclusion="success", sha=COMMIT, step="success", job=True,
-                status="completed", previous_failure=False, jobs_unavailable=False, job_id=33):
+                status="completed", previous_failure=False, jobs_unavailable=False, job_id=33,
+                missing_run_field=None, missing_total=False):
     def get(path):
         if "workflows/tests.yml/runs" in path:
             run = {
@@ -27,7 +28,12 @@ def fixture_api(*, conclusion="success", sha=COMMIT, step="success", job=True,
             if previous_failure:
                 runs.append(dict(run, id=11, run_number=4, status="completed",
                                  conclusion="failure"))
-            return {"workflow_runs": runs, "total_count": len(runs)}
+            if missing_run_field:
+                run.pop(missing_run_field)
+            response = {"workflow_runs": runs, "total_count": len(runs)}
+            if missing_total:
+                del response["total_count"]
+            return response
         assert "/runs/12/attempts/2/jobs" in path
         if jobs_unavailable:
             raise OSError("fixture API unavailable")
@@ -56,12 +62,18 @@ def test_exact_commit_complete_ci_evidence_only():
         {"step": "skipped"},
         {"jobs_unavailable": True},
         {"job_id": None},
+        {"missing_run_field": "run_attempt"},
+        {"missing_run_field": "run_number"},
+        {"missing_total": True},
     ):
         with pytest.raises(CiFailure):
             ci_evidence(COMMIT, fixture_api(previous_failure=True, **options), REPOSITORY)
     assert ci_evidence(COMMIT, fixture_api(previous_failure=True), REPOSITORY) == candidate
     assert ci_evidence(COMMIT, fixture_api(jobs_unavailable=True), REPOSITORY) is None
     assert ci_evidence(COMMIT, fixture_api(job_id=None), REPOSITORY) is None
+    for options in ({"missing_run_field": "run_attempt"}, {"missing_run_field": "run_number"},
+                    {"missing_total": True}):
+        assert ci_evidence(COMMIT, fixture_api(**options), REPOSITORY) is None
 
 
 def test_local_cache_commit_environment_and_full(tmp_path):

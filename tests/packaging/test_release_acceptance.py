@@ -21,7 +21,6 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "release-acceptance.ps1"
-BUILD_DESKTOP = ROOT / "scripts" / "build_desktop.ps1"
 DESKTOP_PACKAGE = ROOT / "desktop" / "package.json"
 PACKAGING_DIR = ROOT / "tests" / "packaging"
 
@@ -355,23 +354,53 @@ def test_desktop_package_matches_canonical_version_and_uses_directory_builder() 
     assert "portable" not in package
 
 
-def test_desktop_builder_merges_existing_shared_bundle() -> None:
-    text = BUILD_DESKTOP.read_text(encoding="utf-8")
+@pytest.mark.windows_powershell
+def test_builders_reject_linked_source_and_dist_before_deletion(request, tmp_path):
+    repository = _make_acceptance_repository(request)
+    builders = ("build_desktop.ps1", "build_windows_bundle.ps1")
+    for builder in builders:
+        shutil.copy2(ROOT / "scripts" / builder, repository / "scripts" / builder)
 
-    for required in (
-        "build_windows_bundle.ps1",
-        "-DistPath $DistRoot",
-        '"win-unpacked"',
-        '"Powers Tool.exe"',
-        '"powers-tool.exe"',
-        '"powers-tool-webui-launcher.exe"',
-        '"powers-tool-webui-host.exe"',
-        '"resources"',
-        "contain exactly one _internal directory",
-        '"resources\\backend"',
-        '"*-portable.exe"',
-    ):
-        assert required in text
+    # A parent DistPath must be rejected even if its powers-tool child is
+    # inside the fixture repository (or happens to be the repository itself).
+    result = _run(
+        [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+         str(repository / "scripts" / "build_windows_bundle.ps1"),
+         "-DistPath", str(repository.parent)],
+        cwd=repository, check=False,
+    )
+    assert result.returncode != 0
+    assert "Output must stay within" in result.stdout + result.stderr
+    assert (repository / "README.md").is_file()
+
+    for linked_part in ("source", "dist"):
+        source = repository / ".tmp_tests" / linked_part / "source"
+        source.parent.mkdir(parents=True)
+        junction = source if linked_part == "source" else source / "dist"
+        junction.parent.mkdir(parents=True, exist_ok=True)
+        outside = tmp_path / linked_part
+        sentinel_dir = outside / "dist" if linked_part == "source" else outside
+        for folder in ("desktop", "powers-tool"):
+            path = sentinel_dir / folder / "sentinel.txt"
+            path.parent.mkdir(parents=True)
+            path.write_text("keep", encoding="utf-8")
+        _run(["cmd.exe", "/d", "/c", "mklink", "/J", str(junction), str(outside)],
+             cwd=repository)
+        try:
+            for builder in builders:
+                command = [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                           str(repository / "scripts" / builder), "-SourceRoot", str(source)]
+                if builder == "build_windows_bundle.ps1":
+                    command += ["-DistPath", str(source / "dist")]
+                result = _run(command, cwd=repository, check=False)
+                assert result.returncode != 0
+                output = result.stdout + result.stderr
+                assert "Linked output paths" in output or "Output must stay within" in output
+                for folder in ("desktop", "powers-tool"):
+                    assert (sentinel_dir / folder / "sentinel.txt").read_text(
+                        encoding="utf-8") == "keep"
+        finally:
+            junction.rmdir()
 
 
 def test_distribution_inspector_accepts_matching_explicit_future_version(
@@ -772,7 +801,16 @@ def test_runner_retains_failure_and_private_logs(tmp_path, monkeypatch):
     assert (tmp_path / "fixture.stdout.txt").read_text(encoding="utf-8").strip() == "private diagnostic"
 
 
-def test_full_acceptance_produces_stageable_report(source_repo, monkeypatch):
+@pytest.mark.parametrize("failed_command,check_field,check_name,failed_step", [
+    (None, None, None, None),
+    ("packaged-cli-version", "standalone_checks", "CLI --version", "release-layout"),
+    ("packaged-webui-launcher-version", "standalone_checks", "WebUI --version", "release-layout"),
+    ("wheel-powers-tool-version", "entry_point_checks", "powers-tool --version", "wheel-install"),
+    ("sdist-powers-tool-help", "entry_point_checks", "powers-tool --help", "sdist-install"),
+])
+def test_full_acceptance_produces_stageable_report(
+    source_repo, monkeypatch, failed_command, check_field, check_name, failed_step,
+):
     import desktop_bundle_smoke as runtime
 
     root = source_repo
@@ -800,6 +838,8 @@ def test_full_acceptance_produces_stageable_report(source_repo, monkeypatch):
 
         def __call__(self, name, *args, **kwargs):
             self.commands.append({"name": name, "exit_code": 0, "duration_ms": 1})
+            if name == failed_command:
+                return "private fixture output"
             if name == "build_distributions":
                 fake_distribution_build(args[5])
             elif name == "build_desktop":
@@ -840,9 +880,30 @@ def test_full_acceptance_produces_stageable_report(source_repo, monkeypatch):
 
     monkeypatch.setattr(tool, "Runner", FixtureRunner)
     output = root / ".tmp_tests/acceptance"
-    tool.acceptance(output, "Full")
+    if failed_command:
+        with pytest.raises(RuntimeError, match="Release acceptance failed"):
+            tool.acceptance(output, "Full")
+    else:
+        tool.acceptance(output, "Full")
     report_path, = output.glob("*/report.json")
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    if failed_command:
+        assert report["ok"] is False
+        assert report["full_acceptance_completed"] is False
+        assert report["failed_step"] == failed_step
+        assert report[check_field][-1]["name"] == check_name
+        assert report[check_field][-1]["passed"] is False
+        assert all(check["passed"] is True for check in report[check_field][:-1])
+        assert check_name in report["failure_message"]
+        assert "private fixture output" not in json.dumps(report)
+        assert report["steps"][-1]["status"] == "NOT RUN"
+        if failed_step == "release-layout":
+            runtime_check = "cli" if failed_command == "packaged-cli-version" else "launcher"
+            assert report["runtime_checks"][runtime_check] == "FAIL"
+            assert report["runtime_checks"]["worker"] == "NOT RUN"
+        with pytest.raises(RuntimeError):
+            tool.stage(output, root / ".tmp_tests/staged", version, commit, "Full")
+        return
     assert report["ok"] is True
     assert report["full_acceptance_completed"] is True
     destination = root / ".tmp_tests/staged"
