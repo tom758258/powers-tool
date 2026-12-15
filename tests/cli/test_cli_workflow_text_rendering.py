@@ -215,7 +215,11 @@ def test_core_backed_runners_delegate_text_success(
     ]) == 0
     assert capsys.readouterr().out == "formatter sentinel\n"
 
-    monkeypatch.setattr(cli.restore_core, "run_restore", lambda *_args, **_kwargs: {"restored_channels": [1]})
+    monkeypatch.setattr(
+        cli.restore_core,
+        "run_restore",
+        lambda *_args, **_kwargs: {"resource": SIM_RESOURCE, "restored_channels": [1]},
+    )
     monkeypatch.setattr(cli_rendering, "format_restore_from_snapshot_success", sentinel)
     assert cli.main([
         "restore-from-snapshot", "--resource", SIM_RESOURCE, "--snapshot", str(tmp_path / "snapshot.json"), "--channel", "1", "--confirm",
@@ -252,7 +256,11 @@ def test_json_and_error_paths_skip_success_formatters(
     ]) == 0
     assert json.loads(capsys.readouterr().out)["schema_version"] == 2
 
-    monkeypatch.setattr(cli.restore_core, "run_restore", lambda *_args, **_kwargs: {"restored_channels": [1]})
+    monkeypatch.setattr(
+        cli.restore_core,
+        "run_restore",
+        lambda *_args, **_kwargs: {"resource": SIM_RESOURCE, "restored_channels": [1]},
+    )
     monkeypatch.setattr(cli_rendering, "format_restore_from_snapshot_success", fail_formatter)
     assert cli.main([
         "restore-from-snapshot", "--json", "--resource", SIM_RESOURCE, "--snapshot", str(tmp_path / "snapshot.json"), "--channel", "1", "--confirm",

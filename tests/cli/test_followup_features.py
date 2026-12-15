@@ -516,7 +516,7 @@ def test_simulated_protection_and_restore_text_report_resolved_resource(tmp_path
     capsys.readouterr()
     assert cli.main([
         "restore-from-snapshot", "--simulate", "--snapshot", str(snapshot),
-        "--channel", "1",
+        "--resource", "USB0::SIM::E36312A::INSTR", "--channel", "1",
     ]) == 0
     output = capsys.readouterr().out
     assert "Resource: USB0::SIM::E36312A::INSTR" in output

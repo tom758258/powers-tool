@@ -533,12 +533,13 @@ def test_simulate_restore_executes_and_preserves_state_in_same_manager(
     result = run_restore(
         OperationRequest(
             "restore-from-snapshot",
-            runtime,
+            RuntimeOptions(simulate=True),
             {"document": snapshot, "channel": 1, "restore_output_state": restore_output_state},
         ),
         opener=manager.open_session,
     )
 
+    assert result["resource"] == resource
     assert result["restored_channels"] == [1]
     assert result["resolved_identity"] == snapshot["resolved_identity"]
     assert result["reported_identity"] == snapshot["reported_identity"]
