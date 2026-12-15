@@ -1,5 +1,6 @@
 param(
-    [string]$DistPath = "dist"
+    [string]$DistPath = "dist",
+    [string]$SourceRoot
 )
 
 Set-StrictMode -Version Latest
@@ -53,13 +54,22 @@ if (-not (
     throw "DistPath must stay under the repository: $distFull"
 }
 
+$sourceRootFull = $RepoRoot
+if (-not [string]::IsNullOrWhiteSpace($SourceRoot)) {
+    $sourceRootFull = (Resolve-Path -LiteralPath $SourceRoot).Path
+}
+if (-not ($sourceRootFull.Equals($repoFull, [System.StringComparison]::OrdinalIgnoreCase) -or
+    $sourceRootFull.StartsWith($repoPrefix, [System.StringComparison]::OrdinalIgnoreCase))) {
+    throw "SourceRoot must stay under the repository: $sourceRootFull"
+}
+
 $bundlePath = Join-Path $distFull "powers-tool"
 if (Test-Path -LiteralPath $bundlePath) {
     Remove-Item -LiteralPath $bundlePath -Recurse -Force
 }
 
-$specPath = Join-Path $RepoRoot "scripts\powers-tool-windows.spec"
-$workPath = Join-Path $RepoRoot "build\pyinstaller-windows"
+$specPath = Join-Path $sourceRootFull "scripts\powers-tool-windows.spec"
+$workPath = Join-Path $sourceRootFull "build\pyinstaller-windows"
 
 # Keep the bundled LGPL library version aligned with the reviewed notice.
 $zeroconfVersion = & $Python -c "from importlib.metadata import version; print(version('zeroconf'))"
@@ -67,15 +77,24 @@ if ($LASTEXITCODE -ne 0 -or "$zeroconfVersion".Trim() -ne "0.151.5") {
     throw "Installed zeroconf version '$zeroconfVersion' differs from the reviewed 0.151.5 license notice. Update notices before building."
 }
 
-& $Python -m PyInstaller `
-    --noconfirm `
-    --clean `
-    --distpath $distFull `
-    --workpath $workPath `
-    $specPath
-
-if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
+$previousPythonPath = $env:PYTHONPATH
+$pyinstallerExitCode = 1
+Push-Location $sourceRootFull
+try {
+    $env:PYTHONPATH = Join-Path $sourceRootFull "src"
+    & $Python -m PyInstaller `
+        --noconfirm `
+        --clean `
+        --distpath $distFull `
+        --workpath $workPath `
+        $specPath
+    $pyinstallerExitCode = $LASTEXITCODE
+} finally {
+    $env:PYTHONPATH = $previousPythonPath
+    Pop-Location
+}
+if ($pyinstallerExitCode -ne 0) {
+    exit $pyinstallerExitCode
 }
 
 # Preserve project and LGPL library license notices in the shared onedir
@@ -89,7 +108,7 @@ if (-not (Test-Path -LiteralPath $bundlePath -PathType Container)) {
     throw "Windows bundle directory not found: $bundlePath"
 }
 foreach ($relativePath in $noticePaths) {
-    $sourceNotice = Join-Path $RepoRoot $relativePath
+    $sourceNotice = Join-Path $sourceRootFull $relativePath
     if (-not (Test-Path -LiteralPath $sourceNotice -PathType Leaf)) {
         throw "Required license notice not found: $sourceNotice"
     }

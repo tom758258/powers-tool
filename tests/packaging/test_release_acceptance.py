@@ -4,7 +4,6 @@ import importlib
 import io
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +21,6 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "release-acceptance.ps1"
-BUILD_RELEASE = ROOT / "scripts" / "build_release.ps1"
 BUILD_DESKTOP = ROOT / "scripts" / "build_desktop.ps1"
 DESKTOP_PACKAGE = ROOT / "desktop" / "package.json"
 PACKAGING_DIR = ROOT / "tests" / "packaging"
@@ -31,6 +29,9 @@ if str(PACKAGING_DIR) not in sys.path:
     sys.path.insert(0, str(PACKAGING_DIR))
 
 inspect_pyinstaller = importlib.import_module("inspect_pyinstaller")
+sys.path.insert(0, str(ROOT / "scripts"))
+import release_tool as tool  # noqa: E402
+from release_artifacts import REQUIRED_EXES, release_names, verify_assets  # noqa: E402
 
 
 def _write_distribution_fixture(
@@ -223,11 +224,12 @@ def _make_acceptance_repository(request: pytest.FixtureRequest) -> Path:
     request.addfinalizer(lambda: shutil.rmtree(git_directory, ignore_errors=True))
     scripts = repository / "scripts"
     scripts.mkdir(parents=True)
-    shutil.copy2(SCRIPT, scripts / SCRIPT.name)
-    shutil.copy2(
-        ROOT / "scripts" / "_validation_helpers.ps1",
-        scripts / "_validation_helpers.ps1",
-    )
+    for name in (SCRIPT.name, "release_tool.py", "release_artifacts.py",
+                 "release_test_evidence.py", "desktop_bundle_smoke.py"):
+        shutil.copy2(ROOT / "scripts" / name, scripts / name)
+    (repository / ".gitignore").write_text(".venv/\n.tmp_tests/\n__pycache__/\n", encoding="utf-8")
+    _run([sys.executable, "-m", "venv", "--without-pip", str(repository / ".venv")],
+         cwd=repository)
     (repository / "pyproject.toml").write_text(
         '[project]\nname = "powers-tool"\nversion = "3.4.5"\n',
         encoding="utf-8",
@@ -295,7 +297,12 @@ def test_output_root_accepts_absolute_path_under_tmp_tests(
     output = " ".join((result.stdout + result.stderr).split())
     assert result.returncode == 1
     assert output_root.is_dir()
-    assert "Missing required artifact" in output
+    assert "Release acceptance failed" in output
+    report_path, = output_root.glob("*/report.json")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["failed_step"] == "required-tools"
+    assert report["test_evidence"] is None
+    assert report["steps"][-1]["status"] == "NOT RUN"
     assert "must stay under the repository .tmp_tests directory" not in output
 
 
@@ -325,189 +332,6 @@ def test_output_root_rejects_paths_outside_tmp_tests_without_creating_them(
     assert "must stay under the repository .tmp_tests directory" in output
     assert not output_root.exists()
     assert not (repository / ".tmp_tests").exists()
-
-
-def test_release_acceptance_preserves_required_no_hardware_release_flow() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-
-    for required in (
-        "scripts\\build_release.ps1",
-        '"pytest-full-no-hardware"',
-        '"extract unified Windows bundle"',
-        '"resources\\backend"',
-        '"lock", "--check"',
-        '"install-final-wheel"',
-        '"install-final-sdist"',
-        '"live-cli-plan-only"',
-        '"-PlanOnly"',
-        '"-SkipExternalPreflight"',
-        '"git-diff-check"',
-        "HEAD changed during release acceptance",
-    ):
-        assert required in text
-
-    assert re.search(
-        r'"scripts\\preflight-cli\.ps1"\),\s*'
-        r'"-Target", "all",\s*'
-        r'"-Suite", "smoke"',
-        text,
-    )
-    assert re.search(
-        r'"scripts\\preflight-cli\.ps1"\),\s*'
-        r'"-Target", "all",\s*'
-        r'"-Suite", "deep"',
-        text,
-    )
-    smoke_position = text.index('"preflight-cli-all-smoke"')
-    deep_position = text.index('"preflight-cli-deep-representatives"')
-    plan_only_position = text.index('"live-cli-plan-only"')
-    skip_position = text.index('"-SkipExternalPreflight"')
-    assert smoke_position < deep_position < plan_only_position < skip_position
-
-
-def test_release_acceptance_validates_installed_help_from_final_distributions() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-
-    for required in (
-        'Kind = "wheel"',
-        'Path = $wheel',
-        'Kind = "sdist"',
-        'Path = $sdist',
-        '"create-wheel-environment"',
-        '"create-sdist-environment"',
-        '"install-final-wheel"',
-        '"install-final-sdist"',
-        '"inspect-wheel-install"',
-        '"inspect-sdist-install"',
-        'foreach ($installArtifact in $installArtifacts)',
-        "-Arguments @($installedRuntimeScript)",
-        'Path(powers_tool_cli.__file__).resolve().parent',
-        'Path(powers_tool_webui.__file__).resolve().parent',
-        'package_directory.is_relative_to(environment)',
-        'with patch("webbrowser.open", capture_open):',
-        'cli.main(["user-guide"])',
-        'assert opened == [expected_uri]',
-        'assert opened[0].startswith("file:")',
-    ):
-        assert required in text
-
-    for filename in (
-        "cli.html",
-        "cli.zh-TW.html",
-        "webui.html",
-        "webui.zh-TW.html",
-        "supported-models.html",
-        "supported-models.zh-TW.html",
-        "help.css",
-    ):
-        assert f'"{filename}"' in text
-
-    install_flow = text.split("$installArtifacts = @(", 1)[1].split(
-        "Test-InstalledEntryPoints -Python $sdistPython", 1
-    )[0]
-    assert install_flow.index('Kind = "wheel"') < install_flow.index(
-        'Kind = "sdist"'
-    ) < install_flow.index("foreach ($installArtifact in $installArtifacts)")
-
-
-def test_release_acceptance_smokes_packaged_cli_user_guide() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-    assert '"packaged-cli-user-guide"' in text
-    assert r"scripts\smoke_cli_user_guide.py" in text
-    assert "--language-option=--language" in text
-
-
-def test_release_acceptance_reports_recorded_command_status() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-    helper = text.split("function Invoke-Recorded", 1)[1].split(
-        "function Get-PythonMetadata", 1
-    )[0]
-    start_position = helper.index("[start]")
-    assert start_position < helper.index("Start-Process -FilePath")
-    assert start_position < helper.index("& $FilePath @Arguments")
-    assert "[passed]" in helper
-    assert "[failed]" in helper
-    assert "duration=" in helper
-    assert ".TotalSeconds" in helper
-    assert "InvariantCulture" in helper
-    assert helper.count("[failed]") == 1
-    for field in ("exit_code = $exitCode", "duration_ms =", "output_tail = $output"):
-        assert field in helper
-
-
-def test_release_acceptance_does_not_invoke_itself() -> None:
-    assert "release-acceptance.ps1" not in SCRIPT.read_text(encoding="utf-8")
-
-
-def test_cleanup_preserves_an_existing_primary_failure() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-    cleanup = text.rsplit("finally {", 1)[1].split(
-        "if ($script:RunRoot)", 1
-    )[0]
-
-    assert "if ($script:FailedStep)" in cleanup
-    assert 'Cleanup also failed: $cleanupFailure' in cleanup
-    assert re.search(
-        r"if \(\$script:FailedStep\).*?"
-        r"Cleanup also failed: \$cleanupFailure.*?"
-        r"else \{.*?"
-        r'\$script:FailedStep = "clean generated build directories"',
-        cleanup,
-        flags=re.DOTALL,
-    )
-
-
-def test_console_entry_point_help_smoke_uses_stable_usage_contract() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-
-    assert "'(?im)^usage:\\s*'" in text
-    assert "IsNullOrWhiteSpace" in text
-    for brittle_description in (
-        "Safe Powers Tool CLI for supported DC power supplies.",
-        "Powers Tool WebUI Server",
-        "Powers Tool WebUI Launcher",
-    ):
-        assert brittle_description not in text
-
-
-def test_release_acceptance_validates_unified_desktop_bundle() -> None:
-    text = SCRIPT.read_text(encoding="utf-8")
-
-    for required in (
-        '"powers-tool-$projectVersion-windows-x64.zip"',
-        '"Powers Tool.exe"',
-        '"powers-tool.exe"',
-        '"powers-tool-webui-launcher.exe"',
-        '"powers-tool-webui-host.exe"',
-        '"_internal"',
-        '"resources"',
-        '"*-portable.exe"',
-        "exactly one _internal directory",
-        "_internal directory must be at the application root",
-        'Join-Path $extractedBundleDir "resources\\backend"',
-        '"packaged-cli-version"',
-        '"packaged-webui-launcher-version"',
-        '$releaseEntries = @(Get-ChildItem -LiteralPath $versionDir -Force)',
-        '$_.PSIsContainer -or',
-        '$_.Name -notin $expectedRelease',
-        '$releaseEntries.Count -eq $expectedRelease.Count',
-        '$invalidEntries.Count -eq 0',
-        '$windowsBundleZip = Get-Item -LiteralPath (',
-        'Join-Path $versionDir "powers-tool-$projectVersion-windows-x64.zip"',
-    ):
-        assert required in text
-
-    artifact_check = text.split(
-        '$script:CurrentStep = "final release artifact checks"', 1
-    )[1].split("$windowsBundleZip", 1)[0]
-    assert "Get-ChildItem -LiteralPath $versionDir -File" not in artifact_check
-    assert text.index("$releaseEntries = @(") < text.index(
-        "$invalidEntries = @("
-    ) < text.index('Name "versioned release folder contents"')
-    assert text.index("$windowsBundleZip = Get-Item") < text.index(
-        "Expand-Archive -LiteralPath $windowsBundleZip.FullName"
-    )
-    assert "inspect_pyinstaller.py" not in text
 
 
 def test_desktop_package_matches_canonical_version_and_uses_directory_builder() -> None:
@@ -548,27 +372,6 @@ def test_desktop_builder_merges_existing_shared_bundle() -> None:
         '"*-portable.exe"',
     ):
         assert required in text
-
-
-def test_release_builder_creates_unified_top_level_artifacts() -> None:
-    text = BUILD_RELEASE.read_text(encoding="utf-8")
-
-    for required in (
-        '"build_desktop.ps1"',
-        '"powers-tool-$Version-windows-x64.zip"',
-        '"powers_tool-$Version-py3-none-any.whl"',
-        '"powers_tool-$Version.tar.gz"',
-        '"powers-tool-$Version"',
-        "Compress-Archive",
-        "$expectedArtifactNames",
-        '"checksums.txt"',
-    ):
-        assert required in text
-
-    assert "build_cli_exe.ps1" not in text
-    assert "build_webui_exe.ps1" not in text
-    assert not (ROOT / "scripts" / "build_cli_exe.ps1").exists()
-    assert not (ROOT / "scripts" / "build_webui_exe.ps1").exists()
 
 
 def test_distribution_inspector_accepts_matching_explicit_future_version(
@@ -739,3 +542,285 @@ def test_pyinstaller_inspector_retains_package_and_legacy_checks(
             Path("legacy.exe"),
             ("powers_tool_core",),
         )
+
+
+def git_at(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def source_repo(tmp_path, monkeypatch):
+    root = tmp_path.resolve()
+    monkeypatch.setattr(tool, "ROOT", root)
+    monkeypatch.setattr(tool, "TMP", root / ".tmp_tests")
+    monkeypatch.setattr(tool, "windows", lambda: None)
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "powers-tool"\nversion = "4.0.0"\nrequires-python = ">=3.10"\n'
+        'dependencies = ["example-package>=1"]\n'
+        '[project.optional-dependencies]\nall = ["extra-package>=2"]\n'
+        'dev = ["windows-package; sys_platform == \'win32\'"]\n'
+        '[project.scripts]\npowers-tool = "powers_tool_cli.cli:main"\n',
+        encoding="utf-8",
+    )
+    (root / "desktop").mkdir()
+    (root / "desktop/package.json").write_text('{"version":"4.0.0"}', encoding="utf-8")
+    (root / "desktop/package-lock.json").write_text(
+        '{"version":"4.0.0","packages":{"":{"version":"4.0.0"}}}', encoding="utf-8",
+    )
+    (root / ".gitignore").write_text(".tmp_tests/\n", encoding="utf-8")
+    (root / "marker.txt").write_text("original", encoding="utf-8")
+    git_at(root, "init")
+    git_at(root, "config", "user.email", "fixture@example.invalid")
+    git_at(root, "config", "user.name", "Fixture")
+    git_at(root, "add", ".")
+    git_at(root, "commit", "-m", "Fixture")
+    return root
+
+
+DISTRIBUTION_METADATA = (
+    b"Name: powers-tool\nVersion: 4.0.0\nRequires-Python: >=3.10\n"
+    b"Requires-Dist: Example_Package>=1\n"
+    b"Provides-Extra: all\nRequires-Dist: extra-package>=2; extra == \"all\"\n"
+    b"Provides-Extra: dev\n"
+    b"Requires-Dist: Windows_Package; sys_platform == \"win32\" and extra == \"dev\"\n\n"
+)
+
+
+def fake_distribution_build(destination, *, wheel_metadata=DISTRIBUTION_METADATA,
+                            sdist_metadata=DISTRIBUTION_METADATA):
+    _, wheel, sdist, _ = release_names("4.0.0")
+    with zipfile.ZipFile(destination / wheel, "w") as archive:
+        archive.writestr("powers_tool-4.0.0.dist-info/METADATA", wheel_metadata)
+        archive.writestr("powers_tool-4.0.0.dist-info/entry_points.txt",
+                         "[console_scripts]\npowers-tool = powers_tool_cli.cli:main\n")
+        for package in ("powers_tool_core", "powers_tool_cli", "powers_tool_webui"):
+            archive.writestr(f"{package}/__init__.py", "")
+    with tarfile.open(destination / sdist, "w:gz") as archive:
+        member = tarfile.TarInfo("powers_tool-4.0.0/PKG-INFO")
+        member.size = len(sdist_metadata)
+        archive.addfile(member, io.BytesIO(sdist_metadata))
+
+
+def test_build_uses_one_snapshot_and_never_overwrites(source_repo):
+    root = source_repo
+    calls = []
+
+    def invoke(name, *args):
+        if name == "build_distributions":
+            source, destination = args[3], args[5]
+            assert source != root
+            assert (source / "marker.txt").read_text() == "original"
+            calls.append(source)
+            fake_distribution_build(destination)
+            # The Desktop builder must use the same snapshot, not the working tree.
+            (root / "marker.txt").write_text("changed", encoding="utf-8")
+        elif name == "build_desktop":
+            source = args[-1]
+            assert source == calls[0]
+            assert (source / "marker.txt").read_text() == "original"
+            calls.append(source)
+            bundle = source / "dist/desktop/win-unpacked"
+            (bundle / "_internal").mkdir(parents=True)
+            (bundle / "resources").mkdir()
+            for exe in REQUIRED_EXES:
+                (bundle / exe).write_bytes(b"fixture")
+            for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt", "third_party/licenses/zeroconf-COPYING"):
+                notice = bundle / name
+                notice.parent.mkdir(parents=True, exist_ok=True)
+                notice.write_bytes(b"notice")
+        elif name in {"inspect_shared_bundle", "inspect_distribution"}:
+            return
+        else:
+            pytest.fail(f"Unexpected command: {name}")
+
+    directory = tool.build(root / ".tmp_tests/release", invoke=invoke)
+    assert len(calls) == 2
+    assert len(verify_assets(directory, "4.0.0")) == 4
+    with pytest.raises(FileExistsError):
+        tool.build(root / ".tmp_tests/release", invoke=invoke)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("artifact", ["wheel_metadata", "sdist_metadata"])
+@pytest.mark.parametrize("missing, message", [
+    (b"Requires-Dist: Example_Package>=1\n", "dependency metadata"),
+    (b"Provides-Extra: all\n", "extra metadata"),
+    (b'Requires-Dist: Windows_Package; sys_platform == "win32" and extra == "dev"\n',
+     "dependency metadata"),
+])
+def test_distribution_metadata_rejects_missing_declarations(source_repo, artifact, missing, message):
+    destination = source_repo / ".tmp_tests/metadata"
+    destination.mkdir(parents=True)
+    fake_distribution_build(destination)
+    tool.check_distribution_metadata(destination, "4.0.0")
+    fake_distribution_build(destination, **{artifact: DISTRIBUTION_METADATA.replace(missing, b"")})
+    with pytest.raises(RuntimeError, match=message):
+        tool.check_distribution_metadata(destination, "4.0.0")
+
+
+def test_source_version_and_output_guards(source_repo, tmp_path_factory):
+    root = source_repo
+    assert tool.clean_head()
+    assert tool.version_of() == "4.0.0"
+    with pytest.raises(RuntimeError):
+        tool.version_of(requested="9.0.0")
+    (root / "desktop/package-lock.json").write_text(
+        '{"version":"3.0.0","packages":{"":{"version":"3.0.0"}}}', encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError):
+        tool.version_of()
+    with pytest.raises(RuntimeError):
+        tool.clean_head()
+    with pytest.raises(RuntimeError):
+        tool.output_path(root / ".." / "outside")
+    with pytest.raises(RuntimeError):
+        tool.new_run(root / "outside-tmp")
+    link = root / ".tmp_tests"
+    assert tool.output_path(link / "run", link) == link / "run"
+    outside = tmp_path_factory.mktemp("release-outside")
+    if sys.platform == "win32":
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(outside)],
+                       check=True, capture_output=True)
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    try:
+        with pytest.raises(RuntimeError, match="Linked output paths"):
+            tool.new_run(link / "acceptance")
+        assert not list(outside.iterdir())
+    finally:
+        if sys.platform == "win32":
+            link.rmdir()
+        else:
+            link.unlink()
+
+
+def test_runtime_failure_keeps_completed_checks(tmp_path, monkeypatch):
+    import desktop_bundle_smoke as runtime
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    for exe in REQUIRED_EXES:
+        (bundle / exe).touch()
+    static = bundle / "_internal/powers_tool_webui/static"
+    for name in ("index.html", "styles.css", "app.js", "help/webui.html",
+                 "help/webui.zh-TW.html", "help/supported-models.html",
+                 "help/supported-models.zh-TW.html", "help/help.css"):
+        path = static / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    def invoke(name, *args, **kwargs):
+        if name == "packaged-cli-version":
+            return "powers-tool 4.0.0"
+        if name == "packaged-cli-help":
+            return "usage: powers-tool"
+        if name == "packaged-simulator-identify":
+            return '{"ok":true}'
+        if name == "packaged-cli-manifest":
+            return json.dumps({"event": "tool_manifest", "schema_version": 2,
+                               "tool_id": "powers", "tool_version": "4.0.0",
+                               "worker_protocol": {"compatibility_policy": "v3-only",
+                                                   "schema_versions": [3]}})
+        return ""
+
+    def fail(*args):
+        raise RuntimeError("worker failure")
+
+    monkeypatch.setattr(runtime, "worker_smoke", fail)
+    report = {"standalone_checks": [],
+              "runtime_checks": dict.fromkeys(("cli", "launcher", "worker", "host"), "NOT RUN")}
+    with pytest.raises(RuntimeError, match="worker failure"):
+        runtime.smoke(bundle, tmp_path / "work", "4.0.0", invoke, {}, report=report)
+    assert report["runtime_checks"] == {"cli": "PASS", "launcher": "PASS",
+                                        "worker": "FAIL", "host": "NOT RUN"}
+
+
+def test_runner_retains_failure_and_private_logs(tmp_path, monkeypatch):
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    monkeypatch.setenv("POWERS_RELEASE_CI_TOKEN", "fixture-token")
+    runner = tool.Runner(tmp_path)
+    assert "POWERS_RELEASE_CI_TOKEN" not in runner.env
+    with pytest.raises(RuntimeError):
+        runner("fixture", sys.executable, "-c",
+               "import sys; print('private diagnostic'); sys.exit(7)", cwd=tmp_path)
+    assert runner.commands[-1]["exit_code"] == 7
+    assert runner.commands[-1]["output_tail"] == ""
+    assert (tmp_path / "fixture.stdout.txt").read_text(encoding="utf-8").strip() == "private diagnostic"
+
+
+def test_full_acceptance_produces_stageable_report(source_repo, monkeypatch):
+    import desktop_bundle_smoke as runtime
+
+    root = source_repo
+    version = "4.0.0"
+    commit = tool.clean_head()
+    monkeypatch.setattr(tool, "sys", type("FixtureSys", (), {
+        "executable": sys.executable, "prefix": str(root / ".venv"),
+        "version": sys.version, "version_info": sys.version_info, "stderr": sys.stderr,
+    }))
+    from release_test_evidence import PROFILE
+
+    def evidence(sha, mode, cache, full, **kwargs):
+        full()
+        return {"commit": sha, "profile": PROFILE, "source": "local",
+                "status": "passed", "environment": "1" * 64}
+
+    monkeypatch.setattr(tool, "select_evidence", evidence)
+    monkeypatch.setattr(runtime, "worker_smoke", lambda *args: None)
+    monkeypatch.setattr(runtime, "host_smoke", lambda *args: None)
+
+    class FixtureRunner:
+        def __init__(self, logs):
+            self.commands = []
+            self.env = {}
+
+        def __call__(self, name, *args, **kwargs):
+            self.commands.append({"name": name, "exit_code": 0, "duration_ms": 1})
+            if name == "build_distributions":
+                fake_distribution_build(args[5])
+            elif name == "build_desktop":
+                bundle = args[-1] / "dist/desktop/win-unpacked"
+                (bundle / "_internal").mkdir(parents=True)
+                (bundle / "resources").mkdir()
+                for exe in REQUIRED_EXES:
+                    (bundle / exe).write_bytes(b"fixture")
+                for filename in ("LICENSE", "THIRD_PARTY_NOTICES.txt",
+                                 "third_party/licenses/zeroconf-COPYING"):
+                    notice = bundle / filename
+                    notice.parent.mkdir(parents=True, exist_ok=True)
+                    notice.write_bytes(b"notice")
+                static = bundle / "_internal/powers_tool_webui/static"
+                for filename in ("index.html", "styles.css", "app.js", "help/webui.html",
+                                 "help/webui.zh-TW.html", "help/supported-models.html",
+                                 "help/supported-models.zh-TW.html", "help/help.css"):
+                    path = static / filename
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+            elif name.startswith("create-") and name.endswith("-environment"):
+                scripts = args[-1] / "Scripts"
+                scripts.mkdir(parents=True)
+                for entry in ("powers-tool", "powers-tool-webui", "powers-tool-webui-launcher"):
+                    (scripts / f"{entry}.exe").touch()
+            elif name == "packaged-cli-manifest":
+                return json.dumps({"event": "tool_manifest", "schema_version": 2,
+                                   "tool_id": "powers", "tool_version": version,
+                                   "worker_protocol": {"compatibility_policy": "v3-only",
+                                                       "schema_versions": [3]}})
+            elif name == "packaged-simulator-identify":
+                return '{"ok":true}'
+            elif name.endswith("-version") and args[-1] == "--version":
+                return f"{Path(args[0]).stem} {version}"
+            elif name.endswith("-help") and args[-1] == "--help":
+                return f"usage: {Path(args[0]).stem}"
+            return ""
+
+    monkeypatch.setattr(tool, "Runner", FixtureRunner)
+    output = root / ".tmp_tests/acceptance"
+    tool.acceptance(output, "Full")
+    report_path, = output.glob("*/report.json")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["ok"] is True
+    assert report["full_acceptance_completed"] is True
+    destination = root / ".tmp_tests/staged"
+    tool.stage(output, destination, version, commit, "Full")
+    assert tool.verify_accepted(destination, report_path, version, commit, "Full") == report["artifact_hashes"]

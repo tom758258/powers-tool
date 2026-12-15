@@ -293,7 +293,9 @@ release\<version>\checksums.txt
 ```
 
 The ZIP has one `powers-tool-<version>\` root with shared `_internal`;
-`checksums.txt` covers only the ZIP, wheel, and sdist.
+`checksums.txt` covers only the ZIP, wheel, and sdist. Ordinary release builds
+check all four artifacts, refuse to overwrite an existing version directory,
+and are not formal Release Acceptance.
 
 ### Formal release acceptance
 
@@ -303,22 +305,57 @@ Run formal no-hardware Release Acceptance on a **clean, committed, unchanged HEA
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1
 ```
 
-Acceptance uses the existing `.venv` and checks `uv.lock`. It:
+The local entry needs no GitHub token or GitHub CLI. It checks the actual
+locked project `.venv`, Windows x64 tools, clean source and matching Python,
+Electron and package-lock versions before selecting test evidence.
+Use `-TestMode Auto` (default) to reuse a passing local result only for the
+same commit, full test profile and locked environment; otherwise the full
+no-hardware suite runs. Use `-TestMode Full` to force a fresh full suite.
 
-- runs the complete no-hardware suite once and builds the release once;
-- validates the wheel, sdist, Desktop ZIP and three SHA-256 hashes;
-- installs the final wheel and sdist in separate clean environments, checks bundled Help in both, and checks every sdist console entry point;
-- runs CLI smoke for all Product-active models, deeper capability-representative workflows, and simulator `PlanOnly`.
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1 -TestMode Full
+```
 
-Add another deep representative only for a new capability family or hardware structure. Reports (`report.json`, `summary.md`) are stored under the ignored output root; a custom `-OutputRoot` must stay inside `.tmp_tests/`.
+Formal acceptance builds once from one source snapshot, validates the actual
+ZIP, wheel and sdist, records the original SHA-256 of all four files, and
+installs each distribution in its own locked environment. It checks imports,
+entry points, bundled bilingual Help and extracted Windows runtime (CLI,
+Manifest, representative E36312A simulator/Worker telemetry, Host loopback
+and shutdown, and the existing Launcher version probe), including a path
+with spaces and Traditional Chinese characters.
 
-The manual **Build Windows** workflow offers `bundle`, `desktop`, `release`, and
-`release-acceptance`; the first three only provide downloads. Only the last mode on
-`main`, with explicit `create_draft=true`, may create a Draft Release from verified
-report, commit, version, hashes, original accepted artifacts, and matching CHANGELOG.
+The existing all-Product-active CLI smoke, deep capability-representative
+preflight and E36312A simulator `PlanOnly` are retained. These no-hardware
+checks are not physical model certification or manual GUI acceptance.
+Reports (`report.json`, `summary.md`) stay under the ignored output root;
+a custom `-OutputRoot` must stay inside `.tmp_tests/`. Raw logs stay local;
+shareable reports contain stage results and test-evidence provenance.
 
-Publication remains a manual review step. Acceptance never discovers VISA, opens a
-resource, sends SCPI, or publishes a release; changed HEAD or worktree fails the gate.
+The manual GitHub Actions **Build Windows** workflow offers:
+
+| Mode | Purpose |
+| --- | --- |
+| `bundle` | Windows Bundle build and basic smoke; download only |
+| `desktop` | Electron Desktop build and basic smoke; download only |
+| `release` (default) | Ordinary four-artifact build and integrity checks; download only |
+| `release-acceptance` | Formal test evidence, build, runtime and artifact acceptance, reports and original accepted files |
+
+Select a branch with GitHub's **Use workflow from**. Only
+`release-acceptance` uses `test_mode` (`Auto` or `Full`). Actions Auto
+reuses only complete successful Tests evidence for an exact-commit main push
+in this repository; otherwise it runs the full suite on the Windows runner.
+Known CI failure blocks Auto unless superseded by newer qualifying success.
+Full always runs fresh tests. All branches use the same acceptance standard;
+ordinary builds and CI packaging smoke are not formal acceptance.
+
+Only `main`, formal acceptance PASS and explicit `create_draft=true`
+(default false) allow a Draft Release. Stage and Draft verify the original
+report and four hashes; Draft also confirms remote main still matches the
+accepted commit and the tag/release is unused. Notes come from the matching
+CHANGELOG section. Publication remains a manual review step.
+
+Acceptance never discovers VISA, opens a real resource, sends live SCPI, or
+publishes a release; changed HEAD or worktree fails the gate.
 
 ## Test
 

@@ -285,7 +285,8 @@ release\<version>\checksums.txt
 ```
 
 ZIP 含單一 `powers-tool-<version>\`，共用 `_internal`；`checksums.txt` 僅涵蓋
-ZIP、Wheel 與 Sdist。
+ZIP、Wheel 與 Sdist。普通 Release Build 檢查四個成品，拒絕覆蓋既有版本目錄，
+不屬於正式 Release Acceptance。
 
 ### 正式 Release Acceptance
 
@@ -295,23 +296,51 @@ ZIP、Wheel 與 Sdist。
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1
 ```
 
-驗收使用既有 `.venv` 並驗證 `uv.lock`，包含：
+本機入口不需要 GitHub Token 或 GitHub CLI。選取完整測試證據前，先確認實際
+鎖定的專案 `.venv`、Windows x64 工具、乾淨來源，以及 Python、Electron 與
+package-lock 版本一致。`-TestMode Auto`（預設）只重用相同 Commit、完整測試
+Profile 及鎖定環境的本機 PASS，否則執行完整無硬體測試；`-TestMode Full`
+強制重新執行完整測試。
 
-- 完整執行一次無硬體測試，且只建置一次 Release。
-- 檢查 Wheel、Sdist、Desktop ZIP 及三筆 SHA-256。
-- 分別在乾淨環境安裝最終 Wheel 與 Sdist，確認兩者內建 Help 及 Sdist 的全部 Console Entry Points。
-- 對每個 Product-active 型號執行快速 CLI Smoke，對具代表性的 Capability／硬體結構執行較深入流程，並檢查模擬器 `PlanOnly`。
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1 -TestMode Full
+```
 
-只有新增尚未涵蓋的 Capability Family 或硬體結構才需要額外的深度代表型號。報告存於被忽略的輸出目錄（`report.json`、`summary.md`）；指定 `-OutputRoot` 時必須位於專案的 `.tmp_tests/` 內。
+正式驗收從單一來源快照建置一次，檢查實際 ZIP、Wheel、Sdist，記錄包含
+Checksums 的四個原始 SHA-256，並在各自鎖定的隔離環境安裝 Python 成品。
+檢查 Imports、Entry Points、雙語內建 Help，以及解壓後 Windows 成品的 CLI、
+Manifest、代表性 E36312A 模擬器／Worker 資料輸出、Host Loopback 與 Shutdown、
+既有 Launcher 版本檢查，並涵蓋含空白及繁體中文的路徑。
 
-手動 GitHub Actions **Build Windows** 提供 `bundle`、`desktop`、`release` 與
-`release-acceptance`；前三者僅供下載 Build Artifacts。只有從 `main` 使用
-`release-acceptance` 並明確設定 `create_draft=true`，在報告、Commit、版本及
-Checksums 驗證成功後，才能由已驗收的原始產物及對應 CHANGELOG 建立 Draft Release；
-正式發布仍需人工審查。
+保留所有 Product-active 型號的 CLI Smoke、具代表性的深度 Preflight 及
+E36312A 模擬器 `PlanOnly`。這些無硬體檢查不等於實機型號認證或人工 GUI
+驗收。報告（`report.json`、`summary.md`）存於忽略的輸出目錄；
+`-OutputRoot` 必須位於專案 `.tmp_tests/` 內。原始日誌留在本機，
+可分享的報告包含階段結果及測試證據來源。
 
-此驗收不做 VISA 探索、開啟 Resource、送出 SCPI，
-不會自動發布；HEAD 或工作樹改變時驗收失敗。
+手動 GitHub Actions **Build Windows** 提供：
+
+| 模式 | 用途 |
+| --- | --- |
+| `bundle` | Windows Bundle 建置與基本 Smoke；僅供下載 |
+| `desktop` | Electron Desktop 建置與基本 Smoke；僅供下載 |
+| `release`（預設） | 普通四成品建置及完整性檢查；僅供下載 |
+| `release-acceptance` | 正式測試證據、建置、Runtime 與成品驗收、報告及原始成品交接 |
+
+以 GitHub 原生 **Use workflow from** 選擇分支。只有 `release-acceptance`
+使用 `test_mode`（`Auto`／`Full`）。Actions Auto 只重用本 Repository
+相同 Commit、main push 的完整成功 Tests 證據；無合格證據時，在 Windows
+Runner 執行完整測試。已知 CI 失敗阻擋 Auto，除非較新的合格成功證據取代。
+Full 一律重新測試。所有分支適用相同正式驗收標準；普通 Build 與 CI
+Packaging Smoke 不等於正式 Acceptance。
+
+僅 main、正式驗收 PASS 且明確設定 `create_draft=true`（預設 false）
+才可建立 Draft Release。Stage 與 Draft 核對原報告及四個 Hashes；Draft
+另確認遠端 main 仍是驗收 Commit，Tag／Release 尚未使用。發布說明保留
+對應 CHANGELOG 章節，正式發布仍需人工審查。
+
+驗收不探索 VISA、不開啟實際 Resource、不送出實機 SCPI、不自動發布；
+HEAD 或工作樹改變時驗收失敗。
 
 ## 測試
 

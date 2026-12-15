@@ -1,10 +1,18 @@
+param(
+    [string]$SourceRoot
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $WindowsBundleBuild = Join-Path $PSScriptRoot "build_windows_bundle.ps1"
-$DesktopRoot = Join-Path $RepoRoot "desktop"
-$DistRoot = Join-Path $RepoRoot "dist"
+$sourceRootFull = $RepoRoot
+if (-not [string]::IsNullOrWhiteSpace($SourceRoot)) {
+    $sourceRootFull = (Resolve-Path -LiteralPath $SourceRoot).Path
+}
+$DesktopRoot = Join-Path $sourceRootFull "desktop"
+$DistRoot = Join-Path $sourceRootFull "dist"
 $SharedBundle = Join-Path $DistRoot "powers-tool"
 $DesktopDist = Join-Path $DistRoot "desktop"
 $DesktopDirectory = Join-Path $DesktopDist "win-unpacked"
@@ -26,7 +34,7 @@ foreach ($ownedPath in @($DesktopDist, $SharedBundle)) {
 }
 
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $WindowsBundleBuild `
-    -DistPath $DistRoot
+    -DistPath $DistRoot -SourceRoot $sourceRootFull
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }

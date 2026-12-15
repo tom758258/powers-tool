@@ -5,9 +5,9 @@ from __future__ import annotations
 from fnmatch import fnmatchcase
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
+import sys
 
 import pytest
 import yaml
@@ -15,6 +15,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "tests.yml"
+sys.path.insert(0, str(ROOT / "scripts"))
+import release_tool as tool  # noqa: E402
+from release_test_evidence import PROFILE  # noqa: E402
 
 
 def change_filters(workflow: str) -> dict[str, list[str]]:
@@ -77,14 +80,19 @@ def test_windows_powershell_jobs_are_focused_and_independent() -> None:
     for job_id, test_file in owners.items():
         job = jobs[job_id]
         assert job["needs"] == "detect-validation-changes"
-        assert job["if"] == "needs.detect-validation-changes.outputs.validation == 'true'"
+        assert "needs.detect-validation-changes.outputs.validation == 'true'" in job["if"]
         assert job["runs-on"] == "windows-latest"
         assert any(step.get("name") == "Require Windows PowerShell" for step in job["steps"])
-        command = job["steps"][-1]["run"]
+        step = next(s for s in job["steps"] if "windows_powershell and not hardware" in s.get("run", ""))
+        command = step["run"]
         assert "--strict-markers" in command
         assert '-m "windows_powershell and not hardware"' in command
         assert f"--basetemp .tmp_tests/ci-{job_id}" in command
         assert command.split()[-1] == test_file
+    full = next(s for s in jobs["windows-release-acceptance"]["steps"]
+                if s.get("name") == "Full release test evidence")
+    assert full["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    assert '-m "not hardware"' in full["run"]
 
 
 def test_change_paths_only_start_relevant_windows_jobs() -> None:
@@ -107,6 +115,10 @@ def test_change_paths_only_start_relevant_windows_jobs() -> None:
         "scripts/e36312a_trigger_validation.py": (True, False, False),
         "scripts/build_desktop.ps1": (False, True, False),
         "scripts/build_release.ps1": (False, True, True),
+        "scripts/release_tool.py": (True, True, True),
+        "scripts/release_artifacts.py": (True, True, True),
+        "scripts/desktop_bundle_smoke.py": (True, True, True),
+        "scripts/release_test_evidence.py": (True, False, False),
         "scripts/powers-tool-windows.spec": (False, True, False),
         "scripts/ci_packaging_smoke.py": (False, True, True),
         "tests/cli/test_cli_wrappers.py": (True, False, False),
@@ -142,6 +154,9 @@ def build_step(name: str) -> dict:
 @pytest.fixture
 def acceptance_run(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    monkeypatch.setattr(tool, "TMP", tmp_path / ".tmp_tests")
+    monkeypatch.setattr(tool, "git", lambda *args: "a" * 40)
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "4.0.0"\n', encoding="utf-8")
     root = tmp_path / ".tmp_tests" / "acceptance"
     run = root / "r_current"
@@ -158,21 +173,32 @@ def acceptance_run(tmp_path, monkeypatch):
         checksums.append(f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n")
     (release / "checksums.txt").write_text("".join(checksums), encoding="utf-8")
     commands = [
-        "python-metadata", "uv-lock-check", "pytest-full-no-hardware", "build-versioned-release",
-        "create-wheel-environment", "install-final-wheel", "inspect-wheel-install",
-        "create-sdist-environment", "install-final-sdist", "inspect-sdist-install",
-        "packaged-cli-version", "packaged-webui-launcher-version",
-        "preflight-cli-all-smoke", "preflight-cli-deep-representatives",
-        "live-cli-plan-only", "git-diff-check",
-        *[f"sdist-{entry}-{option}" for entry in (
+        "uv_environment_check", "build_distributions", "build_desktop",
+        "inspect_shared_bundle", "inspect_distribution", "inspect_final_distribution",
+        "inspect_pyinstaller", "export_locked_runtime",
+        "packaged-cli-version", "packaged-cli-help", "packaged-cli-user-guide",
+        "packaged-cli-manifest", "packaged-simulator-identify", "packaged-webui-launcher-version",
+        "preflight-cli-all-smoke", "preflight-cli-deep-representatives", "live-cli-plan-only",
+        "git-diff-check", "pytest-full-no-hardware",
+        *[f"{kind}-{entry}-{option}" for kind in ("wheel", "sdist") for entry in (
             "powers-tool", "powers-tool-webui", "powers-tool-webui-launcher"
         ) for option in ("version", "help")],
+        *[name for kind in ("wheel", "sdist") for name in (
+            f"create-{kind}-environment", f"{kind}-locked-dependencies",
+            f"install-final-{kind}", f"inspect-{kind}-install")],
     ]
     report = {
         "schema_version": 1, "kind": "powers-tool-release-acceptance",
         "ok": True, "full_acceptance_completed": True,
         "acceptance_mode": "committed-clean-head", "distribution_name": "powers-tool",
-        "source_commit": "a" * 40, "project_version": "4.0.0",
+        "source_commit": "a" * 40, "final_source_commit": "a" * 40, "project_version": "4.0.0",
+        "hardware_touched": False, "test_mode": "Auto",
+        "test_evidence": {"commit": "a" * 40, "profile": PROFILE, "source": "local",
+                          "status": "passed", "environment": "1" * 64},
+        "artifact_hashes": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                            for p in release.iterdir()},
+        "steps": [{"name": name, "status": "PASS", "exit_code": 0} for name in tool.STEPS],
+        "runtime_checks": dict.fromkeys(("cli", "launcher", "worker", "host"), "PASS"),
         "initial_worktree_status": [], "final_worktree_status": [],
         "commands": [{"name": name, "exit_code": 0} for name in commands],
         "build_artifacts": [f"artifacts/release/4.0.0/{name}" for name in [*names, "checksums.txt"]],
@@ -190,15 +216,12 @@ def acceptance_run(tmp_path, monkeypatch):
                               for entry in ("CLI", "WebUI")],
     }
     (run / "summary.md").write_text("Acceptance summary", encoding="utf-8")
-    monkeypatch.setenv("ACCEPTANCE_ROOT", str(root))
-    monkeypatch.setenv("EXPECTED_COMMIT", "a" * 40)
-    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
     return root, run, release, report
 
 
 def verify_acceptance(run, report):
     (run / "report.json").write_text(json.dumps(report), encoding="utf-8")
-    exec(build_step("Verify acceptance report and release artifacts")["run"], {})
+    tool.stage(run.parent, tool.ROOT / "action-artifacts", "4.0.0", "a" * 40, "Auto")
 
 
 def test_acceptance_gate_uses_current_original_artifacts(acceptance_run):
@@ -209,10 +232,9 @@ def test_acceptance_gate_uses_current_original_artifacts(acceptance_run):
     (nested / "report.json").write_text("{}", encoding="utf-8")
     before = {p.name: p.read_bytes() for p in release.iterdir()}
     verify_acceptance(run, report)
-    outputs = Path(os.environ["GITHUB_OUTPUT"]).read_text(encoding="utf-8")
-    assert "verified=true\n" in outputs
-    assert f"source_commit={'a' * 40}\n" in outputs
-    assert f"release_dir={release.as_posix()}\n" in outputs
+    staged = tool.ROOT / "action-artifacts"
+    assert before == {p.name: p.read_bytes() for p in staged.iterdir()}
+    tool.verify_accepted(staged, run / "report.json", "4.0.0", "a" * 40, "Auto")
     assert before == {p.name: p.read_bytes() for p in release.iterdir()}
 
 
@@ -226,14 +248,15 @@ def test_acceptance_gate_uses_current_original_artifacts(acceptance_run):
     ("artifact_checks", [{"name": "checksum artifact coverage", "passed": True}]), ("install_checks", []),
     ("entry_point_checks", None), ("standalone_checks", [{"passed": "true"}]),
     ("commands", [{"name": "build-versioned-release", "exit_code": 0}]),
-    ("build_artifacts", []),
+    ("build_artifacts", []), ("artifact_hashes", {}), ("test_evidence", {}),
+    ("test_mode", "Full"), ("steps", []), ("hardware_touched", True),
 ])
 def test_acceptance_gate_rejects_failed_or_incomplete_report(acceptance_run, field, value):
     _, run, _, report = acceptance_run
     report[field] = value
-    with pytest.raises(SystemExit):
+    with pytest.raises((RuntimeError, ValueError, TypeError, KeyError)):
         verify_acceptance(run, report)
-    assert not Path(os.environ["GITHUB_OUTPUT"]).exists()
+    assert not (tool.ROOT / "action-artifacts").exists()
 
 
 @pytest.mark.parametrize("damage", [
@@ -279,9 +302,9 @@ def test_acceptance_gate_rejects_invalid_evidence_and_artifacts(acceptance_run, 
         else:
             lines[0] = "0" * 64 + "  ../outside.zip\n"
         checksum_path.write_text("".join(lines), encoding="utf-8")
-    with pytest.raises((SystemExit, ValueError, FileNotFoundError)):
-        exec(build_step("Verify acceptance report and release artifacts")["run"], {})
-    assert not Path(os.environ["GITHUB_OUTPUT"]).exists()
+    with pytest.raises((RuntimeError, ValueError, FileNotFoundError)):
+        tool.stage(root, tool.ROOT / "action-artifacts", "4.0.0", "a" * 40, "Auto")
+    assert not (tool.ROOT / "action-artifacts").exists()
 
 
 def test_draft_job_requires_verified_acceptance_and_preserves_evidence_boundary():
@@ -307,7 +330,16 @@ def test_draft_job_requires_verified_acceptance_and_preserves_evidence_boundary(
     assert '--target "$ACCEPTED_COMMIT"' in create["run"]
     assert create["env"]["ACCEPTED_COMMIT"] == "${{ needs.build.outputs.source_commit }}"
     assert "--draft" in create["run"] and "--notes-file .tmp_tests/release-notes.md" in create["run"]
-    assert "sha256sum --strict --check checksums.txt" in create["run"]
+    assert dispatch["test_mode"]["options"] == ["Auto", "Full"]
+    assert dispatch["test_mode"]["default"] == "Auto"
+    assert "release_tool.py stage" in verify["run"]
+    assert "--test-mode $env:TEST_MODE" in verify["run"]
+    downloaded = next(s for s in draft["steps"] if s.get("name") == "Verify downloaded assets and acceptance report")
+    assert "release_tool.py verify-assets" in downloaded["run"]
+    assert '--report "${reports[0]}"' in downloaded["run"]
+    assert '--test-mode "$TEST_MODE"' in downloaded["run"]
+    guard = next(s for s in draft["steps"] if s.get("name") == "Check current main and unused release tag")
+    assert "refs/heads/main" in guard["run"] and 'if [[ "$status" != 2 ]]' in guard["run"]
     evidence = build_step("Upload acceptance evidence")
     assert "always()" in evidence["if"]
     assert set(evidence["with"]["path"].splitlines()) == {
