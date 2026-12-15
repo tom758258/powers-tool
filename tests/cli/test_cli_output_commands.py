@@ -2983,3 +2983,18 @@ def test_safe_off_dry_run_remains_logical(monkeypatch, capsys, command, extra_ar
         "hardware_touched": False,
     }
     assert payload["data"]["plan"]["operation"]["name"] == "safe-off"
+
+
+def test_simulate_with_dry_run_remains_plan_only(monkeypatch, capsys) -> None:
+    def fail_open(*args, **kwargs):
+        raise AssertionError("dry-run must not open even a simulated resource")
+
+    monkeypatch.setattr(cli_runtime, "open_resource", fail_open)
+    assert cli.main([
+        "set", "--simulate", "--dry-run", "--json",
+        "--model", "keysight-e36312a", "--channel", "1", "--voltage", "1",
+    ]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["execution"]["dry_run"] is True
+    assert payload["execution"]["hardware_touched"] is False
+    assert set(payload["data"]) == {"plan"}

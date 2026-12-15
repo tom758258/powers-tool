@@ -92,19 +92,21 @@ def test_readonly_commands_simulate_with_resource(client: TestClient):
 def test_output_commands_simulate(client: TestClient):
     """Test output commands work in simulate mode."""
     commands_to_test = [
-        ("set", {"channel": 1, "voltage": 5.0, "current": 1.0}),
-        ("output-on", {"channel": 1}),
-        ("readback", {"channel": 1}),
-        ("output-off", {"channel": 1}),
-        ("safe-off", {"channel": "all"}),
+        ("set", {"channel": 1, "voltage": 5.0, "current": 1.0}, False),
+        ("output-on", {"channel": 1}, False),
+        ("set", {"channel": 1, "voltage": 2.0}, True),
+        ("readback", {"channel": 1}, False),
+        ("output-off", {"channel": 1}, False),
+        ("safe-off", {"channel": "all"}, False),
     ]
 
-    for cmd, params in commands_to_test:
+    for cmd, params, dry_run in commands_to_test:
         payload = {
             "command": cmd,
             "runtime": {
                 "resource": "USB0::SIM::E36312A::INSTR",
-                "simulate": True
+                "simulate": True,
+                "dry_run": dry_run
             },
             "parameters": params
         }
@@ -113,6 +115,9 @@ def test_output_commands_simulate(client: TestClient):
 
         job_data = wait_for_job(client, response.json()["job_id"])
         assert job_data["status"] == "finished", f"Command {cmd} failed: {job_data.get('error')}"
+        if dry_run:
+            assert "simulation_panel" not in job_data["result"]
+            continue
         panel = job_data["result"]["simulation_panel"]
         channel = next(item for item in panel["channels"] if item["channel"] == 1)
         assert channel["setpoints"] == {"voltage": 5.0, "current": 1.0}

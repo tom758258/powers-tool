@@ -929,7 +929,7 @@ function currentWorkspaceResultContext(command) {
 }
 
 function captureSimulationPanel(job) {
-  if (job?.runtime?.simulate !== true) return;
+  if (job?.runtime?.simulate !== true || job.runtime.dry_run) return;
   const model = job.runtime.planning_model_id;
   if (!model) return;
   const panel = job.result?.simulation_panel;

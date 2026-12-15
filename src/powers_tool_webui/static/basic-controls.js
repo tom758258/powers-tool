@@ -416,9 +416,8 @@ function setBasicStatus(text) {
 }
 
 function refreshBasicControlsPresentation() {
-  const panel = state.livePanel;
-  const resource = valueOrNull("resource");
-  const fresh = Boolean(panel && !panel.stale && resource && panel.resource === resource);
+  const panel = currentBasicPanel();
+  const fresh = Boolean(panel && !panel.stale);
   defaultChannels.forEach((channel) => {
     const liveChannel = fresh ? (panel.channels || []).find((item) => Number(item.channel) === channel) : null;
     renderBasicOutputButton(channel, liveChannel, fresh);

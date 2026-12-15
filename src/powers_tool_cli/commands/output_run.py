@@ -338,7 +338,7 @@ def _run_output_plan(args: argparse.Namespace) -> int:
             retryable=False,
             hardware_intent=True,
         )
-    if args.simulate:
+    if args.simulate and not args.dry_run:
         return _run_core_output_real(args, simulation_plan=plan)
     if args.json:
         emit_json_success(
