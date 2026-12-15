@@ -387,9 +387,11 @@ def _run_clear_protection(args: argparse.Namespace) -> int:
     if args.json:
         emit_json_success(command=args.command, execution=execution, request=request, data=data)
         return 0
+    if args.simulate:
+        print("Simulation result (no hardware touched)")
     _emit_text_lines(
         cli_rendering.format_clear_protection_success(
-            args.resource,
+            data["resource"],
             data["cleared_channels"],
         )
     )
@@ -454,9 +456,11 @@ def _run_protection_set(args: argparse.Namespace) -> int:
     if args.json:
         emit_json_success(command=args.command, execution=execution, request=request, data=data)
         return 0
+    if args.simulate:
+        print("Simulation result (no hardware touched)")
     _emit_text_lines(
         cli_rendering.format_protection_set_success(
-            args.resource,
+            data["resource"],
             data["channels"],
             value_to_text=_format_text_value,
         )

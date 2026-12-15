@@ -423,7 +423,10 @@ async def _execute_job_background(job_id: str):
         else:
             result = await asyncio.to_thread(execute_job_command, job)
         if job.cancel_requested:
-            if job.command in {"ramp", "ramp-list", "sequence"} and (job.requires_hardware_lock or job.runtime.get("simulate")):
+            if job.command in {"ramp", "ramp-list", "sequence"} and (
+                job.requires_hardware_lock
+                or (job.runtime.get("simulate") and not job.runtime.get("dry_run"))
+            ):
                 await job_manager.fail_job(
                     job_id,
                     "Cancellation arrived after the VISA session had closed",

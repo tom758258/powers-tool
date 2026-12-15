@@ -2293,3 +2293,94 @@ def test_static_trigger_list_documents_restore_and_pulse_pin_guard():
 
     assert "command.guidance.trigger_list" in guidance
     assert 't("command.guard.trigger_list_pulse_requires_pins")' in guard
+
+def test_frontend_simulation_workflow_recovery_updates_next_output_action() -> None:
+    run_frontend_javascript_assertions(
+        r"""
+        const strictAssert = require("node:assert/strict");
+        (async () => {
+          let model = "keysight-e36312a";
+          document.getElementById = (id) => ({ value: id === "expected-model-id" ? model : "" });
+          state.executionMode = "simulate";
+          const commands = [];
+          const closed = [];
+          const synced = [];
+          updateJobResult = () => {};
+          closeEventSource = (key) => closed.push(key);
+          setWorkflowControl = (phase) => { state.workflowControl.phase = phase; };
+          syncBasicFromLivePanel = () => synced.push(model);
+          channelUnsupportedReason = () => null;
+          basicOutputLockAction = () => null;
+          basicOutputPresentation = () => model === "keysight-e3646a"
+            ? { mode: "e3646a-global", capability: { channels: [1, 2] } }
+            : { mode: "ordinary" };
+          submitBasicJob = async (command, parameters) => commands.push({ command, parameters });
+          const begin = (jobId = "workflow") => {
+            state.workflowControl = { phase: "active", jobId, command: "ramp" };
+          };
+          const panel = (enabled) => ({
+            channels: [1, 2].map((channel) => ({
+              channel, output_enabled: enabled, setpoints: { voltage: 2, current: 0.1 }
+            }))
+          });
+          const terminal = (status = "finished", runtime = {}) => ({
+            status,
+            runtime: { simulate: true, planning_model_id: model, ...runtime },
+            result: { simulation_panel: panel(true) }
+          });
+
+          for (const selected of ["keysight-e36312a", "keysight-e3646a"]) {
+            model = selected;
+            state.simulationPanels[model] = panel(false);
+            begin();
+            webuiApi.fetchJson = async () => terminal();
+            await reconcileWorkflowJob("workflow");
+            strictAssert.equal(state.workflowControl.phase, "idle");
+            strictAssert.equal(basicLiveChannel(1).output_enabled, true);
+            if (model === "keysight-e3646a") await runBasicOutputAll();
+            else await runBasicOutput(1);
+            strictAssert.deepEqual(commands.at(-1), {
+              command: "output-off",
+              parameters: { channel: model === "keysight-e3646a" ? "all" : 1 }
+            });
+          }
+          strictAssert.equal(closed.length, 2);
+          strictAssert.equal(synced.length, 2);
+
+          for (const status of ["failed", "cancelled"]) {
+            state.simulationPanels[model] = panel(true);
+            begin();
+            webuiApi.fetchJson = async () => terminal(status);
+            await reconcileWorkflowJob("workflow");
+            strictAssert.equal(basicLiveChannel(1), null);
+            strictAssert.equal(state.simulationPanels["keysight-e36312a"].channels[0].output_enabled, true);
+          }
+
+          state.simulationPanels[model] = panel(false);
+          for (const runtime of [{ simulate: true, dry_run: true }, { simulate: false }]) {
+            begin();
+            webuiApi.fetchJson = async () => terminal("finished", runtime);
+            await reconcileWorkflowJob("workflow");
+            strictAssert.equal(state.simulationPanels[model].channels[0].output_enabled, false);
+          }
+
+          for (const change of ["backend", "job"]) {
+            let resolveJob;
+            begin();
+            webuiApi.fetchJson = () => new Promise((resolve) => { resolveJob = resolve; });
+            const pending = reconcileWorkflowJob("workflow");
+            if (change === "backend") state.backendGeneration += 1;
+            else begin("new-workflow");
+            const effectsBefore = closed.length;
+            resolveJob(terminal());
+            await pending;
+            strictAssert.equal(state.workflowControl.phase, "active");
+            strictAssert.equal(state.simulationPanels[model].channels[0].output_enabled, false);
+            strictAssert.equal(closed.length, effectsBefore);
+          }
+        })().catch((error) => {
+          console.error(error);
+          process.exitCode = 1;
+        });
+        """
+    )

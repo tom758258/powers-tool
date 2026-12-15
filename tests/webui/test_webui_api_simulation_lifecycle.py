@@ -218,3 +218,52 @@ def test_cleanup_failure_releases_lock_and_preserves_error_code():
         assert job.events[-1]["data"]["hardware_lock_released"] is True
 
     asyncio.run(check_lifecycle())
+
+@pytest.mark.parametrize("command", ["ramp", "ramp-list", "sequence"])
+@pytest.mark.parametrize(
+    ("simulate", "dry_run", "expected_status"),
+    [
+        (False, True, "cancelled"),
+        (True, True, "cancelled"),
+        (True, False, "failed"),
+        (False, False, "failed"),
+    ],
+)
+def test_workflow_late_cancel_preserves_execution_mode(
+    monkeypatch, command, simulate, dry_run, expected_status
+):
+    import asyncio
+    import importlib
+
+    from powers_tool_webui.jobs import JobManager
+
+    app_module = importlib.import_module("powers_tool_webui.app")
+
+    async def check_lifecycle() -> None:
+        manager = JobManager()
+        monkeypatch.setattr(app_module, "job_manager", manager)
+        job_id = await manager.submit_job(
+            command,
+            {"resource": "USB0::FAKE::INSTR", "simulate": simulate, "dry_run": dry_run},
+            {},
+        )
+        result = {"status": "planned" if dry_run else "completed"}
+
+        async def finish_and_cancel(_execute, job):
+            assert job.job_id == job_id
+            assert await manager.cancel_job(job_id)
+            return result
+
+        monkeypatch.setattr(app_module.asyncio, "to_thread", finish_and_cancel)
+        await app_module._execute_job_background(job_id)
+        job = manager.jobs[job_id]
+        assert job.status.value == expected_status
+        assert manager.active_job_id is None
+        if dry_run:
+            assert job.error_code is None
+            assert job.result == result
+        else:
+            assert job.error_code == "cleanup_failed"
+            assert job.result["partial_result"] == result
+
+    asyncio.run(check_lifecycle())

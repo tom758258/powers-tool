@@ -496,6 +496,33 @@ def test_edu_clear_protection_simulate_executes(capsys):
     assert payload["data"]["cleared_channels"] == [1, 2, 3]
 
 
+def test_simulated_protection_and_restore_text_report_resolved_resource(tmp_path, capsys):
+    for command, parameters in [
+        ("protection-set", ["--channel", "all", "--ovp-voltage", "5"]),
+        ("clear-protection", ["--all"]),
+    ]:
+        assert cli.main([
+            command, "--simulate", "--model", "keysight-edu36311a", *parameters,
+        ]) == 0
+        output = capsys.readouterr().out
+        assert "Resource: USB0::SIM::EDU36311A::INSTR" in output
+        assert "no hardware touched" in output
+
+    snapshot = tmp_path / "snapshot.json"
+    assert cli.main([
+        "snapshot", "--simulate", "--model", "keysight-e36312a",
+        "--snapshot-json", str(snapshot),
+    ]) == 0
+    capsys.readouterr()
+    assert cli.main([
+        "restore-from-snapshot", "--simulate", "--snapshot", str(snapshot),
+        "--channel", "1",
+    ]) == 0
+    output = capsys.readouterr().out
+    assert "Resource: USB0::SIM::E36312A::INSTR" in output
+    assert "no hardware touched" in output
+
+
 def test_sequence_interrupt_attempts_safe_off_and_closes(monkeypatch, tmp_path, capsys):
     sequence = tmp_path / "sequence.yaml"
     sequence.write_text("version: 1\nsteps:\n  - action: wait\n    seconds: 1\n", encoding="utf-8")

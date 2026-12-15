@@ -2748,3 +2748,14 @@ def test_worker_simulated_state_across_jobs_and_dry_run(running_worker):
     result = execute("safe-off", {"channel": 1})
     assert result["output_off_confirmed"] is True
     assert execute("measure", {"channel": 1})["measurements"] == {"voltage": 0.0, "current": 0.0}
+
+    execute("protection-set", {"channel": 1, "ovp_voltage": 5.0})
+    snapshot = execute("snapshot", {})
+    assert snapshot["protection_settings"][0]["protection"]["ovp_voltage"] == 5.0
+    assert execute("clear-protection", {"channel": 1})["cleared_channels"] == [1]
+    status = execute("protection-status", {"channel": 1})
+    assert status["protection"] == {
+        "over_voltage_tripped": False,
+        "over_current_tripped": False,
+    }
+    assert execute("snapshot", {})["protection_settings"][0] == snapshot["protection_settings"][0]

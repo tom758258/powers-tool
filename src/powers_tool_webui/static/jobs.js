@@ -23,7 +23,7 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     state.events = openJobEvents({
       jobId, baseUrl, closeEvents: () => closeEventSource("events"),
       onEvent: (id, event) => handleJobEvent(id, event, generation),
-      onError: (activeJobId) => { if (state.workflowControl.jobId === activeJobId && state.workflowControl.phase !== "idle") reconcileWorkflowJob(activeJobId); }
+      onError: (activeJobId) => { if (generation === state.backendGeneration && state.workflowControl.jobId === activeJobId && state.workflowControl.phase !== "idle") reconcileWorkflowJob(activeJobId); }
     });
   }
   async function handleJobEvent(jobId, event, generation = state.backendGeneration) {

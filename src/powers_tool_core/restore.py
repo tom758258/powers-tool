@@ -82,7 +82,10 @@ def _run_restore_admitted(
         resource=str(request.runtime.resource),
         channels=channels,
         restore_output_state=restore_output_state,
-        allow_output_on=restore_output_state and (request.runtime.confirm or request.runtime.simulate),
+        allow_output_on=restore_output_state and (
+            request.runtime.confirm
+            or (request.runtime.simulate and not request.runtime.dry_run)
+        ),
     )
     if request.runtime.dry_run:
         return {

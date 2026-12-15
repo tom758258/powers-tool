@@ -530,7 +530,7 @@ def _run_restore_from_snapshot(args: argparse.Namespace) -> int:
         print("Simulation result (no hardware touched)")
     _emit_text_lines(
         cli_rendering.format_restore_from_snapshot_success(
-            args.resource,
+            data["resource"],
             data["restored_channels"],
         )
     )

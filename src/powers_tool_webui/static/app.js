@@ -819,11 +819,17 @@ function updateWorkflowRunButton() {
 }
 
 async function reconcileWorkflowJob(jobId, originalError = null) {
+  const generation = state.backendGeneration;
+  const isCurrent = () => generation === state.backendGeneration && state.workflowControl.jobId === jobId;
+  if (!isCurrent()) return;
   try {
     const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    if (!isCurrent()) return;
     if (["finished", "failed", "cancelled"].includes(job.status)) {
       const code = job.error_code ? `  ${job.error_code}` : "";
       updateJobResult(jobId, job.status, job.status === "failed" ? `Failed${code}` : webuiResults.statusLabel(job.status), job);
+      closeEventSource("events");
+      captureSimulationPanel(job);
       setWorkflowControl("idle");
       return;
     }
@@ -834,7 +840,7 @@ async function reconcileWorkflowJob(jobId, originalError = null) {
   } catch (error) {
     if (!originalError) originalError = error;
   }
-  if (originalError) {
+  if (originalError && isCurrent()) {
     renderClientResult(
       state.workflowControl.command || "workflow",
       "failed",
