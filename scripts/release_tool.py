@@ -243,6 +243,21 @@ def snapshot(destination):
         shutil.copy2(source, target)
 
 
+def prepare_snapshot_metadata(source, directory, version):
+    """Expose the built wheel's metadata to PyInstaller, not setuptools egg-info."""
+    src = source / "src"
+    egg_info = src / "powers_tool.egg-info"
+    if egg_info.exists():
+        shutil.rmtree(egg_info)
+    _, wheel, _, _ = release_names(version)
+    prefix = f"powers_tool-{version}.dist-info/"
+    with zipfile.ZipFile(directory / wheel) as archive:
+        archive.extractall(src, members=[
+            name for name in archive.namelist() if name.startswith(prefix)
+        ])
+    require((src / prefix / "METADATA").is_file(), "Missing snapshot wheel metadata")
+
+
 def build(release_root, version=None, invoke=None):
     windows()
     invoke = invoke or Runner()
@@ -258,6 +273,8 @@ def build(release_root, version=None, invoke=None):
         version_of(source, version)
         invoke("build_distributions", sys.executable, "-m", "build", source,
                "--outdir", destination)
+        check_distribution_metadata(destination, version, source)
+        prepare_snapshot_metadata(source, destination, version)
         invoke("build_desktop", *powershell("build_desktop.ps1", "-SourceRoot", source))
         invoke("inspect_shared_bundle", sys.executable,
                source / "tests/packaging/inspect_windows_bundle.py", "--expected-version",
@@ -267,7 +284,6 @@ def build(release_root, version=None, invoke=None):
                version, destination)
         create_windows_zip(source / "dist/desktop/win-unpacked",
                            destination / release_names(version)[0], version)
-        check_distribution_metadata(destination, version, source)
         write_checksums(destination, version)
     print(f"release artifacts: {destination}")
     return destination
@@ -367,7 +383,7 @@ def installed_smoke(artifact, work, version, requirements, invoke, report=None):
         if report is not None:
             record_check(report["entry_point_checks"], f"{entry} --version", kind)
         output = invoke(f"{kind}-{entry}-help", exe, "--help", cwd=work, timeout=30)
-        require(re.search(r"(?im)^usage:\\s*", output) and entry in output,
+        require(re.search(r"(?im)^usage:\s*", output) and entry in output,
                 "Missing installed usage output")
         if report is not None:
             record_check(report["entry_point_checks"], f"{entry} --help", kind)

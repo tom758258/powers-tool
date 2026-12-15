@@ -612,12 +612,25 @@ def test_build_uses_one_snapshot_and_never_overwrites(source_repo):
             assert (source / "marker.txt").read_text() == "original"
             calls.append(source)
             fake_distribution_build(destination)
+            # setuptools sdist leaves metadata in the snapshot's import path.
+            egg_info = source / "src/powers_tool.egg-info"
+            egg_info.mkdir(parents=True)
+            (egg_info / "PKG-INFO").write_bytes(b"Name: powers-tool\nVersion: 4.0.0\n")
             # The Desktop builder must use the same snapshot, not the working tree.
             (root / "marker.txt").write_text("changed", encoding="utf-8")
         elif name == "build_desktop":
             source = args[-1]
             assert source == calls[0]
             assert (source / "marker.txt").read_text() == "original"
+            assert not (source / "src/powers_tool.egg-info").exists()
+            metadata = source / "src/powers_tool-4.0.0.dist-info/METADATA"
+            assert metadata.read_bytes() == DISTRIBUTION_METADATA
+            # The same lookup mechanism used by PyInstaller must see dist-info.
+            from importlib.metadata import distributions
+
+            discovered = list(distributions(path=[str(source / "src")]))
+            assert len(discovered) == 1
+            assert discovered[0].read_text("METADATA").encode() == DISTRIBUTION_METADATA
             calls.append(source)
             bundle = source / "dist/desktop/win-unpacked"
             (bundle / "_internal").mkdir(parents=True)

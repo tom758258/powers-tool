@@ -81,7 +81,9 @@ $previousPythonPath = $env:PYTHONPATH
 $pyinstallerExitCode = 1
 Push-Location $sourceRootFull
 try {
-    $env:PYTHONPATH = Join-Path $sourceRootFull "src"
+    if (-not $sourceRootFull.Equals($repoFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $env:PYTHONPATH = Join-Path $sourceRootFull "src"
+    }
     & $Python -m PyInstaller `
         --noconfirm `
         --clean `
