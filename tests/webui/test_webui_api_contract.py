@@ -859,7 +859,12 @@ def test_post_job_simulate_set(client: TestClient):
 
     job_data = wait_for_job(client, data["job_id"])
     assert job_data["status"] == "finished"
-    assert "operation" in job_data["result"]
+    result = job_data["result"]
+    assert result["state_source"] == "simulate"
+    assert result["hardware_touched"] is False
+    assert result["plan"]["operation"] == {"name": "set"}
+    channel = next(item for item in result["simulation_panel"]["channels"] if item["channel"] == 1)
+    assert channel["setpoints"] == {"voltage": 5.0, "current": 1.0}
 
 
 def test_post_job_simulate_set_accepts_voltage_only(client: TestClient):
@@ -873,7 +878,12 @@ def test_post_job_simulate_set_accepts_voltage_only(client: TestClient):
 
     job_data = wait_for_job(client, response.json()["job_id"])
     assert job_data["status"] == "finished"
-    assert [step["action"] for step in job_data["result"]["steps"]] == ["set_voltage"]
+    result = job_data["result"]
+    assert [step["action"] for step in result["plan"]["steps"]] == ["set_voltage"]
+    assert result["state_source"] == "simulate"
+    assert result["hardware_touched"] is False
+    channel = next(item for item in result["simulation_panel"]["channels"] if item["channel"] == 1)
+    assert channel["setpoints"] == {"voltage": 5.0, "current": 0.05}
     assert job_data["parameters"] == {"channel": 1, "voltage": 5.0}
 
 

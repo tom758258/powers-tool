@@ -15,7 +15,7 @@ def test_command_support_diagnostics_disable_dry_run(model_id: str | None) -> No
 
     for command in ("identify", "measure"):
         assert support[command]["dry_run"] is False
-        assert support[command]["simulate"] is True
+        assert support[command]["simulate"] is (model_id != "generic-scpi")
         assert support[command]["real"] is True
 
 

@@ -2073,7 +2073,6 @@ def test_static_basic_and_live_disable_unsupported_channels():
     run_output = extract_js_function(app_js, "runBasicOutput")
     render_live = extract_js_function(live_data_js, "renderChannelCard")
     render_basic = extract_js_function(basic_controls_js, "renderBasicChannelActionState")
-    all_on = extract_js_function(basic_controls_js, "basicAllOutputsOn")
     clear_errors = extract_js_function(basic_controls_js, "clearResolvedBasicErrors")
 
     assert "const unsupported = channelUnsupportedReason(channel);" in run_set
@@ -2088,7 +2087,6 @@ def test_static_basic_and_live_disable_unsupported_channels():
     assert 'card.classList.toggle("unsupported", Boolean(unsupported));' in render_basic
     assert 'card.setAttribute("aria-disabled", String(Boolean(unsupported)));' in render_basic
     assert "setButton.disabled = Boolean(unsupported || setMeta.disabled);" in render_basic
-    assert "supportedChannelsForCurrentModel().every" in all_on
     assert "supportedChannelsForCurrentModel().every" in clear_errors
 
 

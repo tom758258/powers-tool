@@ -425,20 +425,20 @@ def unsupported_command_reason(command: str, identity: str | None) -> str:
     if model_label == "E3646A":
         if command in {"protection-set", "clear-protection", "protection-status"}:
             return (
-                "E3646A protection workflows are not implemented. "
+                "E3646A protection workflows are disabled until separately validated. "
                 "E3646A software ramp-list and step-limited sequence remain available for validated "
                 "output/read-only workflows."
             )
         if command in {"trigger-step", "trigger-list", "trigger-status", "trigger-fire", "trigger-abort"}:
             return (
-                "E3646A native LIST and trigger workflows are not implemented. "
+                "E3646A native LIST and trigger workflows are disabled until separately validated. "
                 "E3646A ramp-list and sequence are software workflows, not native LIST."
             )
         if command in {"snapshot", "restore-from-snapshot"}:
-            return "E3646A snapshot/restore workflows are not implemented."
+            return "E3646A snapshot/restore workflows are disabled until separately validated."
         if command == "trigger-pulse":
             return (
-                "E3646A completion-pulse workflows are not implemented. "
+                "E3646A completion-pulse workflows are disabled until separately validated. "
                 "E3646A ramp-list and sequence are software workflows, not native LIST."
             )
     if model_label == "PSM-2010" and command in TRIGGER_COMMANDS:
