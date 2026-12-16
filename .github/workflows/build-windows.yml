@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_mode:
-        description: "Select the existing PowerShell build script"
+        description: "Select Windows build or formal release acceptance"
         type: choice
         required: true
         default: release
@@ -33,8 +33,8 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       artifact_name: ${{ steps.meta.outputs.artifact_name }}
-      acceptance_verified: ${{ steps.acceptance.outputs.verified }}
-      source_commit: ${{ steps.acceptance.outputs.source_commit }}
+      acceptance_verified: ${{ steps.meta.outputs.verified }}
+      source_commit: ${{ steps.meta.outputs.source_commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
           New-Item -ItemType Directory -Path $root | Out-Null
           "ACCEPTANCE_ROOT=$root" >> $env:GITHUB_ENV
 
-      - name: Build with existing PowerShell script
+      - name: Build with existing PowerShell entry point
         shell: pwsh
         run: |
           $mode = '${{ inputs.build_mode }}'
@@ -95,115 +95,6 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
           if ($LASTEXITCODE -ne 0) { throw "$script failed with exit code $LASTEXITCODE" }
 
-      - name: Verify acceptance report and release artifacts
-        id: acceptance
-        if: ${{ inputs.build_mode == 'release-acceptance' }}
-        shell: python
-        env:
-          EXPECTED_COMMIT: ${{ github.sha }}
-        run: |
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import re
-          try:
-              import tomllib
-          except ModuleNotFoundError:  # Python 3.10 validation
-              import tomli as tomllib
-
-          def require(condition, message):
-              if not condition:
-                  raise SystemExit(message)
-
-          version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-          root = Path(os.environ["ACCEPTANCE_ROOT"])
-          # Only direct run directories belong to this invocation; pytest may contain fixture reports.
-          reports = list(root.glob("*/report.json"))
-          require(len(reports) == 1, "Expected exactly one acceptance run report")
-          report_path = reports[0]
-          report = json.loads(report_path.read_text(encoding="utf-8"))
-          require(isinstance(report, dict), "Invalid report object")
-          require(type(report.get("schema_version")) is int and report["schema_version"] == 1,
-                  "Unsupported report schema")
-          require(report.get("kind") == "powers-tool-release-acceptance", "Invalid report kind")
-          require(report.get("ok") is True and report.get("full_acceptance_completed") is True,
-                  "Full acceptance did not succeed")
-          require(report.get("acceptance_mode") == "committed-clean-head", "Invalid acceptance mode")
-          require(report.get("distribution_name") == "powers-tool", "Distribution mismatch")
-          require(report.get("project_version") == version, "Acceptance version mismatch")
-          require(report.get("source_commit") == os.environ["EXPECTED_COMMIT"], "Acceptance commit mismatch")
-          for field in ("initial_worktree_status", "final_worktree_status"):
-              require(report.get(field) == [], f"Missing or dirty {field}")
-          for field in ("failed_step", "failure_message"):
-              require(field in report and report[field] is None, f"Acceptance failure: {field}")
-          commands = report.get("commands")
-          require(isinstance(commands, list) and commands, "Missing acceptance commands")
-          for command in commands:
-              require(isinstance(command, dict) and type(command.get("exit_code")) is int
-                      and command["exit_code"] == 0, "Failed or invalid acceptance command")
-          required_commands = {
-              "python-metadata", "uv-lock-check", "pytest-full-no-hardware", "build-versioned-release",
-              "create-wheel-environment", "install-final-wheel", "inspect-wheel-install",
-              "create-sdist-environment", "install-final-sdist", "inspect-sdist-install",
-              "sdist-powers-tool-version", "sdist-powers-tool-help", "sdist-powers-tool-webui-version", "sdist-powers-tool-webui-help",
-              "sdist-powers-tool-webui-launcher-version", "sdist-powers-tool-webui-launcher-help",
-              "packaged-cli-version", "packaged-webui-launcher-version",
-              "preflight-cli-all-smoke", "preflight-cli-deep-representatives",
-              "live-cli-plan-only", "git-diff-check",
-          }
-          require(required_commands <= {c.get("name") for c in commands}, "Incomplete acceptance commands")
-          payloads = {
-              f"powers-tool-{version}-windows-x64.zip",
-              f"powers_tool-{version}-py3-none-any.whl",
-              f"powers_tool-{version}.tar.gz",
-          }
-          required_checks = {
-              "artifact_checks": {"versioned release folder contents", "checksum artifact coverage",
-                                  "checksums UTF-8 without BOM", *{f"SHA-256 {name}" for name in payloads}},
-              "install_checks": {f"{kind} package identity, contents, and bundled Help"
-                                 for kind in ("wheel", "sdist")},
-              "entry_point_checks": {f"{entry} --{option}" for entry in
-                                     ("powers-tool", "powers-tool-webui", "powers-tool-webui-launcher")
-                                     for option in ("version", "help")},
-              "standalone_checks": {"CLI --version", "WebUI --version"},
-          }
-          for field, names in required_checks.items():
-              checks = report.get(field)
-              require(isinstance(checks, list) and checks, f"Missing {field}")
-              require(all(isinstance(c, dict) and c.get("passed") is True for c in checks),
-                      f"Failed or invalid {field}")
-              require(names <= {c.get("name") for c in checks}, f"Incomplete {field}")
-          run_dir = report_path.parent
-          require((run_dir / "summary.md").is_file(), "Missing acceptance summary")
-          release_dir = run_dir / "artifacts" / "release" / version
-          expected = payloads | {"checksums.txt"}
-          entries = list(release_dir.iterdir())
-          require({p.name for p in entries} == expected, "Unexpected release artifact set")
-          require(all(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 for p in entries),
-                  "Missing or empty release artifact")
-          recorded = report.get("build_artifacts")
-          require(isinstance(recorded, list) and len(recorded) == 4 and set(recorded) == {
-              f"artifacts/release/{version}/{name}" for name in expected
-          }, "Report artifact paths do not match this run")
-          hashes = {}
-          for line in (release_dir / "checksums.txt").read_text(encoding="utf-8").splitlines():
-              match = re.fullmatch(r"([0-9a-fA-F]{64})  (.+)", line)
-              require(match is not None, "Invalid checksum line")
-              digest, name = match.groups()
-              require(name in payloads and name not in hashes, "Invalid checksum coverage")
-              hashes[name] = digest.lower()
-          require(set(hashes) == payloads, "Incomplete checksum coverage")
-          for name, digest in hashes.items():
-              with (release_dir / name).open("rb") as stream:
-                  hasher = hashlib.sha256()
-                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                      hasher.update(chunk)
-                  actual = hasher.hexdigest()
-              require(actual == digest, f"Checksum mismatch: {name}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"verified=true\nsource_commit={report['source_commit']}\nrelease_dir={release_dir.as_posix()}\n")
-
       - name: Upload acceptance evidence
         if: ${{ always() && inputs.build_mode == 'release-acceptance' && env.ACCEPTANCE_ROOT != '' }}
         uses: actions/upload-artifact@v4
@@ -213,7 +104,7 @@ jobs:
             ${{ env.ACCEPTANCE_ROOT }}/*/report.json
             ${{ env.ACCEPTANCE_ROOT }}/*/summary.md
           include-hidden-files: true
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Package artifacts and extract version
@@ -229,7 +120,9 @@ jobs:
           $artifactName = "powers-tool-windows-$mode-$shortSha"
           "version=$version" >> $env:GITHUB_OUTPUT
           "artifact_name=$artifactName" >> $env:GITHUB_OUTPUT
-          New-Item -ItemType Directory -Force -Path "action-artifacts" | Out-Null
+          if ($mode -ne 'release-acceptance') {
+            New-Item -ItemType Directory -Force -Path "action-artifacts" | Out-Null
+          }
           switch ($mode) {
             'bundle' {
               $source = "dist/powers-tool"
@@ -244,23 +137,20 @@ jobs:
               Copy-Item -Path "$source/*" -Destination $staging -Recurse -Force
               Compress-Archive -LiteralPath $staging -DestinationPath "action-artifacts/powers-tool-desktop-windows-x64.zip"
             }
-            { $_ -in @('release', 'release-acceptance') } {
-              $source = if ($mode -eq 'release-acceptance') { '${{ steps.acceptance.outputs.release_dir }}' } else { "release/$version" }
+            'release' {
+              $source = "release/$version"
               if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Missing release directory: $source" }
-              $expected = @(
-                "powers-tool-$version-windows-x64.zip",
-                "powers_tool-$version-py3-none-any.whl",
-                "powers_tool-$version.tar.gz",
-                "checksums.txt"
-              )
-              foreach ($name in $expected) {
-                if (-not (Test-Path -LiteralPath (Join-Path $source $name) -PathType Leaf)) {
-                  throw "Missing release file: $name"
-                }
-              }
-              foreach ($name in $expected) {
-                Copy-Item -LiteralPath (Join-Path $source $name) -Destination "action-artifacts"
-              }
+              & .\.venv\Scripts\python.exe -E -s scripts/release_tool.py verify-assets --directory $source --version $version
+              if ($LASTEXITCODE -ne 0) { throw 'Release asset verification failed.' }
+              Copy-Item -Path "$source/*" -Destination "action-artifacts"
+              & .\.venv\Scripts\python.exe -E -s scripts/release_tool.py verify-assets --directory action-artifacts --version $version
+              if ($LASTEXITCODE -ne 0) { throw 'Staged release assets differ.' }
+            }
+            'release-acceptance' {
+              & .\.venv\Scripts\python.exe -E -s scripts/release_tool.py stage --output-root $env:ACCEPTANCE_ROOT --destination action-artifacts --version $version --commit $env:GITHUB_SHA
+              if ($LASTEXITCODE -ne 0) { throw 'Acceptance asset staging failed.' }
+              "verified=true" >> $env:GITHUB_OUTPUT
+              "source_commit=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
             }
           }
           Get-ChildItem action-artifacts | Select-Object Name,Length
@@ -292,6 +182,25 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact_name }}
           path: release-assets
+
+      - name: Download acceptance evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: powers-tool-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: acceptance-evidence
+
+      - name: Verify downloaded assets and acceptance report
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' -t reports < <(find acceptance-evidence -type f -name report.json -print0)
+          if (( ${#reports[@]} != 1 )); then
+            echo "::error::Expected exactly one acceptance report."
+            exit 1
+          fi
+          python -E -s scripts/release_tool.py verify-assets --directory release-assets --version "$VERSION" --report "${reports[0]}" --commit "$GITHUB_SHA"
 
       - name: Prepare changelog release notes
         shell: python
@@ -335,9 +244,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd release-assets
-          sha256sum --strict --check checksums.txt
-          cd ..
           gh release create "v${VERSION}" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$ACCEPTED_COMMIT" \
