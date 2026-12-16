@@ -221,7 +221,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_
 ```
 
 **Windows 建置必要條件：** WebUI Launcher 使用 Tkinter；Python 環境必須具備可用的
-Tcl/Tk Runtime，腳本會在啟動 PyInstaller 前檢查。
+Tcl/Tk Runtime，建置會在啟動 PyInstaller 前檢查。四個 PowerShell 建置／驗收入口
+保留原參數，實際工作委派給共用 Python Builder（`scripts/release_tool.py` 及其
+模組），普通建置、CI Packaging Smoke 與正式驗收共用同一套實作。
 
 輸出共用目錄：
 
@@ -285,7 +287,9 @@ release\<version>\checksums.txt
 ```
 
 ZIP 含單一 `powers-tool-<version>\`，共用 `_internal`；`checksums.txt` 僅涵蓋
-ZIP、Wheel 與 Sdist。
+ZIP、Wheel 與 Sdist。Release Builder 從同一份來源快照建置 Wheel、Sdist 與
+Desktop；既有 `release\<version>\` 目錄不會被覆寫或刪除，重建同版本前請自行
+搬移或移除。
 
 ### 正式 Release Acceptance
 
@@ -295,12 +299,24 @@ ZIP、Wheel 與 Sdist。
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1
 ```
 
-驗收使用既有 `.venv` 並驗證 `uv.lock`，包含：
+驗收使用既有 `.venv`，在不改變環境的前提下確認其與 `uv.lock` 一致，並檢查
+Windows x64 工具與所有版本宣告，包含：
 
-- 完整執行一次無硬體測試，且只建置一次 Release。
-- 檢查 Wheel、Sdist、Desktop ZIP 及三筆 SHA-256。
-- 分別在乾淨環境安裝最終 Wheel 與 Sdist，確認兩者內建 Help 及 Sdist 的全部 Console Entry Points。
-- 對每個 Product-active 型號執行快速 CLI Smoke，對具代表性的 Capability／硬體結構執行較深入流程，並檢查模擬器 `PlanOnly`。
+- 完整執行一次無硬體測試，再從已驗收 Commit 的來源快照只建置一次 Release，
+  中間產物留在本次驗收目錄內。
+- 檢查 Wheel、Sdist、Desktop ZIP Layout、Metadata、授權，以及四個 Release
+  檔案的 SHA-256。
+- 以鎖定相依版本分別在乾淨環境安裝最終 Wheel 與 Sdist，確認兩者的套件、
+  載入位置、內建 Help 與全部 Console Entry Points。
+- 解開本次 ZIP，Smoke 封裝 CLI 的版本／Help／User Guide、Manifest、代表性
+  模擬器指令、Launcher 版本、模擬 Worker 與 Desktop Host Loopback 契約。
+- 對每個 Product-active 型號執行快速 CLI Smoke，對具代表性的 Capability／
+  硬體結構執行較深入流程，檢查模擬器 `PlanOnly`，最後複驗 HEAD、工作樹與
+  四檔雜湊。
+
+任一階段失敗即停止交接，後續階段記為 `NOT RUN`。報告記錄各階段、完整測試
+結果與四檔 SHA-256；手動 Workflow 只複製已驗證的原始檔案，複製後與 Draft
+工作下載後都會再次驗證。
 
 只有新增尚未涵蓋的 Capability Family 或硬體結構才需要額外的深度代表型號。報告存於被忽略的輸出目錄（`report.json`、`summary.md`）；指定 `-OutputRoot` 時必須位於專案的 `.tmp_tests/` 內。
 
@@ -329,7 +345,7 @@ Pytest 預設使用已忽略的專案內 `.tmp_pytest/`；從根目錄執行。�
 執行 CI 使用的 Ruff：
 
 ```powershell
-.\.venv\Scripts\python.exe -m ruff check src tests
+.\.venv\Scripts\python.exe -m ruff check src tests scripts\release_tool.py scripts\release_builders.py scripts\release_artifacts.py scripts\desktop_bundle_smoke.py scripts\ci_packaging_smoke.py
 ```
 
 執行快速無硬體測試（排除指定 Windows Wrapper 和 Release Acceptance Contract Tests）：

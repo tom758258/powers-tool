@@ -227,8 +227,11 @@ Build the shared CLI, WebUI Launcher, and private Desktop Host bundle:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_bundle.ps1
 ```
 
-**Windows prerequisite:** The Launcher uses Tkinter; the build script checks that
-Python has a working Tcl/Tk runtime before PyInstaller starts.
+**Windows prerequisite:** The Launcher uses Tkinter; the build checks that
+Python has a working Tcl/Tk runtime before PyInstaller starts. The four
+PowerShell build/acceptance entry points keep their parameters and delegate to
+shared Python builders (`scripts/release_tool.py` and its modules), so ordinary
+builds, CI packaging smoke, and formal acceptance use one implementation.
 
 Shared output:
 
@@ -293,7 +296,10 @@ release\<version>\checksums.txt
 ```
 
 The ZIP has one `powers-tool-<version>\` root with shared `_internal`;
-`checksums.txt` covers only the ZIP, wheel, and sdist.
+`checksums.txt` covers only the ZIP, wheel, and sdist. The Release Builder
+builds wheel, sdist, and Desktop from one source snapshot. An existing
+`release\<version>\` directory is never overwritten or deleted; move or remove
+it yourself before rebuilding the same version.
 
 ### Formal release acceptance
 
@@ -303,12 +309,28 @@ Run formal no-hardware Release Acceptance on a **clean, committed, unchanged HEA
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-acceptance.ps1
 ```
 
-Acceptance uses the existing `.venv` and checks `uv.lock`. It:
+Acceptance uses the existing `.venv`, verifies it matches `uv.lock` without
+changing the environment, and checks the Windows x64 tools and every version
+declaration. It:
 
-- runs the complete no-hardware suite once and builds the release once;
-- validates the wheel, sdist, Desktop ZIP and three SHA-256 hashes;
-- installs the final wheel and sdist in separate clean environments, checks bundled Help in both, and checks every sdist console entry point;
-- runs CLI smoke for all Product-active models, deeper capability-representative workflows, and simulator `PlanOnly`.
+- runs the complete no-hardware suite once, then builds the release once from a
+  snapshot of the accepted commit, with intermediates inside the run directory;
+- validates the wheel, sdist, Desktop ZIP layout, metadata, licenses, and the
+  SHA-256 hashes of all four release files;
+- installs the final wheel and sdist in separate clean environments using the
+  locked dependency versions, and checks packages, load location, bundled Help,
+  and every console entry point in both;
+- extracts this run's ZIP and smokes the packaged CLI version/Help/User Guide,
+  Manifest, a representative simulator command, the Launcher version, the
+  simulate Worker, and the Desktop Host loopback contract;
+- runs CLI smoke for all Product-active models, deeper capability-representative
+  workflows, and simulator `PlanOnly`, then re-verifies HEAD, the worktree, and
+  the four file hashes.
+
+Any failed stage stops the handoff and later stages are recorded as `NOT RUN`.
+The report records each stage, the full-suite result, and the four SHA-256
+hashes; the manual workflow copies only those verified original files and
+re-verifies them after copying and again after the Draft job downloads them.
 
 Add another deep representative only for a new capability family or hardware structure. Reports (`report.json`, `summary.md`) are stored under the ignored output root; a custom `-OutputRoot` must stay inside `.tmp_tests/`.
 
@@ -337,7 +359,7 @@ Run focused component tests during development:
 Run CI's Ruff check:
 
 ```powershell
-.\.venv\Scripts\python.exe -m ruff check src tests
+.\.venv\Scripts\python.exe -m ruff check src tests scripts\release_tool.py scripts\release_builders.py scripts\release_artifacts.py scripts\desktop_bundle_smoke.py scripts\ci_packaging_smoke.py
 ```
 
 Run the fast no-hardware suite (excluding Windows wrapper and release-acceptance
