@@ -857,32 +857,41 @@ def _is_number(value):
 def _is_exact_full_command(record):
     """The recorded full-suite command must be the fixed sequence exactly.
 
-    Only two parts may vary: the interpreter path (recorded separately
-    by the runner, so paths containing spaces stay unambiguous) and
-    this run's ``--basetemp <run>/pytest-no-hardware`` directory,
-    where the run directory is the ``r_<8 hex>`` folder acceptance
+    Only two parts may vary: the interpreter path and this run's
+    ``--basetemp <run>/pytest-no-hardware`` directory, both recorded
+    separately by the runner so paths containing spaces stay
+    unambiguous. The recorded command must equal the interpreter, the
+    fixed sequence and ``--basetemp <recorded basetemp>`` exactly, and
+    the basetemp must end in the ``r_<8 hex>`` run folder acceptance
     creates. Extra selection arguments such as ``-k`` or ``--ignore``
-    anywhere in the sequence therefore fail the exact prefix match.
+    anywhere -- including hidden inside the basetemp segment -- therefore
+    break the exact match.
     """
     command = record.get("command")
     interpreter = record.get("interpreter")
-    if not isinstance(command, str) or not isinstance(interpreter, str):
+    basetemp = record.get("basetemp")
+    if (
+        not isinstance(command, str)
+        or not isinstance(interpreter, str)
+        or not isinstance(basetemp, str)
+        or not basetemp
+    ):
         return False
     basename = re.split(r"[/\\]", interpreter)[-1]
     if not re.fullmatch(r"python(\d+(\.\d+)?)?(\.exe)?", basename, re.IGNORECASE):
         return False
-    prefix = (
+    if not re.search(
+        r"(?:^|[/\\])r_[0-9a-f]{8}[/\\]pytest-no-hardware$", basetemp
+    ):
+        return False
+    expected = (
         interpreter
         + " "
         + " ".join(FULL_TEST_COMMAND)
         + " --basetemp "
+        + basetemp
     )
-    if not command.startswith(prefix):
-        return False
-    basetemp = command[len(prefix) :]
-    return bool(
-        re.search(r"(?:^|[/\\])r_[0-9a-f]{8}[/\\]pytest-no-hardware$", basetemp)
-    )
+    return command == expected
 
 
 def validate_report(report, version, commit):

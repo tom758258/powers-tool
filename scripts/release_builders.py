@@ -228,6 +228,15 @@ class Runner:
                     "command": " ".join(argv),
                     "working_directory": self._report_path(cwd),
                     "interpreter": argv[0] if python else "",
+                    # Recorded separately like the interpreter so report
+                    # validation can match the exact argv value even when
+                    # the path contains spaces.
+                    "basetemp": (
+                        argv[argv.index("--basetemp") + 1]
+                        if "--basetemp" in argv
+                        and argv.index("--basetemp") + 1 < len(argv)
+                        else ""
+                    ),
                     "python_version": self.python_version if python else None,
                     "exit_code": code,
                     "duration_ms": int(round((time.monotonic() - started) * 1000)),

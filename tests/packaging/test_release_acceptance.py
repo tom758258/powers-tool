@@ -583,6 +583,11 @@ def test_acceptance_report_and_staging(source_repo, monkeypatch, failure, failed
                     "interpreter": (
                         str(args[0]) if kwargs.get("python") and args else ""
                     ),
+                    "basetemp": (
+                        str(args[args.index("--basetemp") + 1])
+                        if "--basetemp" in args
+                        else ""
+                    ),
                     "python_version": None,
                     "exit_code": 0,
                     "duration_ms": 1,
@@ -830,6 +835,11 @@ def _valid_report(commit, hashes):
                     else name
                 ),
                 "interpreter": "python" if name == "pytest-full-no-hardware" else "",
+                "basetemp": (
+                    "run/r_0123abcd/pytest-no-hardware"
+                    if name == "pytest-full-no-hardware"
+                    else ""
+                ),
                 "exit_code": 0,
                 "duration_ms": 1,
             }
@@ -906,6 +916,7 @@ def test_ordinary_snapshot_includes_untracked_source_but_not_ignored(source_repo
                 + " ".join(tool.FULL_TEST_COMMAND)
                 + " --basetemp run/r_0123abcd/pytest-no-hardware",
                 "interpreter": "python",
+                "basetemp": "run/r_0123abcd/pytest-no-hardware",
                 "exit_code": 0,
                 "duration_ms": 1,
             }
@@ -945,6 +956,29 @@ def test_ordinary_snapshot_includes_untracked_source_but_not_ignored(source_repo
             for command in report["commands"]
             if command["name"] == "pytest-full-no-hardware"
         ],
+        # Extra selection arguments hidden inside the basetemp segment
+        # must not pass: --basetemp would only consume "run" literally.
+        lambda report: [
+            command.update(
+                command=command["command"].replace(
+                    "--basetemp run/r_0123abcd/pytest-no-hardware",
+                    "--basetemp run -k reviewer_subset"
+                    "/r_0123abcd/pytest-no-hardware",
+                )
+            )
+            for command in report["commands"]
+            if command["name"] == "pytest-full-no-hardware"
+        ],
+        lambda report: [
+            command.pop("basetemp")
+            for command in report["commands"]
+            if command["name"] == "pytest-full-no-hardware"
+        ],
+        lambda report: [
+            command.update(basetemp="elsewhere/pytest-no-hardware")
+            for command in report["commands"]
+            if command["name"] == "pytest-full-no-hardware"
+        ],
         lambda report: report["pytest"].update(duration_seconds=float("inf")),
         lambda report: report["commands"][0].update(duration_ms=float("inf")),
         lambda report: [
@@ -974,12 +1008,16 @@ def test_validate_report_accepts_windows_full_command_shape():
     for command in report["commands"]:
         if command["name"] == "pytest-full-no-hardware":
             command["interpreter"] = interpreter
+            command["basetemp"] = (
+                r"C:\repo with spaces\.tmp_tests\acceptance\r_0123abcd"
+                r"\pytest-no-hardware"
+            )
             command["command"] = (
                 interpreter
                 + " "
                 + " ".join(tool.FULL_TEST_COMMAND)
-                + r" --basetemp C:\repo\.tmp_tests\acceptance\r_0123abcd"
-                r"\pytest-no-hardware"
+                + " --basetemp "
+                + command["basetemp"]
             )
     assert tool.validate_report(report, "4.0.0", "a" * 40) == hashes
 
