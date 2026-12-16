@@ -578,7 +578,11 @@ def test_acceptance_report_and_staging(source_repo, monkeypatch, failure, failed
                     "name": name,
                     "command": " ".join(str(arg) for arg in args),
                     "working_directory": ".",
-                    "interpreter": "",
+                    # Mirror the real Runner: python commands record
+                    # the interpreter path separately.
+                    "interpreter": (
+                        str(args[0]) if kwargs.get("python") and args else ""
+                    ),
                     "python_version": None,
                     "exit_code": 0,
                     "duration_ms": 1,
@@ -821,10 +825,11 @@ def _valid_report(commit, hashes):
                 "command": (
                     "python "
                     + " ".join(tool.FULL_TEST_COMMAND)
-                    + " --basetemp run/pytest-no-hardware"
+                    + " --basetemp run/r_0123abcd/pytest-no-hardware"
                     if name == "pytest-full-no-hardware"
                     else name
                 ),
+                "interpreter": "python" if name == "pytest-full-no-hardware" else "",
                 "exit_code": 0,
                 "duration_ms": 1,
             }
@@ -899,7 +904,8 @@ def test_ordinary_snapshot_includes_untracked_source_but_not_ignored(source_repo
                 "name": "pytest-full-no-hardware",
                 "command": "python "
                 + " ".join(tool.FULL_TEST_COMMAND)
-                + " --basetemp run/pytest-no-hardware",
+                + " --basetemp run/r_0123abcd/pytest-no-hardware",
+                "interpreter": "python",
                 "exit_code": 0,
                 "duration_ms": 1,
             }
@@ -909,6 +915,38 @@ def test_ordinary_snapshot_includes_untracked_source_but_not_ignored(source_repo
             for command in report["commands"]
             if command["name"] == "pytest-full-no-hardware"
         ],
+        # The fixed command plus extra selection arguments still narrows
+        # the suite, so substring containment must not accept it.
+        lambda report: [
+            command.update(
+                command=command["command"].replace(
+                    " --basetemp", " -k reviewer_subset --basetemp"
+                )
+            )
+            for command in report["commands"]
+            if command["name"] == "pytest-full-no-hardware"
+        ],
+        lambda report: [
+            command.update(
+                command=command["command"].replace(
+                    " --basetemp", " --ignore=tests/core --basetemp"
+                )
+            )
+            for command in report["commands"]
+            if command["name"] == "pytest-full-no-hardware"
+        ],
+        lambda report: [
+            command.update(
+                command=command["command"].replace(
+                    "run/r_0123abcd/pytest-no-hardware",
+                    "elsewhere/pytest-no-hardware",
+                )
+            )
+            for command in report["commands"]
+            if command["name"] == "pytest-full-no-hardware"
+        ],
+        lambda report: report["pytest"].update(duration_seconds=float("inf")),
+        lambda report: report["commands"][0].update(duration_ms=float("inf")),
         lambda report: [
             command.update(exit_code=False) for command in report["commands"][:1]
         ],
@@ -924,6 +962,26 @@ def test_validate_report_rejects_malformed_success_report(mutate):
     mutate(report)
     with pytest.raises(RuntimeError):
         tool.validate_report(report, "4.0.0", "a" * 40)
+
+
+def test_validate_report_accepts_windows_full_command_shape():
+    # The real recorded command carries the .venv interpreter path and
+    # this run's basetemp with Windows separators; exact validation
+    # must still accept that shape.
+    hashes = {name: "0" * 64 for name in release_names("4.0.0")}
+    report = _valid_report("a" * 40, hashes)
+    interpreter = r"C:\repo\.venv\Scripts\python.exe"
+    for command in report["commands"]:
+        if command["name"] == "pytest-full-no-hardware":
+            command["interpreter"] = interpreter
+            command["command"] = (
+                interpreter
+                + " "
+                + " ".join(tool.FULL_TEST_COMMAND)
+                + r" --basetemp C:\repo\.tmp_tests\acceptance\r_0123abcd"
+                r"\pytest-no-hardware"
+            )
+    assert tool.validate_report(report, "4.0.0", "a" * 40) == hashes
 
 
 def test_stage_copy_failure_leaves_no_partial_destination(source_repo, monkeypatch):

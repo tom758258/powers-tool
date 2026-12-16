@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -850,7 +851,38 @@ def acceptance(output_root, requested_version=None):
 
 
 def _is_number(value):
-    return type(value) in (int, float) and value >= 0
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+def _is_exact_full_command(record):
+    """The recorded full-suite command must be the fixed sequence exactly.
+
+    Only two parts may vary: the interpreter path (recorded separately
+    by the runner, so paths containing spaces stay unambiguous) and
+    this run's ``--basetemp <run>/pytest-no-hardware`` directory,
+    where the run directory is the ``r_<8 hex>`` folder acceptance
+    creates. Extra selection arguments such as ``-k`` or ``--ignore``
+    anywhere in the sequence therefore fail the exact prefix match.
+    """
+    command = record.get("command")
+    interpreter = record.get("interpreter")
+    if not isinstance(command, str) or not isinstance(interpreter, str):
+        return False
+    basename = re.split(r"[/\\]", interpreter)[-1]
+    if not re.fullmatch(r"python(\d+(\.\d+)?)?(\.exe)?", basename, re.IGNORECASE):
+        return False
+    prefix = (
+        interpreter
+        + " "
+        + " ".join(FULL_TEST_COMMAND)
+        + " --basetemp "
+    )
+    if not command.startswith(prefix):
+        return False
+    basetemp = command[len(prefix) :]
+    return bool(
+        re.search(r"(?:^|[/\\])r_[0-9a-f]{8}[/\\]pytest-no-hardware$", basetemp)
+    )
 
 
 def validate_report(report, version, commit):
@@ -960,11 +992,7 @@ def validate_report(report, version, commit):
         command for command in commands if command["name"] == "pytest-full-no-hardware"
     ]
     require(
-        len(full_runs) == 1
-        and isinstance(full_runs[0].get("command"), str)
-        and " ".join(FULL_TEST_COMMAND) in full_runs[0]["command"]
-        and full_runs[0]["command"].rstrip().endswith("pytest-no-hardware")
-        and "--basetemp" in full_runs[0]["command"],
+        len(full_runs) == 1 and _is_exact_full_command(full_runs[0]),
         "Acceptance commands must record exactly one fixed full test run",
     )
     for field, names in required_checks(version).items():
