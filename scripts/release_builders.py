@@ -520,8 +520,23 @@ def snapshot(destination, commit=None):
                     ) as output:
                         shutil.copyfileobj(source, output)
         return destination
+    # Ordinary local builds snapshot the working tree as the old
+    # PowerShell builder saw it: tracked files plus untracked files that
+    # .gitignore does not exclude (so a new source module is packaged,
+    # while .env, caches and build outputs stay out). Formal acceptance
+    # passes a commit above and never takes this path.
     names = subprocess.check_output(
-        ["git", "-C", str(ROOT), "ls-files", "-z"], env=clean_env()
+        [
+            "git",
+            "-C",
+            str(ROOT),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+        env=clean_env(),
     ).decode("utf-8").split("\0")
     for name in filter(None, names):
         source = ROOT / name
@@ -574,6 +589,52 @@ def _validate_distribution_metadata(internal, version):
         f"Version: {version}, found Name: {metadata.get('Name')!r} "
         f"Version: {metadata.get('Version')!r}",
     )
+
+
+BUNDLE_ROOT_ENTRIES = {
+    "powers-tool.exe",
+    "powers-tool-webui-launcher.exe",
+    "powers-tool-webui-host.exe",
+    "_internal",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt",
+    "third_party",
+}
+
+
+def validate_bundle_directory(bundle, version=None):
+    """Require the exact standalone Bundle root before any Desktop merge.
+
+    The merged Desktop/ZIP root legitimately carries extra Electron
+    entries, so only this pre-merge check can reject stray files the
+    Bundle build produced. It runs in the shared builder, so ordinary
+    bundle/desktop/release builds, CI packaging smoke and formal
+    acceptance all get the same exact-root contract the baseline
+    inspector applied to dist/powers-tool.
+    """
+    bundle = Path(bundle)
+    require(bundle.is_dir(), f"Shared bundle directory does not exist: {bundle}")
+    entries = {path.name for path in bundle.iterdir()}
+    require(
+        entries == BUNDLE_ROOT_ENTRIES,
+        "Shared bundle root entries must be exactly "
+        f"{sorted(BUNDLE_ROOT_ENTRIES)!r}, found {sorted(entries)!r}",
+    )
+    for name in BUNDLE_ROOT_ENTRIES - {"_internal", "third_party"}:
+        require((bundle / name).is_file(), f"Bundle entry is not a file: {name}")
+    require((bundle / "_internal").is_dir(), "Bundle _internal is not a directory")
+    require((bundle / "third_party").is_dir(), "Bundle third_party is not a directory")
+    for notice in LICENSE_NOTICES:
+        require((bundle / notice).is_file(), f"Missing bundled license notice: {notice}")
+    internal = [
+        path
+        for path in bundle.rglob("*")
+        if path.is_dir() and path.name.casefold() == "_internal"
+    ]
+    require(len(internal) == 1, "Bundle must contain exactly one _internal directory")
+    if version is None:
+        version = version_of()
+    _validate_distribution_metadata(bundle / "_internal", version)
 
 
 def build_bundle(
@@ -659,7 +720,7 @@ def build_bundle(
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / notice, target)
         require(target.is_file(), f"License notice was not copied into the bundle: {target}")
-    _validate_distribution_metadata(bundle / "_internal", version_of(source))
+    validate_bundle_directory(bundle, version_of(source))
     return bundle
 
 
@@ -789,6 +850,12 @@ def build_desktop(
         )
     else:
         bundle_builder(dist_root, build_root, source, invoke=invoke)
+
+    # Exact standalone Bundle root, checked before the Desktop merge
+    # (and before npm) so stray Bundle files cannot slip into the ZIP
+    # under the merged root's subset checks.
+    require(shared_bundle.is_dir(), f"Shared Windows bundle not found: {shared_bundle}")
+    validate_bundle_directory(shared_bundle, version_of(source))
 
     invoke("npm-ci", *npm_command("ci"), cwd=desktop_root)
     invoke("npm-check", *npm_command("run", "check"), cwd=desktop_root)

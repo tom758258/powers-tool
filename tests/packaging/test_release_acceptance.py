@@ -117,8 +117,10 @@ def source_repo(tmp_path, monkeypatch):
     return root
 
 
-def make_bundle_files(bundle: Path) -> None:
+def make_bundle_files(bundle: Path, *, desktop: bool = True) -> None:
     for relative in REQUIRED_BUNDLE_FILES:
+        if not desktop and relative == "Powers Tool.exe":
+            continue
         path = bundle / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"fixture")
@@ -128,8 +130,9 @@ def make_bundle_files(bundle: Path) -> None:
         "Metadata-Version: 2.1\nName: powers-tool\nVersion: 4.0.0\n",
         encoding="utf-8",
     )
-    (bundle / "resources").mkdir(parents=True, exist_ok=True)
-    (bundle / "resources/app.asar").write_bytes(b"app")
+    if desktop:
+        (bundle / "resources").mkdir(parents=True, exist_ok=True)
+        (bundle / "resources/app.asar").write_bytes(b"app")
 
 
 DISTRIBUTION_METADATA = (
@@ -273,7 +276,7 @@ def test_desktop_builder_merges_shared_bundle_and_validates_layout(source_repo):
 
     def bundle_builder(dist, work, source, *, invoke):
         calls.append(("bundle", dist, work, source))
-        make_bundle_files(source / "dist/powers-tool")
+        make_bundle_files(source / "dist/powers-tool", desktop=False)
 
     def invoke(name, *args, **kwargs):
         calls.append((name, args, kwargs.get("cwd")))
@@ -377,11 +380,14 @@ def test_desktop_builder_stops_when_npm_step_fails(source_repo):
         calls.append(name)
         raise RuntimeError("npm failed")
 
+    def bundle_builder(dist, work, source, *, invoke):
+        make_bundle_files(source / "dist/powers-tool", desktop=False)
+
     with pytest.raises(RuntimeError, match="npm failed"):
         builders.build_desktop(
             invoke=invoke,
             require_windows=False,
-            bundle_builder=lambda *args, **kwargs: None,
+            bundle_builder=bundle_builder,
         )
     assert calls == ["npm-ci"]
 
@@ -756,6 +762,206 @@ def test_acceptance_report_and_staging(source_repo, monkeypatch, failure, failed
         write_checksums(destination, "4.0.0")
         with pytest.raises(ValueError):
             tool.verify_accepted(destination, report_path, "4.0.0", commit)
+
+
+def _valid_report(commit, hashes):
+    report = {
+        "schema_version": 1,
+        "kind": "powers-tool-release-acceptance",
+        "ok": True,
+        "acceptance_mode": "committed-clean-head",
+        "full_acceptance_completed": True,
+        "source_commit": commit,
+        "source_branch": "main",
+        "project_version": "4.0.0",
+        "distribution_name": "powers-tool",
+        "python": {
+            "requested_interpreter": ".venv\\Scripts\\python.exe",
+            "resolved_interpreter": "python",
+            "actual_version": "3.13.0 fixture",
+            "actual_major": 3,
+            "actual_minor": 13,
+        },
+        "initial_worktree_status": [],
+        "final_worktree_status": [],
+        "failed_step": None,
+        "failure_message": None,
+        "hardware_touched": False,
+        "support_metadata_changed": False,
+        "evidence_changed": False,
+        "repository_renamed": False,
+        "stages": [
+            {
+                "name": name,
+                "status": "PASS",
+                "exit_code": 0,
+                "duration_seconds": 1.0,
+            }
+            for name in tool.STAGES[:-1]
+        ]
+        + [
+            {
+                "name": "draft-release",
+                "status": "NOT RUN",
+                "exit_code": None,
+                "duration_seconds": None,
+            }
+        ],
+        "pytest": {
+            "command": "python "
+            + " ".join(tool.FULL_TEST_COMMAND)
+            + " --basetemp <run>/pytest-no-hardware",
+            "status": "PASS",
+            "exit_code": 0,
+            "duration_seconds": 12.0,
+        },
+        "commands": [
+            {
+                "name": name,
+                "command": (
+                    "python "
+                    + " ".join(tool.FULL_TEST_COMMAND)
+                    + " --basetemp run/pytest-no-hardware"
+                    if name == "pytest-full-no-hardware"
+                    else name
+                ),
+                "exit_code": 0,
+                "duration_ms": 1,
+            }
+            for name in sorted(tool.REQUIRED_COMMANDS)
+        ],
+        "build_artifacts": [
+            f"artifacts/release/4.0.0/{name}" for name in release_names("4.0.0")
+        ],
+        "artifact_hashes": hashes,
+    }
+    for field, names in tool.required_checks("4.0.0").items():
+        report[field] = [{"name": name, "passed": True} for name in sorted(names)]
+    return report
+
+
+def test_desktop_builder_rejects_extra_bundle_root_file_before_merge(source_repo):
+    root = source_repo
+    calls = []
+
+    def bundle_builder(dist, work, source, *, invoke):
+        make_bundle_files(source / "dist/powers-tool", desktop=False)
+        (source / "dist/powers-tool/extra.txt").write_text("extra", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="exactly"):
+        builders.build_desktop(
+            invoke=lambda name, *args, **kwargs: calls.append(name),
+            require_windows=False,
+            bundle_builder=bundle_builder,
+        )
+    # Rejected before npm and before any merge into a Desktop directory.
+    assert calls == []
+    assert not (root / "dist/desktop/win-unpacked/extra.txt").exists()
+
+
+def test_ordinary_snapshot_includes_untracked_source_but_not_ignored(source_repo):
+    root = source_repo
+    module = root / "src/powers_tool_core/new_module.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    exclude = root / ".git/info/exclude"
+    exclude.write_text(exclude.read_text(encoding="utf-8") + ".env\n", encoding="utf-8")
+
+    snapshot = builders.snapshot(root / ".tmp_tests/ordinary-snapshot")
+    assert (snapshot / "src/powers_tool_core/new_module.py").is_file()
+    assert not (snapshot / ".env").exists()
+
+    commit = builders.git("rev-parse", "HEAD")
+    committed = builders.snapshot(root / ".tmp_tests/committed-snapshot", commit=commit)
+    assert not (committed / "src/powers_tool_core/new_module.py").exists()
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda report: report.update(schema_version=True),
+        lambda report: report.update(ok=1),
+        lambda report: report.update(full_acceptance_completed=1),
+        lambda report: report.update(hardware_touched=0),
+        lambda report: report.pop("failed_step"),
+        lambda report: report.pop("failure_message"),
+        lambda report: report.update(failed_step="tests"),
+        lambda report: report["pytest"].update(
+            command="python -m pytest tests/packaging -q"
+        ),
+        lambda report: report["pytest"].pop("duration_seconds"),
+        lambda report: report["pytest"].update(duration_seconds=True),
+        lambda report: report["pytest"].update(exit_code=False),
+        lambda report: report["pytest"].update(status="FAIL"),
+        lambda report: report["commands"].append(
+            {
+                "name": "pytest-full-no-hardware",
+                "command": "python "
+                + " ".join(tool.FULL_TEST_COMMAND)
+                + " --basetemp run/pytest-no-hardware",
+                "exit_code": 0,
+                "duration_ms": 1,
+            }
+        ),
+        lambda report: [
+            command.update(command="python -m pytest tests/packaging -q")
+            for command in report["commands"]
+            if command["name"] == "pytest-full-no-hardware"
+        ],
+        lambda report: [
+            command.update(exit_code=False) for command in report["commands"][:1]
+        ],
+        lambda report: report["stages"][0].update(duration_seconds=None),
+        lambda report: report["stages"][0].update(exit_code=False),
+        lambda report: report.update(artifact_hashes={"x": "0" * 64}),
+    ],
+)
+def test_validate_report_rejects_malformed_success_report(mutate):
+    hashes = {name: "0" * 64 for name in release_names("4.0.0")}
+    report = _valid_report("a" * 40, hashes)
+    assert tool.validate_report(report, "4.0.0", "a" * 40) == hashes
+    mutate(report)
+    with pytest.raises(RuntimeError):
+        tool.validate_report(report, "4.0.0", "a" * 40)
+
+
+def test_stage_copy_failure_leaves_no_partial_destination(source_repo, monkeypatch):
+    root = source_repo
+    commit = builders.clean_head()
+    run = root / ".tmp_tests/acceptance/run1"
+    artifacts = run / "artifacts/release/4.0.0"
+    artifacts.mkdir(parents=True)
+    for name in release_names("4.0.0")[:-1]:
+        (artifacts / name).write_bytes(name.encode("utf-8"))
+    hashes = write_checksums(artifacts, "4.0.0")
+    (run / "report.json").write_text(
+        json.dumps(_valid_report(commit, hashes)), encoding="utf-8"
+    )
+    (run / "summary.md").write_text("summary\n", encoding="utf-8")
+    destination = root / ".tmp_tests/staged"
+
+    real_copy2 = shutil.copy2
+    attempts = {"count": 0}
+
+    def flaky_copy2(source, target):
+        attempts["count"] += 1
+        if attempts["count"] == 2:
+            raise OSError("injected copy failure")
+        return real_copy2(source, target)
+
+    monkeypatch.setattr(tool.shutil, "copy2", flaky_copy2)
+    with pytest.raises(OSError, match="injected copy failure"):
+        tool.stage(root / ".tmp_tests/acceptance", destination, "4.0.0", commit)
+    assert not destination.exists()
+    assert list(destination.parent.glob(".staged.stage-*")) == []
+
+    monkeypatch.setattr(tool.shutil, "copy2", real_copy2)
+    tool.stage(root / ".tmp_tests/acceptance", destination, "4.0.0", commit)
+    assert {path.name for path in destination.iterdir()} == set(release_names("4.0.0"))
+    tool.verify_accepted(destination, run / "report.json", "4.0.0", commit)
+    with pytest.raises(RuntimeError, match="already exists"):
+        tool.stage(root / ".tmp_tests/acceptance", destination, "4.0.0", commit)
 
 
 def test_powershell_entries_are_thin_wrappers():

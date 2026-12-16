@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -38,6 +39,7 @@ from release_builders import (
     check_versions,
     clean_head,
     git,
+    linked,
     npm_command,
     output_path,
     powershell,
@@ -847,59 +849,123 @@ def acceptance(output_root, requested_version=None):
     return work
 
 
+def _is_number(value):
+    return type(value) in (int, float) and value >= 0
+
+
 def validate_report(report, version, commit):
+    """Strictly validate a successful schema v1 acceptance report.
+
+    Types are checked exactly (JSON true is not schema 1, 1 is not a
+    boolean success, a missing failure field is not a null one), and
+    the fixed full-suite run must be recorded exactly once with its
+    exact command, passing result and duration. This restores the
+    baseline workflow checks the shared Python handoff replaced.
+    """
     require(isinstance(report, dict), "Invalid acceptance report object")
     require(
-        all(
-            report.get(key) == value
-            for key, value in {
-                "schema_version": 1,
-                "kind": "powers-tool-release-acceptance",
-                "ok": True,
-                "acceptance_mode": "committed-clean-head",
-                "full_acceptance_completed": True,
-                "source_commit": commit,
-                "project_version": version,
-                "distribution_name": "powers-tool",
-                "initial_worktree_status": [],
-                "final_worktree_status": [],
-                "failed_step": None,
-                "failure_message": None,
-                "hardware_touched": False,
-            }.items()
-        ),
+        type(report.get("schema_version")) is int
+        and report["schema_version"] == 1,
+        "Unsupported report schema",
+    )
+    require(
+        report.get("ok") is True
+        and report.get("full_acceptance_completed") is True,
+        "Full acceptance did not succeed",
+    )
+    require(
+        report.get("kind") == "powers-tool-release-acceptance"
+        and report.get("acceptance_mode") == "committed-clean-head"
+        and report.get("distribution_name") == "powers-tool"
+        and report.get("project_version") == version
+        and report.get("source_commit") == commit
+        and isinstance(report.get("source_branch"), str)
+        and bool(report["source_branch"]),
         "Acceptance report does not pass for this version and commit",
+    )
+    for field in ("initial_worktree_status", "final_worktree_status"):
+        require(report.get(field) == [], f"Missing or dirty {field}")
+    for field in ("failed_step", "failure_message"):
+        require(
+            field in report and report[field] is None,
+            f"Acceptance failure field missing or set: {field}",
+        )
+    require(
+        report.get("hardware_touched") is False
+        and report.get("support_metadata_changed") is False
+        and report.get("evidence_changed") is False
+        and report.get("repository_renamed") is False,
+        "Acceptance report records a forbidden side effect",
+    )
+    python = report.get("python")
+    require(
+        isinstance(python, dict)
+        and isinstance(python.get("actual_version"), str)
+        and bool(python["actual_version"])
+        and type(python.get("actual_major")) is int
+        and type(python.get("actual_minor")) is int,
+        "Acceptance report Python metadata missing or invalid",
     )
     stages = report.get("stages")
     require(
         isinstance(stages, list)
-        and [(item.get("name"), item.get("status"), item.get("exit_code")) for item in stages]
-        == [(name, "PASS", 0) for name in STAGES[:-1]]
-        + [("draft-release", "NOT RUN", None)],
+        and all(isinstance(item, dict) for item in stages)
+        and [(item.get("name"), item.get("status")) for item in stages]
+        == [(name, "PASS") for name in STAGES[:-1]]
+        + [("draft-release", "NOT RUN")],
         "Acceptance stages incomplete",
     )
     require(
         all(
-            isinstance(item.get("duration_seconds"), (int, float))
+            type(item.get("exit_code")) is int
+            and item["exit_code"] == 0
+            and _is_number(item.get("duration_seconds"))
             for item in stages[:-1]
-        ),
-        "Acceptance stage durations missing",
+        )
+        and stages[-1].get("exit_code") is None
+        and stages[-1].get("duration_seconds") is None,
+        "Acceptance stage exit codes or durations invalid",
     )
-    pytest_result = report.get("pytest") or {}
+    pytest_result = report.get("pytest")
+    expected_pytest_command = (
+        "python "
+        + " ".join(FULL_TEST_COMMAND)
+        + " --basetemp <run>/pytest-no-hardware"
+    )
     require(
-        pytest_result.get("status") == "PASS" and pytest_result.get("exit_code") == 0,
-        "Acceptance report does not record a passing full test run",
+        isinstance(pytest_result, dict)
+        and pytest_result.get("command") == expected_pytest_command
+        and pytest_result.get("status") == "PASS"
+        and type(pytest_result.get("exit_code")) is int
+        and pytest_result["exit_code"] == 0
+        and _is_number(pytest_result.get("duration_seconds")),
+        "Acceptance report does not record exactly the fixed full test run",
     )
     commands = report.get("commands")
     require(
         isinstance(commands, list)
         and commands
         and all(
-            isinstance(command, dict) and command.get("exit_code") == 0
+            isinstance(command, dict)
+            and isinstance(command.get("name"), str)
+            and type(command.get("exit_code")) is int
+            and command["exit_code"] == 0
+            and _is_number(command.get("duration_ms"))
             for command in commands
         )
-        and REQUIRED_COMMANDS <= {command.get("name") for command in commands},
-        "Incomplete acceptance commands",
+        and REQUIRED_COMMANDS <= {command["name"] for command in commands},
+        "Incomplete or invalid acceptance commands",
+    )
+    full_runs = [
+        command for command in commands if command["name"] == "pytest-full-no-hardware"
+    ]
+    require(
+        len(full_runs) == 1
+        and isinstance(full_runs[0].get("command"), str)
+        and " ".join(FULL_TEST_COMMAND) in full_runs[0]["command"]
+        and full_runs[0]["command"].rstrip().endswith("pytest-no-hardware")
+        and "--basetemp" in full_runs[0]["command"],
+        "Acceptance commands must record exactly one fixed full test run",
     )
     for field, names in required_checks(version).items():
         recorded = report.get(field)
@@ -920,8 +986,14 @@ def validate_report(report, version, commit):
     )
     hashes = report.get("artifact_hashes")
     require(
-        isinstance(hashes, dict) and set(hashes) == set(release_names(version)),
-        "Missing accepted artifact hashes",
+        isinstance(hashes, dict)
+        and set(hashes) == set(release_names(version))
+        and all(
+            isinstance(digest, str)
+            and re.fullmatch(r"[0-9a-f]{64}", digest)
+            for digest in hashes.values()
+        ),
+        "Missing or invalid accepted artifact hashes",
     )
     return hashes
 
@@ -938,7 +1010,13 @@ def verify_accepted(directory, report_path, version, commit):
 
 
 def stage(output_root, destination, version, commit):
-    """Copy only the original artifacts of the single passed acceptance run."""
+    """Copy only the original artifacts of the single passed acceptance run.
+
+    Files land in a temporary sibling directory first and are
+    re-verified there; the destination appears only through one
+    rename of the complete set, so a copy failure leaves no partial
+    destination and the same destination can be retried.
+    """
     root = output_path(output_root, TMP, allow_base=True)
     reports = list(root.glob("*/report.json"))
     require(len(reports) == 1, "Expected exactly one acceptance run report")
@@ -955,9 +1033,36 @@ def stage(output_root, destination, version, commit):
     )
     verify_assets(source, version, accepted_hashes=hashes)
     destination = output_path(destination)
-    destination.mkdir(parents=True, exist_ok=False)
-    for name in release_names(version):
-        shutil.copy2(source / name, destination / name)
+    require(
+        not destination.exists() and not linked(destination),
+        f"Stage destination already exists; refusing to overwrite: {destination}",
+    )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    require(
+        not linked(destination.parent),
+        f"Linked stage destination parent: {destination.parent}",
+    )
+    staging = destination.parent / f".{destination.name}.stage-{uuid4().hex[:8]}"
+    require(
+        not staging.exists() and not linked(staging),
+        f"Stage temporary path already exists: {staging}",
+    )
+    staging.mkdir(parents=False, exist_ok=False)
+    try:
+        for name in release_names(version):
+            shutil.copy2(source / name, staging / name)
+        verify_assets(staging, version, accepted_hashes=hashes)
+        require(
+            not destination.exists() and not linked(destination),
+            f"Stage destination already exists; refusing to overwrite: {destination}",
+        )
+        os.rename(staging, destination)
+    except BaseException:
+        # Remove only the temporary directory created above; its name
+        # and parent were just validated and it is not a link.
+        if staging.is_dir() and not linked(staging):
+            shutil.rmtree(staging, ignore_errors=True)
+        raise
     verify_assets(destination, version, accepted_hashes=hashes)
     return destination
 

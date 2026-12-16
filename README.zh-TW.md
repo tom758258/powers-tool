@@ -288,7 +288,9 @@ release\<version>\checksums.txt
 
 ZIP 含單一 `powers-tool-<version>\`，共用 `_internal`；`checksums.txt` 僅涵蓋
 ZIP、Wheel 與 Sdist。Release Builder 從同一份來源快照建置 Wheel、Sdist 與
-Desktop；既有 `release\<version>\` 目錄不會被覆寫或刪除，重建同版本前請自行
+Desktop。普通本機建置快照工作樹，包含未被 `.gitignore` 排除的未追蹤檔案，
+因此新增的來源模組會被打包；`.env` 與建置產物等被忽略檔案不會納入。正式
+驗收則只從已驗收 Commit 建置。既有 `release\<version>\` 目錄不會被覆寫或刪除，重建同版本前請自行
 搬移或移除。
 
 ### 正式 Release Acceptance

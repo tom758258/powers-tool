@@ -297,7 +297,11 @@ release\<version>\checksums.txt
 
 The ZIP has one `powers-tool-<version>\` root with shared `_internal`;
 `checksums.txt` covers only the ZIP, wheel, and sdist. The Release Builder
-builds wheel, sdist, and Desktop from one source snapshot. An existing
+builds wheel, sdist, and Desktop from one source snapshot. An ordinary local
+build snapshots the working tree, including untracked files that `.gitignore`
+does not exclude, so a newly added source module is packaged; ignored files
+such as `.env` and build outputs stay out. Formal acceptance instead builds
+only from the accepted commit. An existing
 `release\<version>\` directory is never overwritten or deleted; move or remove
 it yourself before rebuilding the same version.
 
