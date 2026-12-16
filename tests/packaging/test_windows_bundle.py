@@ -33,8 +33,9 @@ def test_shared_spec_has_three_onedir_executables_and_one_collect() -> None:
     assert "host_analysis = Analysis(" in text
     assert "host_pyz = PYZ(host_analysis.pure)" in text
     assert 'name="powers-tool-webui-host"' in text
+    assert 'parser.add_argument("--source-root", required=True)' in text
     assert (
-        'POWERS_ICON = REPO_ROOT / "desktop" / "assets" / "powers-icon.ico"'
+        'POWERS_ICON = source_root / "desktop" / "assets" / "powers-icon.ico"'
         in text
     )
     assert (
@@ -43,9 +44,11 @@ def test_shared_spec_has_three_onedir_executables_and_one_collect() -> None:
     )
     assert "datas=[*PROJECT_METADATA, *WEBUI_STATIC, *LAUNCHER_ICON_DATA]" in text
     assert text.count("datas=[*PROJECT_METADATA, *WEBUI_STATIC]") == 1
-    assert "CLI_HELP = collect_data_files(" in text
-    assert '"powers_tool_cli"' in text
-    assert 'includes=["help/*"]' in text
+    assert 'SRC_ROOT / "powers_tool_cli" / "help"' in text
+    assert '"powers_tool_cli/help"' in text
+    assert 'SRC_ROOT / "powers_tool_webui" / "static"' in text
+    assert '"powers_tool_webui/static"' in text
+    assert "collect_data_files" not in text
     assert "datas=[*PROJECT_METADATA, *CLI_HELP]" in text
     assert text.count("icon=str(POWERS_ICON)") == 2
     cli_exe = text[text.index("cli_exe = EXE(") : text.index("launcher_exe = EXE(")]
@@ -68,20 +71,15 @@ def test_shared_spec_has_three_onedir_executables_and_one_collect() -> None:
     assert "MERGE" not in text
 
 
-def test_windows_bundle_script_guards_tk_before_cleanup_and_pyinstaller() -> None:
+def test_windows_bundle_entry_delegates_to_python_builder() -> None:
     text = (ROOT / "scripts" / "build_windows_bundle.ps1").read_text(
         encoding="utf-8"
     )
-
-    assert "import tkinter as tk" in text
-    assert "root = tk.Tk()" in text
-    assert "Tkinter WebUI Launcher" in text
-    assert "Tcl/Tk runtime" in text
-
-    probe = text.index("& $Python -c $tkProbe")
-    cleanup = text.index("Remove-Item -LiteralPath $bundlePath")
-    pyinstaller = text.index("& $Python -m PyInstaller")
-    assert probe < cleanup < pyinstaller
+    assert '[string]$DistPath = "dist"' in text
+    assert " bundle " in text
+    assert "release_tool.py" in text
+    assert "PyInstaller" not in text
+    assert "tkinter" not in text
 
 
 def test_bundle_inspector_compares_the_complete_static_tree(tmp_path: Path) -> None:
@@ -146,4 +144,71 @@ def test_bundle_inspector_compares_the_complete_static_tree(tmp_path: Path) -> N
             source_static=source_static,
             source_cli_help=source_cli_help,
             expected_version="2.0.0",
+        )
+
+
+def test_bundle_inspector_desktop_root_mode(tmp_path: Path) -> None:
+    inspector = _load_inspector()
+    source_static = tmp_path / "source-static"
+    source_static.mkdir()
+    source_static.joinpath("index.html").write_text("index", encoding="utf-8")
+    source_cli_help = tmp_path / "source-cli-help"
+    source_cli_help.mkdir()
+    source_cli_help.joinpath("cli.html").write_text("cli", encoding="utf-8")
+
+    bundle = tmp_path / "desktop"
+    bundled_static = bundle / "_internal" / "powers_tool_webui" / "static"
+    bundled_static.mkdir(parents=True)
+    bundled_static.joinpath("index.html").write_text("index", encoding="utf-8")
+    bundled_cli_help = bundle / "_internal" / "powers_tool_cli" / "help"
+    bundled_cli_help.mkdir(parents=True)
+    bundled_cli_help.joinpath("cli.html").write_text("cli", encoding="utf-8")
+    for name in (
+        "Powers Tool.exe",
+        "powers-tool.exe",
+        "powers-tool-webui-launcher.exe",
+        "powers-tool-webui-host.exe",
+        "electron.dll",
+    ):
+        (bundle / name).write_bytes(b"")
+    (bundle / "resources").mkdir()
+    for relative_path in (
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt",
+        "third_party/licenses/zeroconf-COPYING",
+    ):
+        notice = bundle / relative_path
+        notice.parent.mkdir(parents=True, exist_ok=True)
+        notice.write_text("fixture license notice\n", encoding="utf-8")
+    metadata_dir = bundle / "_internal" / "powers_tool-4.0.0.dist-info"
+    metadata_dir.mkdir(parents=True)
+    (metadata_dir / "METADATA").write_text(
+        "Name: powers-tool\nVersion: 4.0.0\n", encoding="utf-8"
+    )
+
+    # The standalone bundle contract rejects Electron entries...
+    with pytest.raises(AssertionError, match="expected shared bundle root"):
+        inspector.inspect_bundle(
+            bundle,
+            source_static=source_static,
+            source_cli_help=source_cli_help,
+            expected_version="4.0.0",
+        )
+    # ...while Desktop root mode applies the same bundle checks to the
+    # extracted release directory.
+    inspector.inspect_bundle(
+        bundle,
+        source_static=source_static,
+        source_cli_help=source_cli_help,
+        expected_version="4.0.0",
+        desktop_root=True,
+    )
+    (bundle / "resources" / "backend").mkdir()
+    with pytest.raises(AssertionError):
+        inspector.inspect_bundle(
+            bundle,
+            source_static=source_static,
+            source_cli_help=source_cli_help,
+            expected_version="4.0.0",
+            desktop_root=True,
         )

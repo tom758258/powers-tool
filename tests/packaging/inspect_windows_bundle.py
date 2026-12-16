@@ -27,6 +27,7 @@ def inspect_bundle(
     source_static: Path,
     source_cli_help: Path,
     expected_version: str,
+    desktop_root: bool = False,
 ) -> None:
     if not bundle.is_dir():
         raise AssertionError(f"shared bundle directory does not exist: {bundle}")
@@ -39,10 +40,22 @@ def inspect_bundle(
         "THIRD_PARTY_NOTICES.txt",
         "third_party",
     }
-    assert root_entries == expected_root_entries, (
-        f"expected shared bundle root entries {sorted(expected_root_entries)!r}, "
-        f"found {sorted(root_entries)!r}"
-    )
+    if desktop_root:
+        # The extracted Desktop directory also carries the Electron
+        # executable, runtime files, and resources; the shared bundle
+        # entries must still all be present at the same root.
+        expected_root_entries |= {"Powers Tool.exe", "resources"}
+        assert expected_root_entries <= root_entries, (
+            f"expected Desktop root entries {sorted(expected_root_entries)!r}, "
+            f"found {sorted(root_entries)!r}"
+        )
+        assert not (bundle / "resources" / "backend").exists()
+        assert not any(bundle.rglob("*-portable.exe"))
+    else:
+        assert root_entries == expected_root_entries, (
+            f"expected shared bundle root entries {sorted(expected_root_entries)!r}, "
+            f"found {sorted(root_entries)!r}"
+        )
 
     # These are required redistribution notices, not optional extra assets.
     for notice in (
@@ -78,6 +91,7 @@ def inspect_bundle(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--expected-version")
+    parser.add_argument("--desktop-root", action="store_true")
     parser.add_argument("bundle", type=Path)
     args = parser.parse_args(argv)
     try:
@@ -93,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         source_static=repository_root / "src" / "powers_tool_webui" / "static",
         source_cli_help=repository_root / "src" / "powers_tool_cli" / "help",
         expected_version=expected_version,
+        desktop_root=args.desktop_root,
     )
     print("Powers Tool shared Windows onedir inspection passed")
     return 0

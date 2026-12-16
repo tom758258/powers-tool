@@ -1,28 +1,31 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import argparse
 from pathlib import Path
 
 from PyInstaller.building.api import COLLECT, EXE, PYZ
 from PyInstaller.building.build_main import Analysis
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 
-REPO_ROOT = Path(SPECPATH).resolve().parent
-SRC_ROOT = REPO_ROOT / "src"
-POWERS_ICON = REPO_ROOT / "desktop" / "assets" / "powers-icon.ico"
+parser = argparse.ArgumentParser()
+parser.add_argument("--source-root", required=True)
+args = parser.parse_args()
+
+source_root = Path(args.source_root).resolve()
+SRC_ROOT = source_root / "src"
+POWERS_ICON = source_root / "desktop" / "assets" / "powers-icon.ico"
 
 PROJECT_METADATA = copy_metadata("powers-tool")
 VISA_BACKENDS = collect_submodules(
     "pyvisa_py", filter=lambda name: not name.startswith("pyvisa_py.testsuite")
 )
-CLI_HELP = collect_data_files(
-    "powers_tool_cli",
-    includes=["help/*"],
-)
-WEBUI_STATIC = collect_data_files(
-    "powers_tool_webui",
-    includes=["static/*", "static/help/*"],
-)
+CLI_HELP = [
+    (str(SRC_ROOT / "powers_tool_cli" / "help"), "powers_tool_cli/help"),
+]
+WEBUI_STATIC = [
+    (str(SRC_ROOT / "powers_tool_webui" / "static"), "powers_tool_webui/static"),
+]
 LAUNCHER_ICON_DATA = [(str(POWERS_ICON), "powers_tool_webui/assets")]
 
 

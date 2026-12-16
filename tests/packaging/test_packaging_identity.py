@@ -36,7 +36,7 @@ ACTIVE_AUDIT_PATHS = (
 NEGATIVE_REGRESSION_EXEMPTIONS = {
     "src/powers_tool_cli/worker_protocol.py": {"model_profile"},
     "src/powers_tool_webui/app.py": {"model_profile"},
-    "scripts/release-acceptance.ps1": {
+    "scripts/release_builders.py": {
         "keysight-power",
         "keysight_power_core",
         "keysight_power_cli",

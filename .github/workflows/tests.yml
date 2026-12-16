@@ -43,7 +43,11 @@ jobs:
           PUSH_SHA: ${{ github.sha }}
         run: python scripts/check_changed_whitespace.py
       - name: Run Ruff
-        run: ./.venv/bin/python -m ruff check src tests
+        run: >-
+          ./.venv/bin/python -m ruff check src tests
+          scripts/release_tool.py scripts/release_builders.py
+          scripts/release_artifacts.py scripts/desktop_bundle_smoke.py
+          scripts/ci_packaging_smoke.py
       - name: Check tracked WebUI JavaScript
         run: |
           set -euo pipefail
@@ -196,6 +200,9 @@ jobs:
               - 'scripts/batch-validation.ps1'
               - 'scripts/e36312a_trigger_validation.py'
               - 'scripts/release-acceptance.ps1'
+              - 'scripts/release_tool.py'
+              - 'scripts/release_builders.py'
+              - 'scripts/desktop_bundle_smoke.py'
               - 'tests/cli/test_cli_wrappers.py'
               - 'tests/cli/test_live_cli_check_script.py'
               - 'tests/packaging/test_release_acceptance.py'
@@ -210,6 +217,9 @@ jobs:
               - 'scripts/build_windows_bundle.ps1'
               - 'scripts/build_desktop.ps1'
               - 'scripts/build_release.ps1'
+              - 'scripts/release_tool.py'
+              - 'scripts/release_builders.py'
+              - 'scripts/release_artifacts.py'
               - 'scripts/powers-tool-windows.spec'
               - 'scripts/ci_packaging_smoke.py'
               - 'tests/packaging/inspect_*.py'
@@ -224,6 +234,9 @@ jobs:
               - 'desktop/package.json'
               - 'desktop/package-lock.json'
               - 'scripts/build_release.ps1'
+              - 'scripts/release_tool.py'
+              - 'scripts/release_builders.py'
+              - 'scripts/release_artifacts.py'
               - 'scripts/ci_packaging_smoke.py'
               - 'pyproject.toml'
               - 'uv.lock'
