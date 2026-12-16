@@ -122,6 +122,12 @@ def make_bundle_files(bundle: Path) -> None:
         path = bundle / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"fixture")
+    metadata = bundle / "_internal/powers_tool-4.0.0.dist-info/METADATA"
+    metadata.parent.mkdir(parents=True, exist_ok=True)
+    metadata.write_text(
+        "Metadata-Version: 2.1\nName: powers-tool\nVersion: 4.0.0\n",
+        encoding="utf-8",
+    )
     (bundle / "resources").mkdir(parents=True, exist_ok=True)
     (bundle / "resources/app.asar").write_bytes(b"app")
 
@@ -199,6 +205,14 @@ def remove_link(link: Path) -> None:
 
 def test_bundle_builder_checks_tk_before_pyinstaller_and_copies_notices(source_repo):
     root = source_repo
+    # `python -m build` leaves this egg-info in the snapshot src; it must
+    # not shadow the locked environment's dist-info during packaging.
+    egg_info = root / "src/powers_tool.egg-info"
+    egg_info.mkdir(parents=True)
+    (egg_info / "PKG-INFO").write_text(
+        "Metadata-Version: 2.1\nName: powers-tool\nVersion: 4.0.0\n",
+        encoding="utf-8",
+    )
     calls = []
 
     def invoke(name, *args, **kwargs):
@@ -208,7 +222,12 @@ def test_bundle_builder_checks_tk_before_pyinstaller_and_copies_notices(source_r
             bundle.mkdir(parents=True)
             for exe in REQUIRED_EXES - {"Powers Tool.exe"}:
                 (bundle / exe).write_bytes(b"fixture")
-            (bundle / "_internal").mkdir()
+            metadata = bundle / "_internal/powers_tool-4.0.0.dist-info/METADATA"
+            metadata.parent.mkdir(parents=True)
+            metadata.write_text(
+                "Metadata-Version: 2.1\nName: powers-tool\nVersion: 4.0.0\n",
+                encoding="utf-8",
+            )
         return ""
 
     bundle = builders.build_bundle(invoke=invoke, require_windows=False)
@@ -220,7 +239,9 @@ def test_bundle_builder_checks_tk_before_pyinstaller_and_copies_notices(source_r
     assert args[args.index("--distpath") + 1] == root / "dist"
     assert args[args.index("--workpath") + 1] == root / "build/pyinstaller-windows"
     assert args[-2:] == ("--source-root", root)
-    assert kwargs["env"] == {"PYTHONPATH": str(root / "src")}
+    # The spec pathex already points at the snapshot src; PYTHONPATH
+    # there would let the egg-info shadow the real dist-info metadata.
+    assert "env" not in kwargs
     for notice in builders.LICENSE_NOTICES:
         assert (bundle / notice).read_text(encoding="utf-8") == "notice\n"
 
@@ -285,6 +306,40 @@ def test_desktop_builder_merges_shared_bundle_and_validates_layout(source_repo):
     (directory / "_internal/powers_tool_cli/help/webui.html").touch()
     with pytest.raises(RuntimeError, match="must not contain"):
         builders.validate_desktop_directory(directory)
+
+
+def test_desktop_validation_requires_exact_distribution_metadata(
+    source_repo, tmp_path
+):
+    directory = tmp_path / "win-unpacked"
+    make_bundle_files(directory)
+    builders.validate_desktop_directory(directory, "4.0.0")
+
+    metadata = directory / "_internal/powers_tool-4.0.0.dist-info/METADATA"
+    metadata.write_text(
+        "Metadata-Version: 2.1\nName: powers-tool\nVersion: 9.0.0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="Version: 4.0.0"):
+        builders.validate_desktop_directory(directory, "4.0.0")
+
+    metadata.write_text(
+        "Metadata-Version: 2.1\nName: powers-tool\nVersion: 4.0.0\n",
+        encoding="utf-8",
+    )
+    duplicate = directory / "_internal/powers_tool-9.0.0.dist-info/METADATA"
+    duplicate.parent.mkdir(parents=True)
+    duplicate.write_text(
+        "Metadata-Version: 2.1\nName: powers-tool\nVersion: 9.0.0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="exactly one"):
+        builders.validate_desktop_directory(directory, "4.0.0")
+
+    duplicate.unlink()
+    metadata.unlink()
+    with pytest.raises(RuntimeError, match="exactly one"):
+        builders.validate_desktop_directory(directory, "4.0.0")
 
 
 def test_desktop_builder_refuses_linked_dist_ancestor(source_repo, tmp_path_factory):
@@ -733,7 +788,13 @@ def test_powershell_entries_are_thin_wrappers():
             "Remove-Item",
         ):
             assert forbidden not in script, (path, forbidden)
-    assert "param(" not in BUILD_DESKTOP.read_text(encoding="utf-8")
+    # Empty param() keeps the no-parameter entry contract; CmdletBinding
+    # on every entry makes PowerShell reject unknown parameters before
+    # any build starts instead of collecting them into $args.
+    for path in entries:
+        assert path.read_text(encoding="utf-8").startswith(
+            "[CmdletBinding()]\nparam("
+        ), path
     assert "TestMode" not in SCRIPT.read_text(encoding="utf-8")
     assert "test_mode" not in SCRIPT.read_text(encoding="utf-8")
 

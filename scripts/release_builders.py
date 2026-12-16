@@ -545,6 +545,37 @@ def _source_root(source_root):
     return source.resolve()
 
 
+def _validate_distribution_metadata(internal, version):
+    """Require the bundled powers-tool dist-info the packaged runtime reads.
+
+    The packaged CLI/Worker resolve their version from this METADATA;
+    without it they report 0+unknown, so a missing, duplicated or
+    mismatched copy must fail the build instead of reaching smoke tests.
+    """
+    internal = Path(internal)
+    metadata_files = sorted(internal.glob("powers_tool-*.dist-info/METADATA"))
+    require(
+        len(metadata_files) == 1,
+        "Bundled distribution metadata must contain exactly one "
+        f"powers_tool-*.dist-info/METADATA under {internal}, "
+        f"found {[str(path) for path in metadata_files]}",
+    )
+    metadata_file = metadata_files[0]
+    require(
+        metadata_file.parent.name == f"powers_tool-{version}.dist-info",
+        f"Bundled distribution metadata {metadata_file.parent.name} does "
+        f"not match project version {version}",
+    )
+    metadata = email.message_from_bytes(metadata_file.read_bytes())
+    require(
+        metadata.get("Name") == "powers-tool"
+        and metadata.get("Version") == version,
+        "Bundled distribution metadata must declare Name: powers-tool and "
+        f"Version: {version}, found Name: {metadata.get('Name')!r} "
+        f"Version: {metadata.get('Version')!r}",
+    )
+
+
 def build_bundle(
     dist_path="dist",
     work_root="build",
@@ -614,7 +645,10 @@ def build_bundle(
         "--",
         "--source-root",
         source,
-        env={"PYTHONPATH": str(source / "src")},
+        # No PYTHONPATH into the snapshot src: the spec pathex already
+        # points there, and putting src on sys.path lets the egg-info
+        # left by `python -m build` shadow the locked environment's
+        # dist-info, so copy_metadata would bundle no METADATA.
         python=True,
     )
 
@@ -625,6 +659,7 @@ def build_bundle(
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / notice, target)
         require(target.is_file(), f"License notice was not copied into the bundle: {target}")
+    _validate_distribution_metadata(bundle / "_internal", version_of(source))
     return bundle
 
 
@@ -639,7 +674,7 @@ def _remove_owned(path, source):
         path.unlink()
 
 
-def validate_desktop_directory(directory):
+def validate_desktop_directory(directory, version=None):
     directory = Path(directory)
     require(directory.is_dir(), f"Desktop directory not found: {directory}")
     for name in (
@@ -709,6 +744,9 @@ def validate_desktop_directory(directory):
         not any(directory.rglob("*-portable.exe")),
         "Desktop directory build must not produce a portable executable.",
     )
+    if version is None:
+        version = version_of()
+    _validate_distribution_metadata(directory / "_internal", version)
 
 
 def build_desktop(
@@ -772,7 +810,7 @@ def build_desktop(
         else:
             shutil.copy2(entry, target)
 
-    validate_desktop_directory(desktop_directory)
+    validate_desktop_directory(desktop_directory, version_of(source))
     print(f"Desktop directory: {desktop_directory}")
     return desktop_directory
 

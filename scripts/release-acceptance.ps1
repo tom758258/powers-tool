@@ -1,3 +1,4 @@
+[CmdletBinding()]
 param(
     [string]$OutputRoot = ".tmp_tests\release_acceptance"
 )

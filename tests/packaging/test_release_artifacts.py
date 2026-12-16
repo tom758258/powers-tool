@@ -41,12 +41,21 @@ def test_release_hashes_bind_original_acceptance(tmp_path):
         verify_assets(release, VERSION)
 
 
+METADATA_RELATIVE = f"_internal/powers_tool-{VERSION}.dist-info/METADATA"
+
+
 def make_bundle(root):
     root.mkdir()
     for relative in REQUIRED_BUNDLE_FILES:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(relative.encode())
+    metadata = root / METADATA_RELATIVE
+    metadata.parent.mkdir(parents=True, exist_ok=True)
+    metadata.write_text(
+        f"Metadata-Version: 2.1\nName: powers-tool\nVersion: {VERSION}\n",
+        encoding="utf-8",
+    )
     (root / "_internal" / "測試 data.txt").write_bytes(b"data")
     (root / "resources").mkdir(exist_ok=True)
     (root / "resources" / "app.asar").write_bytes(b"app")
@@ -72,6 +81,26 @@ def test_zip_rejects_missing_license_notice(tmp_path):
         create_windows_zip(source, tmp_path / "bundle.zip", VERSION)
 
 
+def test_zip_rejects_missing_or_duplicate_distribution_metadata(tmp_path):
+    source = tmp_path / "build"
+    make_bundle(source)
+    (source / METADATA_RELATIVE).unlink()
+    with pytest.raises(ValueError, match="Missing required Windows bundle file"):
+        create_windows_zip(source, tmp_path / "bundle.zip", VERSION)
+
+    make_bundle(tmp_path / "duplicate")
+    duplicate = (
+        tmp_path / "duplicate/_internal/powers_tool-9.0.0.dist-info/METADATA"
+    )
+    duplicate.parent.mkdir(parents=True)
+    duplicate.write_text(
+        "Metadata-Version: 2.1\nName: powers-tool\nVersion: 9.0.0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="exactly one bundled distribution"):
+        create_windows_zip(tmp_path / "duplicate", tmp_path / "dup.zip", VERSION)
+
+
 @pytest.mark.parametrize("member", [
     "../outside.txt",
     "_internal/../escape.txt",
@@ -93,6 +122,7 @@ def test_bad_zip_is_rejected_before_extraction(tmp_path, member):
             if member != relative:
                 zipped.writestr(prefix + relative, b"file")
         zipped.writestr(prefix + "resources/app.asar", b"app")
+        zipped.writestr(prefix + METADATA_RELATIVE, b"metadata")
         zipped.writestr(prefix + member, b"bad")
         if member in REQUIRED_EXES:
             with pytest.warns(UserWarning, match="Duplicate name"):
@@ -130,6 +160,7 @@ def test_zip_rejects_second_root_and_missing_internal(tmp_path):
         for relative in sorted(REQUIRED_BUNDLE_FILES):
             zipped.writestr(f"powers-tool-{VERSION}/{relative}", b"file")
         zipped.writestr(f"powers-tool-{VERSION}/resources/app.asar", b"app")
+        zipped.writestr(f"powers-tool-{VERSION}/{METADATA_RELATIVE}", b"metadata")
         zipped.writestr("other-root/file.txt", b"bad")
     with pytest.raises(ValueError, match="only the versioned root"):
         extract_windows_zip(archive, tmp_path / "extract", VERSION)

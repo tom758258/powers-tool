@@ -142,10 +142,25 @@ def _member_parts(name: str) -> tuple[str, ...]:
     return parts
 
 
-def _validate_layout(files: dict[str, str], dirs: set[str]) -> None:
-    if not REQUIRED_BUNDLE_FILES <= files.keys():
-        missing = sorted(REQUIRED_BUNDLE_FILES - files.keys())
+def _validate_layout(files: dict[str, str], dirs: set[str], version: str) -> None:
+    # The packaged runtime resolves its version from this METADATA, so
+    # the exact versioned dist-info is a required bundle file and no
+    # second powers_tool dist-info may ride along.
+    metadata = f"_internal/powers_tool-{version}.dist-info/METADATA"
+    required = REQUIRED_BUNDLE_FILES | {metadata}
+    if not required <= files.keys():
+        missing = sorted(required - files.keys())
         raise ValueError(f"Missing required Windows bundle file: {missing[0]}")
+    dist_info_metadata = [
+        name
+        for name in files
+        if re.fullmatch(r"_internal/powers_tool-[^/]+\.dist-info/METADATA", name)
+    ]
+    if dist_info_metadata != [metadata]:
+        raise ValueError(
+            "Expected exactly one bundled distribution metadata file: "
+            f"{metadata}"
+        )
     if FORBIDDEN_BUNDLE_FILES & files.keys():
         raise ValueError("CLI and WebUI Help must stay in their own directories")
     if any(
@@ -167,7 +182,7 @@ def _validate_layout(files: dict[str, str], dirs: set[str]) -> None:
             raise ValueError("Unexpected portable executable")
 
 
-def _tree_manifest(root: Path) -> tuple[dict[str, str], set[str]]:
+def _tree_manifest(root: Path, version: str) -> tuple[dict[str, str], set[str]]:
     if linked(root) or not root.is_dir():
         raise ValueError("Expected a regular build directory")
     files: dict[str, str] = {}
@@ -183,7 +198,7 @@ def _tree_manifest(root: Path) -> tuple[dict[str, str], set[str]]:
             files[name] = sha256_file(path)
         else:
             raise ValueError(f"Unexpected build output: {name}")
-    _validate_layout(files, dirs)
+    _validate_layout(files, dirs, version)
     return files, dirs
 
 
@@ -221,13 +236,13 @@ def _zip_manifest(archive: zipfile.ZipFile, version: str):
             with archive.open(member) as stream:
                 files[relative] = _hash(stream)
         members.append((member, parts))
-    _validate_layout(files, dirs)
+    _validate_layout(files, dirs, version)
     return files, dirs, members
 
 
 def create_windows_zip(source: Path, destination: Path, version: str) -> None:
     release_names(version)
-    expected = _tree_manifest(source)
+    expected = _tree_manifest(source, version)
     root = f"powers-tool-{version}"
     with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(source, root)
@@ -253,6 +268,6 @@ def extract_windows_zip(path: Path, destination: Path, version: str) -> Path:
                 with archive.open(member) as source, target.open("xb") as output:
                     shutil.copyfileobj(source, output)
     root = destination / f"powers-tool-{version}"
-    if _tree_manifest(root) != (files, dirs):
+    if _tree_manifest(root, version) != (files, dirs):
         raise ValueError("Extracted files differ from ZIP contents")
     return root

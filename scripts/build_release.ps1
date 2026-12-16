@@ -1,3 +1,4 @@
+[CmdletBinding()]
 param(
     [string]$Version,
     [string]$ReleaseRoot = "release"
