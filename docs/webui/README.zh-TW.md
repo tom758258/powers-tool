@@ -562,7 +562,7 @@ hints 只是 UX，backend Core validation 仍是 authority。
 
 此 metadata 不引入硬性小數位數
 拒絕或靜默的四捨五入／截斷。
-Basic output 控制項依最新 Live Data 顯示下一個動作：最新狀態為 OFF 或未知時顯示開啟（Turn on），為 ON 時顯示關閉（Turn off）；ALL 控制項使用全部開啟／全部關閉（Turn all on／Turn all off）。亮起狀態與 `aria-pressed="true"` 反映最新 ON 讀值。通道狀態未知時，按鈕仍顯示開啟（Turn on），`aria-label` 標示輸出狀態未知（`title` 亦同，除非被不支援、鎖定或動作狀態取代）；不顯示 `UNKNOWN` badge，未知不代表已確認 OFF。ALL 控制項除非每個支援的輸出都已知為 ON，否則顯示全部開啟（Turn all on）；其 `aria-label` 與 `title` 會標示並非所有輸出皆為 ON，或一個或多個輸出為 OFF 或狀態未知，但 E3646A 全域控制項在全域狀態未知時，`aria-label` 標示輸出狀態未知。
+Basic output 控制項依最新 Live Data 顯示下一個動作：最新狀態為 OFF 或未知時顯示開啟（Turn on），為 ON 時顯示關閉（Turn off）；ALL 控制項使用全部開啟／全部關閉（Turn all on／Turn all off）。亮起狀態與 `aria-pressed="true"` 反映最新 ON 讀值。通道狀態未知時，按鈕仍顯示開啟（Turn on），`aria-label` 標示輸出狀態未知；不顯示 `UNKNOWN` badge，未知不代表已確認 OFF。ALL 控制項除非每個支援的輸出都已知為 ON，否則顯示全部開啟（Turn all on）；其 `aria-label` 會標示並非所有輸出皆為 ON，或一個或多個輸出為 OFF 或狀態未知，但 E3646A 全域控制項在全域狀態未知時，`aria-label` 標示輸出狀態未知。
 E3646A 使用一個全域輸出開關：其 CH1 與 CH2 輸出控制項會停用並標示由 ALL 控制，而它們
 的 Voltage、Current 與 Set 控制項保持獨立。
 

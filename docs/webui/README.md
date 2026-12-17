@@ -666,10 +666,9 @@ when the latest state is OFF or unknown, and `Turn off` when it is ON (the ALL
 control uses `Turn all on` / `Turn all off`). A lit control and
 `aria-pressed="true"` reflect a fresh ON reading. When a channel's state is
 unknown, its button still shows `Turn on` and its `aria-label` states that the
-output state is unknown (its `title` says the same unless an unsupported,
-locked, or action status replaces it); no `UNKNOWN` badge is shown, and
+output state is unknown; no `UNKNOWN` badge is shown, and
 unknown is not confirmation of OFF. The ALL control shows `Turn all on`
-unless every supported output is known ON; its `aria-label` and `title` then
+unless every supported output is known ON; its `aria-label` then
 say that not all outputs are ON or that one or more outputs are OFF or
 unknown, except that the E3646A global control's `aria-label` states the
 output state is unknown when the global state is unknown.

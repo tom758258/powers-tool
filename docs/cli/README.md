@@ -738,8 +738,8 @@ rejects CH3; PSM-2010 uses CH1; E36312A and EDU36311A expand to CH1, CH2, and CH
 
 Trigger/native LIST workflows and `measure-all` are E36312A-only. EDU36311A
 supports read-only, output, and protection workflows, but trigger/native LIST,
-`measure-all`, `snapshot`, and `restore-from-snapshot` are disabled in live,
-simulate, and dry-run. E3646A supports RS-232 read-only/output workflows plus
+`snapshot`, and `restore-from-snapshot` are disabled in live, simulate, and
+dry-run, and `measure-all` is disabled in live and simulate. E3646A supports RS-232 read-only/output workflows plus
 software `ramp-list` and step-limited software `sequence`; those workflows are
 not native LIST support and reject unsupported protection, trigger, snapshot,
 restore, native LIST, and completion-pulse sequence steps, and `measure-all`
@@ -1629,12 +1629,12 @@ outputs, a successful `wait-ready`, and a `wait-ready` timeout carry no
 | 0 | Completed / reported in the result data | Completed command. Some results are reported in the data instead of the exit code: `snapshot-diff` exits 0 when differences are found (check `changed`), a completed `hardware-report` exits 0 even when its `result` is `failed`, `doctor` without `--resource` exits 0 even when the backend is unavailable (check `data.real_resource_manager.available`), a `sequence` whose step failed returns a success envelope with `data.status: "failed"` and a nested `step_failed`, and a cooperatively interrupted `log` completes with `stopped: true`. |
 | 1 | Instrument-command connection, backend, or execution failure | Instrument/general command failures such as `measurement_failed`, instrument-command `connection_failed` (the resource could not be opened), `json_save_failed` (`--save-json` save failure), `log_failed` (including `log` CSV/JSONL output write failure), `doctor_resource_failed` (a `--resource` check failed), `user-guide` browser-open failure, and trigger wait timeout (`wait_timeout`). Not every `*_failed` code exits 1; see the note below. |
 | 2 | Argument, validation, confirmation, unsupported-combination, or input/output file read/write validation error | Unknown option, missing required option, `confirmation_required`, unsupported model/command/scope, `snapshot_compare_failed` and `snapshot_write_failed`, Worker configuration validation failure, lifecycle HTTP 400 responses (a valid error envelope or an `invalid_response` at HTTP 400), and other input/output file read/write validation errors (for example restore plan write, `hardware-report` input/output files, `ramp-list`/`sequence`/`safety-config` file reads). `--save-json` save and `log` output write failures exit 1 instead. |
-| 3 | Cancellation/cleanup, comparison/verification, invalid result/response, or Worker lifecycle/runtime failure | `snapshot --compare` differences, `verification_failed`, ramp/sequence/ramp-list cancellation (`cancelled`/`stopped`) or cleanup failure (`cleanup_failed`), a failed/stopped ramp-list segment result (`ramp_list_failed` with a nested `segment_failed`), invalid Core result, Worker artifact/bind/runtime failure or non-ok summary, Worker lifecycle `connection_failed`, lifecycle `invalid_response` at a non-400 HTTP status (for example HTTP 200 with invalid content), other non-400 lifecycle HTTP errors (for example 409/429/500), and `wait-ready` timeout. |
+| 3 | Cancellation/cleanup, comparison/verification, invalid result/response, or Worker lifecycle/runtime failure | `snapshot --compare` differences, `verification_failed`, ramp/sequence/ramp-list cancellation (`cancelled`/`stopped`) or cleanup failure (`cleanup_failed`), a failed ramp-list segment result (`ramp_list_failed`, no `data`) or stopped segment result (`stopped`), invalid Core result, Worker artifact/bind/runtime failure or non-ok summary, Worker lifecycle `connection_failed`, lifecycle `invalid_response` at a non-400 HTTP status (for example HTTP 200 with invalid content), other non-400 lifecycle HTTP errors (for example 409/429/500), and `wait-ready` timeout. |
 | 130 | Interrupted | A trigger wait was interrupted, or Ctrl+C (`KeyboardInterrupt`) reached a command without cooperative interrupt handling and terminated the process. |
 
 The `*_failed` suffix alone does not determine the exit code, and the same code
 name can appear with different exits: `ramp_list_failed` exits 1 for a
-connection/execution failure but 3 for a failed/stopped segment result;
+connection/execution failure but 3 for a failed segment result;
 instrument-command `connection_failed` exits 1 but Worker lifecycle
 `connection_failed` exits 3; instrument `status_failed` (`read-status`) exits
 1 but a Worker HTTP 500 `status_failed` reported by the lifecycle `status`

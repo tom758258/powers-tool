@@ -434,8 +434,7 @@ If you can run the app locally, verify:
 - Basic Voltage/Current blank fields are omitted from setpoint payloads.
 - Basic output buttons show the next action (`Turn on` / `Turn off`, ALL:
   `Turn all on` / `Turn all off`); an unknown channel state still shows
-  `Turn on`, with the unknown state stated in the button's `aria-label` (and
-  `title`, unless an unsupported, locked, or action status replaces it), no
+  `Turn on`, with the unknown state stated in the button's `aria-label`, no
   `UNKNOWN` badge, and is not presented as confirmed OFF. The ALL control
   shows `Turn all on` unless every supported output is known ON.
 - Real-write authorization: with a non-blank resource it is enabled by

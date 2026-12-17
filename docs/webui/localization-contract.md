@@ -196,7 +196,7 @@ term appears, not a value read from the named key.
 | Planning Model | 規劃型號 | No | Non-Real planning (`device.planning_model.value`) |
 | Planning Profile | 規劃設定檔 | No | Dry-run planning (`device.planning_profile.value`) |
 | Command | 指令 | No | Workspace summary field (`workspace.field.command`) |
-| Parameter | 參數 | No | Command form; no exact catalog string and the term does not currently appear as a display string (individual labels are `form.field.*` keys) |
+| Parameter | 參數 | No | Command form; no exact catalog string, closest context `ramp.help.multi_channel` (Ramp parameters / Ramp 參數; individual labels are `form.field.*` keys) |
 | Job | 作業 | No | Queued execution; no exact catalog string, closest context `job.result_heading` (Job Result) |
 | Job History | 作業歷程 | No | History list under Job Result; no exact catalog string and the term does not currently appear as a display string (entries use `job.summary.*` keys) |
 | Latest Successful Result | 最新成功結果 | No | Workspace latest-result heading (`workspace.latest_successful_result`) |

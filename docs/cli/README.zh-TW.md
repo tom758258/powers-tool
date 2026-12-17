@@ -682,8 +682,8 @@ CH1、CH2、CH3；`generic-scpi` 保守允許 CH1。
 
 Trigger/native LIST workflows 與 `measure-all` 僅限 E36312A。EDU36311A 支援
 read-only、output 與 protection workflows，但 trigger/native LIST、
-`measure-all`、`snapshot` 與 `restore-from-snapshot` 在 live、simulate 與
-dry-run 都停用。
+`snapshot` 與 `restore-from-snapshot` 在 live、simulate 與 dry-run 都停用，
+`measure-all` 則在 live 與 simulate 停用。
 
 E3646A 支援 RS-232 read-only/output workflows
 加上軟體 `ramp-list` 與 step-limited 軟體 `sequence`；這些不是 native LIST 支援，
@@ -1527,11 +1527,11 @@ client 只有在實際送出 HTTP request 且其結果以 diagnostics 回報時�
 | 0 | 完成／結果記錄於回傳資料 | 指令完成。有些結果記錄於資料而非 exit code：`snapshot-diff` 有差異也 exit 0（檢查 `changed`），完成的 `hardware-report` 即使 `result` 為 `failed` 也 exit 0，未給 `--resource` 的 `doctor` 即使 backend 不可用也 exit 0（檢查 `data.real_resource_manager.available`），step 失敗的 `sequence` 回傳成功 envelope 且 `data.status: "failed"` 並含巢狀 `step_failed`，cooperative 中斷的 `log` 以 `stopped: true` 完成。 |
 | 1 | 儀器指令連線、backend 或執行失敗 | 儀器／一般指令失敗，例如 `measurement_failed`、儀器指令的 `connection_failed`（resource 無法開啟）、`json_save_failed`（`--save-json` 存檔失敗）、`log_failed`（含 `log` CSV/JSONL 輸出寫入失敗）、`doctor_resource_failed`（`--resource` 檢查失敗）、`user-guide` 開啟瀏覽器失敗、trigger wait timeout（`wait_timeout`）。不是每個 `*_failed` 都 exit 1，見下註。 |
 | 2 | 參數、驗證、確認、不支援組合，或輸入／輸出檔案讀寫驗證錯誤 | 未知選項、缺必填選項、`confirmation_required`、不支援的 model／command／scope、`snapshot_compare_failed` 與 `snapshot_write_failed`、Worker 設定驗證失敗、lifecycle HTTP 400 回應（有效的 error envelope，或 HTTP 400 的 `invalid_response`），以及其他輸入／輸出檔案讀寫驗證錯誤（例如 restore plan 寫入、`hardware-report` 輸入／輸出檔案、`ramp-list`／`sequence`／`safety-config` 檔案讀取）。`--save-json` 存檔與 `log` 輸出寫入失敗則 exit 1。 |
-| 3 | 取消／cleanup、比較／驗證、invalid result／response 或 Worker lifecycle／runtime 失敗 | `snapshot --compare` 有差異、`verification_failed`、ramp／sequence／ramp-list 取消（`cancelled`／`stopped`）或 cleanup 失敗（`cleanup_failed`）、失敗／停止的 ramp-list segment 結果（`ramp_list_failed` 含巢狀 `segment_failed`）、invalid Core result、Worker artifact／bind／runtime 失敗或 summary 非 ok、Worker lifecycle `connection_failed`、非 400 HTTP 狀態的 lifecycle `invalid_response`（例如 HTTP 200 內容無效）、其他 lifecycle 非 400 HTTP 錯誤（例如 409／429／500）、`wait-ready` 逾時。 |
+| 3 | 取消／cleanup、比較／驗證、invalid result／response 或 Worker lifecycle／runtime 失敗 | `snapshot --compare` 有差異、`verification_failed`、ramp／sequence／ramp-list 取消（`cancelled`／`stopped`）或 cleanup 失敗（`cleanup_failed`）、失敗的 ramp-list segment 結果（`ramp_list_failed`，無 `data`）或停止的 segment 結果（`stopped`）、invalid Core result、Worker artifact／bind／runtime 失敗或 summary 非 ok、Worker lifecycle `connection_failed`、非 400 HTTP 狀態的 lifecycle `invalid_response`（例如 HTTP 200 內容無效）、其他 lifecycle 非 400 HTTP 錯誤（例如 409／429／500）、`wait-ready` 逾時。 |
 | 130 | 中斷 | Trigger wait 被中斷，或 Ctrl+C（`KeyboardInterrupt`）到達沒有 cooperative 中斷處理的指令並終止程序。 |
 
 `*_failed` 後綴本身不決定 exit code，同名 code 也可跨 exit：
-`ramp_list_failed` 在連線／執行失敗時 exit 1、segment 結果失敗／停止時
+`ramp_list_failed` 在連線／執行失敗時 exit 1、segment 結果失敗時
 exit 3；儀器指令 `connection_failed` exit 1，Worker lifecycle
 `connection_failed` exit 3；儀器 `status_failed`（`read-status`）exit 1，
 lifecycle `status` client 回報的 Worker HTTP 500 `status_failed` exit 3；
