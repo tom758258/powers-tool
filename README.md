@@ -18,27 +18,6 @@ Vendor-specific drivers, aliases, manuals, SCPI, and support
 records retain their proper vendor names. See [Supported Models](docs/core/supported-models.md)
 and [CLI planning/expected-model guidance](docs/cli/README.md#planning-identities-and-live-expected-model-guards).
 
-## VISA backends
-
- Python installs and Windows bundles include PyVISA and PyVISA-py,
-plus `psutil` for TCPIP interface discovery and `zeroconf` for HiSLIP discovery.
-System VISA defaults to IVI (`@ivi`) and requires a separately installed runtime
-(e.g., Keysight IO Libraries Suite or NI-VISA). Load failures never fall back to
-PyVISA-py, even with `PYVISA_LIBRARY=@py`.
-
-Select PyVISA-py explicitly through CLI
-`--backend @py` or WebUI Device options → VISA Backend. Custom CLI VISA library paths
-and backend selectors remain subject to support policy; optional USB/serial backend
-libraries are not bundled.
-
-E36312A and EDU36311A have independently validated, exact Product-open TCPIP +
-PyVISA-py (`@py`) scopes. USB + `@py` and other model/backend combinations remain
-closed; Sequence and Trigger subfeatures have separate scope limits. Backend loading,
-device identification, or runtime installation does not expand Product support.
-
-Dry-run, simulation, and ordinary no-hardware checks require no physical instrument
-or vendor VISA runtime. See [Supported Models](docs/core/supported-models.md).
-
 ## Features
 
 - Control supported DC supplies over USB, LAN, or explicitly configured RS-232/ASRL via VISA
@@ -51,6 +30,25 @@ or vendor VISA runtime. See [Supported Models](docs/core/supported-models.md).
 - Run ramp, ramp-list, sequence, trigger, snapshot, restore, and protection workflows through Core
 - Produce JSON/JSONL for automation, agents, and orchestrators
 - Keep real output opt-in; default tests and simulator runs never enable instrument output
+
+## VISA backends
+
+Python installs and Windows bundles include PyVISA and PyVISA-py, plus `psutil`
+for TCPIP interface discovery and `zeroconf` for HiSLIP discovery. System VISA
+defaults to IVI (`@ivi`) and requires a separately installed runtime (e.g.,
+Keysight IO Libraries Suite or NI-VISA); load failures never fall back to
+PyVISA-py, even with `PYVISA_LIBRARY=@py`. Select PyVISA-py explicitly through
+CLI `--backend @py` or WebUI Device options → VISA Backend. Custom CLI VISA
+library paths and backend selectors remain subject to support policy, and
+optional USB/serial backend libraries are not bundled.
+
+E36312A and EDU36311A have independently validated, exact Product-open TCPIP +
+PyVISA-py (`@py`) scopes; USB + `@py` and other model/backend combinations
+remain closed, and Sequence and Trigger subfeatures have separate scope limits.
+Backend loading, device identification, or runtime installation does not expand
+Product support. Dry-run, simulation, and ordinary no-hardware checks require
+no physical instrument or vendor VISA runtime. See
+[Supported Models](docs/core/supported-models.md).
 
 ## Project Structure
 
@@ -71,6 +69,7 @@ src/
   powers_tool_cli/
   powers_tool_webui/
 desktop/
+  assets/
   package.json
   package-lock.json
   main.cjs
@@ -123,9 +122,6 @@ Install uv if necessary, then verify it:
 
 ```powershell
 py -m pip install --user uv
-```
-
-```powershell
 uv --version
 ```
 
@@ -133,9 +129,6 @@ Create the virtual environment and sync development/test dependencies from `uv.l
 
 ```powershell
 uv venv .venv
-```
-
-```powershell
 uv sync --all-extras --link-mode=copy
 ```
 
@@ -160,7 +153,9 @@ synced environment has missing or stale wrappers, reinstall only the project:
 uv sync --all-extras --link-mode=copy --reinstall-package powers-tool
 ```
 
-Normal setup needs only `uv sync`. For more safe entry points, see the
+Normal setup needs only the `uv sync --all-extras --link-mode=copy` above; do
+not substitute a plain `uv sync`, which removes the WebUI and development
+extras. For more safe entry points, see the
 [CLI Quick Start](docs/cli/README.md#quick-start) and
 [WebUI User Guide](docs/webui/USER_GUIDE.md).
 
@@ -189,8 +184,12 @@ npm ci
 npm start
 ```
 
-For details, see the [CLI README](docs/cli/README.md) and
-[WebUI User Guide](docs/webui/USER_GUIDE.md).
+Some live commands leave the output on after successful completion—for
+example, `apply` without `--no-output` (as in the CLI README) and `output-on`;
+turn it off explicitly with `output-off` or `safe-off` when finished. By
+contrast, `cycle-output` and `smoke-output` turn the output off again before
+completing, and `apply --no-output` does not enable it. For details, see the
+[CLI README](docs/cli/README.md) and [WebUI User Guide](docs/webui/USER_GUIDE.md).
 
 ## Build
 
@@ -209,9 +208,14 @@ dist\powers_tool-<version>-py3-none-any.whl
 dist\powers_tool-<version>.tar.gz
 ```
 
-The distribution inspector validates the wheel/sdist and rejects validation scripts,
-private fixtures, candidate evidence, and internal-only tests. The Windows Bundle is
-assembled separately using PyInstaller onedir.
+`python -m build` itself performs no content inspection. The wheel/sdist
+contents are checked by the distribution inspector during formal release
+acceptance and in the CI packaging smoke release-layout branch only (the
+ordinary Desktop branch does not build wheel/sdist or run the inspector). In
+the wheel, the inspector rejects any entry under `scripts/`, `tests/`,
+`private/`, or `candidate-evidence/`; that forbidden-prefix check does not
+apply to the sdist. The Windows Bundle is assembled separately using
+PyInstaller onedir.
 
 ### Windows bundle
 
@@ -249,16 +253,9 @@ public CLI entry point; all three executables share one `_internal` directory.
 
 ### Desktop development
 
-For Desktop development, start the Electron shell that reuses the existing WebUI:
-
-```powershell
-Set-Location .\desktop
-npm ci
-npm start
-```
-
-The Desktop launches the private WebUI Host, fits the window to the display work area,
-and supports System/Light/Dark themes; see the [WebUI README](docs/webui/README.md)
+For Desktop development, start the Electron shell that reuses the existing WebUI
+with the commands in [Quick Start](#quick-start). The Desktop launches the
+private WebUI Host, fits the window to the display work area, and supports System/Light/Dark themes; see the [WebUI README](docs/webui/README.md)
 for UI details. Multiple instances may control **different** instruments, but separate
 clients must not concurrently use the same physical instrument resource.
 
@@ -266,6 +263,17 @@ Build the Windows Desktop directory with the shared Python bundle:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_desktop.ps1
+```
+
+Output:
+
+```text
+dist\desktop\win-unpacked\
+  Powers Tool.exe
+  powers-tool.exe
+  powers-tool-webui-launcher.exe
+  powers-tool-webui-host.exe
+  _internal\
 ```
 
 It contains `Powers Tool.exe`, the three Python executables, Electron runtime, and
@@ -318,7 +326,9 @@ changing the environment, and checks the Windows x64 tools and every version
 declaration. It:
 
 - runs the complete no-hardware suite once, then builds the release once from a
-  snapshot of the accepted commit, with intermediates inside the run directory;
+  snapshot of the accepted commit, with build intermediates inside the run
+  directory (preflight and PlanOnly artifacts are written under
+  `.tmp_tests/cli_preflight/` and `.tmp_tests/live_cli_check/`);
 - validates the wheel, sdist, Desktop ZIP layout, metadata, licenses, and the
   SHA-256 hashes of all four release files;
 - installs the final wheel and sdist in separate clean environments using the
@@ -342,6 +352,8 @@ The manual **Build Windows** workflow offers `bundle`, `desktop`, `release`, and
 `release-acceptance`; the first three only provide downloads. Only the last mode on
 `main`, with explicit `create_draft=true`, may create a Draft Release from verified
 report, commit, version, hashes, original accepted artifacts, and matching CHANGELOG.
+Before creating the Draft, the workflow checks that the version tag and any
+existing Release for it are unused, and targets the accepted commit.
 
 Publication remains a manual review step. Acceptance never discovers VISA, opens a
 resource, sends SCPI, or publishes a release; changed HEAD or worktree fails the gate.
@@ -352,7 +364,8 @@ Pytest defaults to the ignored local `.tmp_pytest/` directory; run it from the
 repository root. Use `--basetemp .tmp_tests/<purpose>` for isolated runs and never
 place generated artifacts in private `Local/`.
 
-Run focused component tests during development:
+Run focused component tests during development (the WebUI tests include
+Node.js runtime tests, so Node.js must be installed):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests\core -q -p no:cacheprovider
@@ -366,8 +379,11 @@ Run CI's Ruff check:
 .\.venv\Scripts\python.exe -m ruff check src tests scripts\release_tool.py scripts\release_builders.py scripts\release_artifacts.py scripts\desktop_bundle_smoke.py scripts\ci_packaging_smoke.py
 ```
 
-Run the fast no-hardware suite (excluding Windows wrapper and release-acceptance
-contract tests):
+Run the fast no-hardware suite. It excludes only the Windows wrapper and
+release-acceptance contract test files; it still includes the Live Validation
+Windows PowerShell contract tests and the WebUI Node.js runtime tests, so
+Node.js must be installed. CI's primary suite instead excludes the
+`windows_powershell` and `frontend_node` markers:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider --ignore=tests\cli\test_cli_wrappers.py --ignore=tests\packaging\test_release_acceptance.py

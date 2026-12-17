@@ -201,17 +201,12 @@ WebUI guidance in the rest of this guide, including <a href="#first-use">First U
 it. If the available work area is smaller, the window is clamped to that area;
 1920x1080 is not a guaranteed fixed size.</p>
 <h3 id="help-language-and-appearance">Help, Language, And Appearance</h3>
-<p>Use the upper-right <code>Help</code> control when you need the built-in Help. Browser
-WebUI opens Help in a browser context. Desktop opens the local Help externally
-in the system default browser. Both use the same local built-in Help served by
-Powers Tool.</p>
-<p>Desktop uses the same WebUI <code>Language</code> control and localized interface as the
-browser WebUI. Choose <code>English</code> or <code>繁體中文</code> using that control; there is no
-separate Desktop language setting.</p>
-<p>Desktop also uses the same <code>System</code>, <code>Light</code>, and <code>Dark</code> appearance preference.
-The Electron window theme follows the selected WebUI preference, including the
-operating system choice when <code>System</code> is selected. There is no separate
-Desktop appearance setting.</p>
+<p>Desktop has no separate Help, language, or appearance settings. Help follows
+<a href="#built-in-help">Built-in Help</a> above, except that Desktop opens it externally
+in the system default browser. The <code>Language</code> and Appearance controls behave
+as described in <a href="#browser-language">Browser Language</a> below; the Electron
+window theme follows the selected WebUI appearance preference, including the
+operating system choice when <code>System</code> is selected.</p>
 <h3 id="multiple-desktop-instances">Multiple Desktop Instances</h3>
 <p>Multiple Desktop instances may be used for different physical instruments.
 Different clients or instances must not operate the same physical instrument
@@ -287,6 +282,14 @@ back without affecting normal operation.</p>
 <td>Page-local Real, Simulate, or Dry-run selection. The page always opens in Real mode.</td>
 </tr>
 <tr>
+<td>Device options</td>
+<td>Gear-icon panel with execution mode, VISA backend, Expected model, real-write authorization, and serial overrides.</td>
+</tr>
+<tr>
+<td>Supported devices</td>
+<td>Read-only Model / Connections list of Product-open connections for the backend being viewed.</td>
+</tr>
+<tr>
 <td>VISA resource</td>
 <td>Explicit instrument address used by Real command jobs.</td>
 </tr>
@@ -309,6 +312,10 @@ back without affecting normal operation.</p>
 <tr>
 <td>Show more commands</td>
 <td>Opens the advanced command rail and generated form.</td>
+</tr>
+<tr>
+<td>Workspace (Latest Successful Result)</td>
+<td>Latest successful result for the selected command in the current execution context, inside the advanced workspace.</td>
 </tr>
 <tr>
 <td>Job Result</td>
@@ -368,8 +375,8 @@ cache entries.</p>
 </tr>
 </tbody>
 </table>
-<p>The Supported devices button to the left of the gear icon opens a read-only list of Product-open vendors, models, and connections for the selected VISA backend, with expandable command and feature details.</p>
-<p>The Device / Resource summary shows detected and expected models separately, for example <code>live E3646A / Auto-detect</code> or <code>live E3646A / Require E36312A</code>.</p>
+<p>The Supported devices button to the left of the gear icon opens a read-only two-column list (Model and Connections) of Product-open connections. It opens on the current Device options backend; its System VISA / PyVISA-py buttons switch only which backend you are viewing and do not change the Device options backend used for jobs. There is no vendor column and no expandable command or feature detail.</p>
+<p>The Device / Resource summary joins the execution mode, VISA resource, detected model, expected-model guard (<code>Auto-detect</code> or <code>Require &lt;model&gt;</code>), and the evaluated transport/backend scope with <code>/</code> separators; before evaluation the last segment reports that the scope is not evaluated.</p>
 <ul>
 <li>The model dropdown uses Core Product-active metadata; see <a href="supported-models.html">Supported Models</a> for exact connections and backends.</li>
 <li>Auto-detect may use available detected live model metadata, but frontend state never overrides the Core IDN-selected driver. Unsupported direct model submissions are rejected.</li>
@@ -398,7 +405,7 @@ cache entries.</p>
 </table>
 <p>All Real commands, Scan Device, Identify, and Live Data use the same selection. Simulate and Dry-run do not use a real backend.</p>
 <h3 id="changing-the-backend">Changing the backend</h3>
-<p>Switching is blocked while a job is unfinished. Live Data and Preview must stop and finish cleanup first.</p>
+<p>Switching is blocked while a job is unfinished. Live Data monitoring and the one-shot post-command Live Data refresh must stop and finish cleanup first; there is no separate Preview control to stop. (Preview restore plan is a different, read-only Snapshot action.)</p>
 <table>
 <thead>
 <tr>
@@ -422,7 +429,7 @@ cache entries.</p>
 </tbody>
 </table>
 <p>Real write authorization is revoked; enable it explicitly after checking the new connection.</p>
-<p>Backend loading, Scan, or Identify success does not grant Product support. Supported devices displays exact scopes for the selected backend rather than reusing the System VISA list. Each command and feature still requires exact support.</p>
+<p>Backend loading, Scan, or Identify success does not grant Product support. Supported devices shows Product-open Model / Connections rows for the backend being viewed rather than reusing the System VISA list, and viewing the other backend there does not switch the Device options backend. Each command and feature still requires exact support.</p>
 <h3 id="unresolved-instruments-and-missing-resources">Unresolved instruments and missing resources</h3>
 <p>If identity succeeds for an unknown or de-scoped instrument, the WebUI shows
 that no Product-open live scope could be resolved instead of showing an
@@ -553,11 +560,62 @@ independent.</p>
 </tr>
 <tr>
 <td>Snapshot</td>
-<td>Capture, compare, and restore state.</td>
+<td>Capture and restore state.</td>
 </tr>
 <tr>
 <td>Advanced Diagnostics</td>
 <td>Instrument identity, capabilities, and errors.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="output-protection-and-trigger-commands">Output, protection, and trigger commands</h3>
+<p>The commands below are visible in the rail but are not covered by the Basic
+command panel or the workflow sections. Output-affecting commands require
+real-write authorization in Real mode, and exact model/connection support
+still applies.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose and precautions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Apply</td>
+<td>Writes the Voltage and Current setpoints and enables output. Output stays ON after normal completion; turn it off explicitly when finished.</td>
+</tr>
+<tr>
+<td>Safe off</td>
+<td>Disables the selected output, or every output for <code>all</code>, then reads back each output state. Setpoints and protection settings are not changed.</td>
+</tr>
+<tr>
+<td>Cycle output</td>
+<td>Turns the selected output on, waits for Duration, then turns it off. An optional finished pulse is available on supported models. Confirm the DUT can tolerate the on-time.</td>
+</tr>
+<tr>
+<td>Smoke output</td>
+<td>Guarded output diagnostic for one channel: writes the Current limit and Voltage, enables output for Duration, measures voltage and current, then turns output off and reads back its state. It really energizes the output, so use low, safe Voltage/Current values for the connected DUT and check the form values instead of assuming the defaults are safe.</td>
+</tr>
+<tr>
+<td>Set protection</td>
+<td>Sets OVP voltage and, where supported, OCP on/off, delay, and delay trigger for the selected channel or <code>all</code>. It does not clear an existing protection latch; use Clear protection for that after the cause is understood.</td>
+</tr>
+<tr>
+<td>Trigger status</td>
+<td>Read-only query of rear pins, trigger source, and STEP/LIST state. It does not modify instrument settings.</td>
+</tr>
+<tr>
+<td>Trigger pulse</td>
+<td>Configures the selected rear pins as trigger outputs and emits a BUS trigger pulse (E36312A only). The global <code>*TRG</code> may also fire other armed BUS triggers; rear pins are not output channels.</td>
+</tr>
+<tr>
+<td>Trigger fire</td>
+<td>Sends <code>*TRG</code> to already armed BUS triggers; see the Trigger And Pulse Workflows section for Wait complete rules.</td>
+</tr>
+<tr>
+<td>Trigger abort</td>
+<td>Aborts Trigger/LIST execution for the selected channel or <code>all</code>. It does not turn outputs off.</td>
 </tr>
 </tbody>
 </table>
@@ -744,6 +802,11 @@ support.</p>
 <td>Load Trigger List</td>
 <td>Save Trigger List</td>
 </tr>
+<tr>
+<td>Snapshot</td>
+<td>Load Snapshot</td>
+<td>Save Snapshot</td>
+</tr>
 </tbody>
 </table>
 <p>Ramp List and Sequence save explicit <code>loop_count</code> values, including 1.</p>
@@ -751,8 +814,8 @@ support.</p>
 <h2 id="job-results">Job Results</h2>
 <p>Submitted commands appear in <code>Job Result</code>. Select a job to inspect its state
 and raw JSON in <code>Result Detail</code>.</p>
-<p>Typical job states include accepted, started, progress, finished, failed,
-cancel requested, and cancelled. A failed job should include a message in the
+<p>Typical raw job states include <code>accepted</code>, <code>started</code>, <code>progress</code>, <code>finished</code>,
+<code>failed</code>, <code>cancel_requested</code>, and <code>cancelled</code>. A failed job should include a message in the
 result payload.</p>
 <h3 id="execution-modes">Execution modes</h3>
 <p>Use Device options to select Simulate or Dry-run for no-hardware work.</p>

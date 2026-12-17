@@ -16,10 +16,46 @@ The current Product-open command inventories are:
 
 | Model | Exact product connections | Product-open model-aware commands |
 | --- | --- | --- |
-| `keysight-e36312a` (Keysight E36312A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | `measure`, `output-state`, `read-status`, `readback`, `validate-readonly`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `protection-status`, `protection-set`, `clear-protection`, `snapshot`, `restore-from-snapshot`, `measure-all`, `log`, `doctor`, `trigger-status`, `trigger-step`, `trigger-list`, `trigger-abort`, `trigger-fire`, `trigger-pulse` |
-| `keysight-edu36311a` (Keysight EDU36311A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | `measure`, `output-state`, `read-status`, `readback`, `validate-readonly`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `protection-status`, `protection-set`, `clear-protection`, `log`, `doctor` |
-| `keysight-e3646a` (Keysight E3646A) | ASRL / RS-232 + system VISA | `measure`, `output-state`, `read-status`, `readback`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `log`, `doctor` |
-| `gw-instek-psm-2010` (GW Instek PSM-2010) | ASRL / RS-232 + system VISA | `measure`, `output-state`, `read-status`, `readback`, `validate-readonly`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `protection-status`, `protection-set`, `clear-protection`, `snapshot`, `restore-from-snapshot`, `log`, `doctor` |
+| `keysight-e36312a` (Keysight E36312A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | 30 exact commands, listed below |
+| `keysight-edu36311a` (Keysight EDU36311A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | 21 exact commands, listed below |
+| `keysight-e3646a` (Keysight E3646A) | ASRL / RS-232 + system VISA | 17 exact commands, listed below |
+| `gw-instek-psm-2010` (GW Instek PSM-2010) | ASRL / RS-232 + system VISA | 23 exact commands, listed below |
+
+Product-open commands by model:
+
+- **E36312A (30)** — read-only/inspection: `measure`, `output-state`,
+  `read-status`, `readback`, `validate-readonly`, `capabilities`,
+  `measure-all`, `log`, `doctor`; output: `set`, `output-on`, `output-off`,
+  `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`,
+  `sequence`; protection/snapshot: `protection-status`, `protection-set`,
+  `clear-protection`, `snapshot`, `restore-from-snapshot`; trigger:
+  `trigger-status`, `trigger-step`, `trigger-list`, `trigger-abort`,
+  `trigger-fire`, `trigger-pulse`.
+- **EDU36311A (21)** — read-only/inspection: `measure`, `output-state`,
+  `read-status`, `readback`, `validate-readonly`, `capabilities`, `log`,
+  `doctor`; output: `set`, `output-on`, `output-off`, `safe-off`,
+  `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`;
+  protection: `protection-status`, `protection-set`, `clear-protection`.
+- **E3646A (17)** — read-only/inspection: `measure`, `output-state`,
+  `read-status`, `readback`, `capabilities`, `log`, `doctor`; output: `set`,
+  `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`,
+  `smoke-output`, `ramp-list`, `sequence`.
+- **PSM-2010 (23)** — read-only/inspection: `measure`, `output-state`,
+  `read-status`, `readback`, `validate-readonly`, `capabilities`, `log`,
+  `doctor`; output: `set`, `output-on`, `output-off`, `safe-off`,
+  `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`;
+  protection/snapshot: `protection-status`, `protection-set`,
+  `clear-protection`, `snapshot`, `restore-from-snapshot`.
+
+`doctor` and `capabilities` also run offline (for example
+`capabilities --model <model-id>` or `doctor` without `--resource`). Offline
+use does not open an instrument resource and is not governed by the
+exact-scope matrix; unless `--simulate` is given, `doctor` still probes
+whether the selected local VISA backend can enumerate resources and discards
+the enumerated real resources. For that probe, its JSON diagnostics record
+only the outcome (backend availability, plus any probe error), and neither
+text nor JSON output presents a real-resource list. When a resource is
+supplied for live use, the exact connections above apply.
 
 `list-resources`, `verify`, `identify`, `error`, and `clear` are explicit
 diagnostic exemptions. Their success proves only that diagnostic operation; it
@@ -39,12 +75,21 @@ Current live trigger sources are `bus` and `immediate` (`imm` normalizes to
 `immediate`); PIN/EXT inputs are rejected.
 
 On a Product-open connection, only individually Product-open actions and sources
-are available for Product use. On the TCPIP + pyvisa-py scopes,
-`sequence` allows `set`, `output-off`, `output-on`, `output-state`, and `readback`;
-other implemented Sequence actions remain `feature_pending`. For E36312A
-`trigger-step` and `trigger-list`, BUS is Product-open, but `immediate`
-remains `feature_pending`. The corresponding broader system-VISA scopes are
-unchanged. Missing support for an action or source does not make it available.
+are available for Product use.
+
+On the system-VISA scopes, the Product-open `sequence` actions are `apply`,
+`cycle-output`, `measure`, `output-off`, `output-on`, `output-state`,
+`readback`, `safe-off`, and `set` for every model above; E36312A additionally
+opens the `trigger-pulse` action (10 actions in total). The other three models
+do not open `trigger-pulse` as a Sequence action. On the TCPIP + pyvisa-py
+scopes, `sequence` allows only `set`, `output-off`, `output-on`,
+`output-state`, and `readback`; other implemented Sequence actions remain
+`feature_pending`.
+
+For E36312A `trigger-step` and `trigger-list` on system VISA (USB and TCPIP),
+both `bus` and `immediate` sources are Product-open. On TCPIP + pyvisa-py,
+only `bus` is Product-open and `immediate` remains `feature_pending`. Missing
+support for an action or source does not make it available.
 
 ## Models Not Currently Available For Product Use
 
@@ -65,23 +110,23 @@ physical live model.
 
 Product support is scoped by model, connection, backend, command, and feature.
 
-The current exact Product connections are E36312A USB and LAN, EDU36311A USB
-and LAN (including independently accepted LAN + pyvisa-py for those two models),
-and E3646A and PSM-2010 ASRL / RS-232. Each connection remains limited
-to the commands and feature entries listed in the Product matrix. E3646A and
-PSM-2010 USB and LAN are outside the current scope.
+The current exact Product connections are E36312A USB and TCPIP (LAN),
+EDU36311A USB and TCPIP (including independently accepted TCPIP + pyvisa-py for
+those two models), and E3646A and PSM-2010 ASRL / RS-232. Each connection
+remains limited to the commands and feature entries listed in the Product
+matrix. E3646A and PSM-2010 USB and TCPIP are outside the current scope.
 
 E36312A and EDU36311A now have independently accepted TCPIP + pyvisa-py Product
 scopes, limited to the 30 and 21 exact commands shown above and
 the separately validated feature values. This does not extend to USB + pyvisa-py,
 pyvisa-bt, custom VISA, or any other model/backend combination.
 
-| Model | USB | LAN | ASRL / RS-232 |
+| Model | USB | TCPIP (LAN) | ASRL / RS-232 |
 | --- | --- | --- | --- |
-| E36312A | accepted exact commands only | accepted exact commands only | N/A |
-| EDU36311A | accepted exact commands only | accepted exact commands only | N/A |
-| E3646A | not current scope | not current scope | accepted exact commands only |
-| PSM-2010 | not current scope | not current scope | accepted exact commands only |
+| E36312A | Product-open exact commands, system VISA only | Product-open exact commands: system VISA (full feature set) and pyvisa-py (`@py`, feature subset above) | N/A |
+| EDU36311A | Product-open exact commands, system VISA only | Product-open exact commands: system VISA (full feature set) and pyvisa-py (`@py`, feature subset above) | N/A |
+| E3646A | not current scope | not current scope | Product-open exact commands, system VISA only |
+| PSM-2010 | not current scope | not current scope | Product-open exact commands, system VISA only |
 
 EDU36311A trigger/native LIST and snapshot/restore remain disabled in live,
 simulate, and dry-run. E3646A protection, trigger/native LIST,
@@ -93,7 +138,8 @@ real execution within the exact Product scopes above. EDU36311A
 `protection-set` and `clear-protection` require `--confirm` for real execution
 and are supported for Product use.
 
-Trigger workflows are E36312A-only. EDU36311A, E3646A, PSM-2010, and
+Trigger workflows are E36312A-only. EDU36311A trigger commands remain
+disabled. E3646A, PSM-2010, and
 `generic-scpi` do not expose trigger workflows in live, simulate, or dry-run
 modes. PSM-2010 does not support Powers trigger workflows.
 
@@ -141,10 +187,10 @@ setpoints before SCPI.
 | EDU36311A | CH1 / P6V | fixed | 0 to 6.18 V | 0 to 5.15 A | 0.002 A |
 | EDU36311A | CH2 / P30V | fixed | 0 to 30.9 V | 0 to 1.03 A | 0.001 A |
 | EDU36311A | CH3 / N30V | fixed | 0 to 30.9 V | 0 to 1.03 A | 0.001 A |
-| E3646A | OUT1 / CH1 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | 0 A |
-| E3646A | OUT1 / CH1 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | 0 A |
-| E3646A | OUT2 / CH2 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | 0 A |
-| E3646A | OUT2 / CH2 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | 0 A |
+| E3646A | OUT1 / CH1 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | N/A |
+| E3646A | OUT1 / CH1 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | N/A |
+| E3646A | OUT2 / CH2 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | N/A |
+| E3646A | OUT2 / CH2 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | N/A |
 | PSM-2010 | OUT1 / CH1 | LOW / P8V | 0 to 8.24 V | 0 to 20.6 A | N/A |
 | PSM-2010 | OUT1 / CH1 | HIGH / P20V | 0 to 20.6 V | 0 to 10.3 A | N/A |
 
@@ -178,7 +224,8 @@ The matrix above reflects these command-level facts:
   `generic-scpi` remains a conservative no-hardware planning profile and is
   never a live expected model.
 - E36312A native trigger/LIST support is exposed through `trigger-status`,
-  `trigger-step`, `trigger-list`, and `trigger-abort`. The
+  `trigger-step`, `trigger-list`, `trigger-abort`, `trigger-fire`, and
+  `trigger-pulse`. The
   trigger dry-run and simulator paths are also E36312A-only. Native LIST
   execution is limited to 100 steps, dwell values from 0.01 to 3600 seconds,
   and count values from 1 to 256. Real native trigger sources are currently
@@ -186,22 +233,20 @@ The matrix above reflects these command-level facts:
   Product-open.
 - Ramp always uses software setpoint steps. Native LIST execution is confined
   to `trigger-list`.
-- EDU36311A USB and LAN product execution is limited to the exact commands in
+- EDU36311A USB and TCPIP product execution is limited to the exact commands in
   the matrix above. Feature-family and sequence-step support do not widen that
   command inventory.
 - E36312A and EDU36311A OVP/OCP trip status is queried per channel. Aggregate
   `protection-status` flags are the OR of the selected channel results.
-- EDU36311A trigger commands remain disabled in all modes.
-- EDU36311A snapshot and restore-from-snapshot are not Product-open for
-  EDU36311A.
 - EDU36311A `sequence` must not bypass disabled trigger/native LIST,
   snapshot, or restore workflows; unsupported sequence step types stay
   rejected in live, simulate, and dry-run paths.
-- E3646A product execution is limited to ASRL / RS-232 + system VISA and the
-  exact commands in the matrix above. `output-on` is Product-open only in that
-  ASRL + system-VISA scope. Before any accepted live E3646A output command, confirm
-  the physical setup has been checked and the requested voltage/current limits
-  are safe for the connected load.
+- **E3646A live output safety:** before any accepted live E3646A output
+  command, confirm the physical setup has been checked and the requested
+  voltage/current limits are safe for the connected load. E3646A product
+  execution is limited to ASRL / RS-232 + system VISA and the exact commands
+  in the matrix above. `output-on` is Product-open only in that
+  ASRL + system-VISA scope.
   `verify` is a model-independent connection diagnostic that opens the
   selected resource and queries `*IDN?`; it is not part of the model
   capability matrix. E3646A uses `INST:NSEL` channel preselection for channels

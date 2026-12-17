@@ -30,7 +30,8 @@ rooted at `app.js`; no Node toolchain is required.
 | `execution-context.js` | Pure execution/workspace context. |
 | `state.js` | Initial page-local state. |
 | `device-resource.js` | Device/Resource and execution-mode controls. |
-| `command-form.js` | Command catalog/form rendering, payload construction, guidance, accessibility help, and parameter constraints. |
+| `command-catalog.js` | Command categories and category labels, and catalog-key assembly for command names and descriptions. |
+| `command-form.js` | Command form rendering, payload construction, guidance, accessibility help, and parameter constraints. |
 | `command-params.js` | Command parameter descriptor definitions used to construct forms. |
 | `results.js` | Job-result summaries and Workspace Result presentation. |
 | `jobs.js` | Job HTTP submission, SSE transport, and Job History state/presentation. |
@@ -41,6 +42,7 @@ rooted at `app.js`; no Node toolchain is required.
 | `sequence.js` | Pure Sequence document normalization and editor serialization through explicit action-schema dependencies. |
 | `snapshot-restore.js` | Snapshot and Restore schema validation and payload materialization. |
 | `basic-controls.js` | Basic control action and Live-readback presentation. |
+| `electrical.js` | Pure electrical input-constraint calculation from parameter constraints and model ratings. |
 | `command-support.js` | Command-support and channel-capability presentation. |
 | `workflows.js` | Browser-facing Ramp List, Trigger List, Sequence, Snapshot, and Restore editors and JSON Load/Save orchestration. |
 | `dom_i18n.js` | Applies catalog translations to static DOM bindings. |
@@ -50,18 +52,15 @@ rooted at `app.js`; no Node toolchain is required.
 | `locale_en.js` | English source catalog. |
 | `locale_zh_tw.js` | Maintained Traditional Chinese catalog. |
 
-`workflows.js` receives only the state, document helpers, and application callbacks it uses across module boundaries. Document schemas remain owned by their focused document modules.
-
-`app.js` remains the bootstrap and composition root. Controller factory
-parameters represent only dependencies supplied across module boundaries;
-helpers owned by one controller call each other directly instead of being
-routed back through `app.js`. `device-resource.js` privately owns the fixed
-state-indicator class names and E3646A presentation model identifier used by
-its Device/Resource and execution-mode presentation.
-
-`command-form.js`
-continues to own command/form rendering, Trigger notes, and parameter and
-electrical constraints. Workflow ownership is unchanged.
+Module boundaries that the table does not express: `workflows.js` receives only
+the state, document helpers, and application callbacks it uses, and document
+schemas remain owned by their focused document modules. `app.js` is the
+bootstrap and composition root; controller factory parameters represent only
+dependencies supplied across module boundaries, and helpers owned by one
+controller call each other directly instead of being routed back through
+`app.js`. `device-resource.js` privately owns the fixed state-indicator class
+names and E3646A presentation model identifier used by its Device/Resource and
+execution-mode presentation.
 
 Frontend tests include a native module-graph smoke that imports the real
 `app.js` graph root without rewriting its imports or exports. The existing
@@ -71,8 +70,9 @@ tests; it does not replace the native graph check.
 ## Package And Entry Point
 
 The WebUI exposes the `powers-tool-webui` console command for the local
-FastAPI server and the `powers-tool-webui-launcher` console command for the
-Windows GUI launcher. The local shared PyInstaller onedir bundle contains
+FastAPI server (`powers_tool_webui.server:main`) and the
+`powers-tool-webui-launcher` console command for the Windows GUI launcher
+(`powers_tool_webui.launcher:main`). The local shared PyInstaller onedir bundle contains
 `dist\powers-tool\powers-tool.exe`,
 `dist\powers-tool\powers-tool-webui-launcher.exe`, and the private
 `dist\powers-tool\powers-tool-webui-host.exe`, all using the shared
@@ -82,9 +82,15 @@ The packaged Electron Desktop uses
 the private `powers-tool-webui-host.exe`. Source-mode Electron launches the
 same private host implementation through the Python module
 `powers_tool_webui._desktop_host`. `powers-tool-webui-host.exe` remains private
-and is not a public console entry point.
+and is not a public console entry point. Shared-bundle artifacts are separate
+from the installed console wrappers and neither rename nor replace any
+installed entry point.
 
-The source-mode Desktop shell is the existing WebUI in an Electron window. From
+The source-mode Desktop shell is the existing WebUI in an Electron window. It
+launches the private host with the repository-root `.venv` Python
+(`.venv\Scripts\python.exe -m powers_tool_webui._desktop_host` on Windows), so
+first prepare that environment with the `webui` extra as described in
+[Environment](#environment) below; without it the host cannot start. Then, from
 the repository root, run:
 
 ```powershell
@@ -164,9 +170,18 @@ shared Core runtime in `powers_tool_core`.
 
 The WebUI owns:
 
-- Browser interface and static assets under `src/powers_tool_webui/static/`.
-- FastAPI route shape in `src/powers_tool_webui/app.py`.
-- Local Tkinter launcher behavior in `src/powers_tool_webui/launcher.py`.
+- Browser interface and static assets under `src/powers_tool_webui/static/`,
+  including locale/theme presentation, the Supported devices panel, and the
+  simulation-panel presentation.
+- FastAPI route shape and Help/static serving in
+  `src/powers_tool_webui/app.py`.
+- WebUI command classification, runtime-option mapping, and Core command
+  dispatch in `src/powers_tool_webui/commands.py`.
+- Job queue, job state, hardware lock, and SSE event storage in
+  `src/powers_tool_webui/jobs.py`.
+- Local server entry point in `src/powers_tool_webui/server.py`, local Tkinter
+  launcher behavior in `src/powers_tool_webui/launcher.py`, and the private
+  Desktop host in `src/powers_tool_webui/_desktop_host.py`.
 - Browser-facing request and response serialization.
 - Job submission, job state display, and SSE event presentation.
 - Live Data display state derived from read-only Core operations.
@@ -187,7 +202,7 @@ reimplementing instrument behavior.
 ## Job Parameter Admission
 
 `POST /api/jobs` accepts only `command`, `runtime`, `parameters`, and optional
-empty `artifacts` at its top level. Unknown top-level fields return HTTP 400.
+`artifacts` (an empty object or `null`) at its top level. Unknown top-level fields return HTTP 400.
 `parameters` are admitted by the Core-owned command contract before a job is
 queued or a hardware lock is acquired. The WebUI does not duplicate per-command
 allowlists, aliases, or type coercion; invalid exact types, explicit nulls,
@@ -275,21 +290,102 @@ launcher implementation but is not the installed server wrapper above.
 
 ## API
 
-- `GET /api/health`: server and hardware-lock state.
-- `GET /api/commands`: command metadata, confirmation flags, WebUI-only
-  limitations, and Core-derived model-level exact live-support summaries.
-- `POST /api/jobs`: submit a command job with `command`, `runtime`,
-  `parameters`, and optional `artifacts`.
-- `GET /api/jobs/{job_id}`: read current job state.
-- `POST /api/jobs/{job_id}/cancel`: request cancellation.
-- `GET /api/events?job_id=...`: job SSE stream with `id`, `event`, and `data`.
-- `POST /api/live`: start live read-only polling.
-- `GET /api/live/{job_id}/events`: live-data SSE stream.
-- `POST /api/live/{job_id}/stop`: stop live-data polling.
+| Endpoint | Purpose | Notes |
+| --- | --- | --- |
+| `GET /` | Main WebUI page | Serves `static/index.html` with versioned asset URLs. |
+| `GET /help/` | Built-in Help index | English Help; other Help pages are under `/help/*` (for example `/help/webui.zh-TW.html`). |
+| `GET /help/*` | Bundled Help assets | Generated Help pages and assets; do not edit the generated HTML by hand. |
+| `GET /static/*` | Bundled static assets | JavaScript modules, `styles.css`, and other files under `src/powers_tool_webui/static/`. |
+| `GET /api/health` | Server and hardware-lock state | See `runtime_id` note below. |
+| `GET /api/commands` | Visible command metadata and Core-derived model metadata | Top-level fields are listed below. |
+| `POST /api/jobs` | Submit a command job | Body: `command`, `runtime`, `parameters`, and optional `artifacts` (empty object or `null`). |
+| `GET /api/jobs/{job_id}` | Read current job state | |
+| `POST /api/jobs/{job_id}/cancel` | Request cancellation | |
+| `GET /api/events?job_id=...` | Job SSE stream | Events carry `id`, `event`, and `data`. |
+| `POST /api/live` | Start live read-only polling | Request shape below. |
+| `GET /api/live/{job_id}/events` | Live-data SSE stream | |
+| `POST /api/live/{job_id}/stop` | Stop live-data polling | |
+
+The FastAPI interactive documentation routes are not provided: `/docs`,
+`/redoc`, and `/openapi.json` return HTTP 404. Use this section and the
+contracts as the API reference instead.
 
 `GET /api/health` includes an opaque `runtime_id`, stable for the current
 WebUI JobManager and changed when the backend is restarted. Clients must not
-reuse simulator readback from an earlier runtime.
+reuse simulator readback from an earlier runtime. It reports the adapter
+identifier `powers-tool-webui` for the `package` field, while `version` is
+sourced from the single installed `powers-tool` distribution.
+
+### `GET /api/commands` response
+
+The response has these top-level fields:
+
+| Field | Content |
+| --- | --- |
+| `commands` | The 24 WebUI-visible commands, keyed by command ID. Each entry has `description`, `category`, `requires_confirm`, and `disabled` (currently always `false`); `sequence` additionally has `max_steps: 250`. |
+| `physical_models` | Product-active physical models (canonical `model_id`, vendor/model display names, channels, output-control scope). |
+| `planning_profiles` | Nonphysical planning profiles such as `generic-scpi`, with their command support; never mixed into a physical model map. |
+| `command_support_by_model_id` | Per-model command support, keyed only by canonical `model_id`. |
+| `live_support_by_model_id` | Per-model exact live-support projection, keyed only by canonical `model_id`. The Supported devices panel renders from this map together with `physical_models`. |
+| `channel_capabilities_by_model_id` | Per-model channel capabilities, keyed only by canonical `model_id`. |
+| `electrical_ratings_by_model_id` | Per-model official electrical ratings, keyed only by canonical `model_id`. |
+| `setpoint_ranges_by_model_id` | Per-model setpoint programming ranges, keyed only by canonical `model_id`. |
+| `parameter_constraints` | Shared numeric parameter constraints (minimum/maximum, step, unit, description). |
+| `output_affecting_commands` | Command IDs that require real-write confirmation in Real mode. |
+| `supported_devices` | Product-open connections under the system VISA backend only, as a list of `vendor`, `model`, and `connections` entries. It does not reflect a PyVISA-py selection; the panel derives its per-backend view from `live_support_by_model_id` instead. |
+
+Physical metadata is projected directly from Core; WebUI only serializes it
+with the command response. Evidence and private support metadata are not
+exposed.
+
+Commands outside the visible surface do not appear in `commands` at all; they
+are not marked disabled. The WebUI-unsupported commands (`doctor`, `log`,
+`validate-readonly`, `snapshot-diff`, `hardware-report`) and unknown command
+names are rejected synchronously with HTTP 400
+(`command is not supported by /api/jobs: <name>`) when submitted directly to
+`POST /api/jobs`. Hidden internal commands (`list-resources`, `verify`,
+`measure`, `measure-all`, `read-status`, `protection-status`, `output-state`,
+`readback`, `safety inspect`) are also omitted from `commands` because the UI
+drives them through Scan, Live Data, Basic controls, and diagnostics, but they
+remain submittable through `POST /api/jobs` subject to the same validation and
+support gates.
+
+### Job and live request payloads
+
+`POST /api/jobs` takes `command` (string), `runtime` (object), `parameters`
+(command-specific object), and optional `artifacts` (empty object or `null`).
+Unknown top-level or runtime fields return HTTP 400. The admitted `runtime`
+fields are:
+
+| Runtime field | Type | Default / notes |
+| --- | --- | --- |
+| `resource` | string or `null` | VISA resource for Real jobs; omitted or `null` for no-hardware modes. |
+| `resource_alias` | string or `null` | Optional resource alias passed to Core. |
+| `safety_config` | string or `null` | Optional safety-config reference; the browser Real payload sends `null`. |
+| `simulate` | boolean | `false`. |
+| `dry_run` | boolean | `false`. |
+| `backend` | string or `null` | `null` for System VISA, `"@py"` for PyVISA-py; no-hardware payloads omit it. |
+| `timeout_ms` | integer 1–600000 | `5000` when omitted; the browser Real payload sends `5000` explicitly. |
+| `log_scpi` | boolean | `false`. |
+| `confirm` | boolean | `false`; the browser sends its page-local real-write authorization state. |
+| `serial_options` | object or `null` | Optional ASRL overrides with `baud_rate` and `data_bits` (integer or `null`), `parity`, `flow_control`, `read_termination`, `write_termination` (string or `null`), and `stop_bits` (number, string, or `null`; 1, 1.5, or 2). Blank browser fields are omitted. |
+| `serial_remote` | boolean | `false`; the browser sends it only when checked. |
+| `serial_local_on_close` | boolean | `false`; the browser sends it only when checked. |
+| `planning_model_id` | non-empty string or `null` | Simulate/Dry-run physical planning identity. |
+| `planning_profile_id` | non-empty string or `null` | Dry-run planning profile identity. |
+| `expected_model_id` | non-empty string or `null` | Real-mode expected-model guard; omitted for Auto-detect. |
+
+The browser assembles these payloads in `runtimePayload` in
+`command-form.js`. Simulate and Dry-run payloads contain only the mode flags,
+`confirm: false`, and the planning identity; they omit resource, backend,
+timeout, serial settings, and the expected-model guard.
+
+`POST /api/live` takes `{ "runtime": { ... }, "parameters": { "interval_ms":
+... } }` with the same runtime fields. It is Real-mode only and requires a
+non-blank `runtime.resource`; Simulate and Dry-run requests return HTTP 400.
+`parameters.interval_ms` defaults to `1000` on the backend. The browser sends
+`5000` for Start Monitor polling and `1000` for the one-shot post-command
+refresh.
 
 For executed Simulate jobs (not Dry-run), supported mutating and trigger
 commands and `readback`, `output-state`, and `read-status` may include
@@ -301,21 +397,6 @@ the supplemental readback failed, with a `simulation_readback_failed` warning
 in Job Detail. Neither represents confirmed physical instrument state.
 The panel is a snapshot of simulator state within the current backend runtime,
 not a Real Live Data stream.
-
-Physical metadata from `/api/commands` is keyed only by canonical `model_id`
-under `command_support_by_model_id`, `live_support_by_model_id`,
-`channel_capabilities_by_model_id`, `electrical_ratings_by_model_id`, and
-`setpoint_ranges_by_model_id`. The separate `planning_profiles` object carries
-nonphysical profiles such as `generic-scpi`; it is never mixed into a physical
-model map.
-
-Its metadata is projected directly from Core; WebUI only serializes
-it with the command response. Evidence and private support metadata are not
-exposed.
-
-`/api/health` reports the adapter identifier `powers-tool-webui` for the
-`package` field, while `version` is sourced from the single installed
-`powers-tool` distribution.
 
 ## Runtime Boundary
 
@@ -424,15 +505,24 @@ normal completion does not require an extra health/lock poll.
 
 ## UI
 
-The static UI is a three-panel dashboard:
+The static UI is a single vertically stacked console, in this order:
 
-- package-versioned title area and top connection bar for resource selection
-  and health;
-- Basic command panel for direct per-channel setpoint and output shortcuts;
-- collapsible command rail populated from `/api/commands`;
-- generated command form with typed controls and a graphical Sequence
-  step-card editor, shown by the advanced command toggle;
-- right panel for live trend canvas, live table, job history, and result JSON.
+- header with the product title and the Appearance, Language, and Help
+  controls;
+- Device / Resource section with the execution-mode/write-authorization badge,
+  the Device / Resource summary, Supported devices, Device options, and the
+  VISA resource selector with Scan Device;
+- Live Data section with Start/Stop Monitor, WebUI/Command/Live state
+  indicators, and per-channel cards;
+- Basic command panel for direct per-channel setpoint and output shortcuts,
+  with the Show more commands toggle;
+- advanced command workbench (command rail plus generated command form and
+  workflow editors), shown by that toggle;
+- Job Result history;
+- Result Detail with the selected job's raw JSON.
+
+There is no trend canvas or live table; Live Data is presented as channel
+cards only.
 
 Machine-facing command IDs remain kebab-case. Human-facing WebUI command names
 use spaces and sentence case.
@@ -443,10 +533,13 @@ The connection area includes a **Supported devices** read-only list and advanced
 defaults to `Auto-detect`, which omits `runtime.expected_model_id`. Auto-detect
 uses the connected instrument IDN for live operation. Selecting `Require
 <model>` sends the canonical `runtime.expected_model_id` as a live safety guard and may
-drive frontend command, channel, and rating planning when metadata exists. The
-Device / Resource summary shows the detected live model separately from the
-expected model selection, such as `live E3646A / Auto-detect` or `live E3646A /
-Require E36312A`. A selected model never overrides the IDN-selected live
+drive frontend command, channel, and rating planning when metadata exists.
+The Device / Resource summary joins, with ` / ` separators, the execution
+mode, the VISA resource, the detected (or reported) model, the expected-model
+guard (`Auto-detect` or `Require <model>`), and the evaluated transport/backend
+scope, or a not-evaluated message before that scope is known. In Simulate and
+Dry-run it shows the mode, the planning identity, and whether the Real resource
+is preserved but unused. A selected model never overrides the IDN-selected live
 driver; Core remains the authority for live mismatch rejection before setup or
 write SCPI. The Device / Resource header displays the page-local write
 authorization state as `Real · Writes locked` or `Real · Writes enabled`; the
@@ -459,16 +552,22 @@ model, detecting a different model, or returning to Real mode creates a new
 context with writes enabled by default. With no resource, the checkbox is
 disabled and no authorization exists.
 Backend switching is blocked while a job or real submission is unfinished.
-Active Live Data and Preview jobs must stop and reach a terminal state first.
+Active Live Data monitoring and the one-shot post-command Live Data refresh
+must stop and reach a terminal state first; there is no separate Preview
+control to stop.
 A successful switch revokes write authorization, clears detected identity,
 exact support, scans, live samples, and current Workspace results, and starts
 a read-only Identify evaluation. Resource, Expected model, serial settings,
 command drafts, and Job History are preserved. Write authorization remains
 locked after the new identity is read until the operator enables it again.
 Asynchronous callbacks from earlier backend generations cannot update the
-current connection. Supported devices uses `live_support_by_model_id` from
-Core and shows only Product-open connections for the selected backend, with
-command and feature details; pending entries are excluded. PyVISA-py Product
+current connection. Supported devices is a read-only two-column list (Model and Connections)
+derived from `physical_models` and `live_support_by_model_id`. It shows only
+Product-open connections for the backend being viewed and has no vendor column
+and no expandable command or feature details; pending entries are excluded.
+The panel opens on the current Device options backend and has its own System
+VISA / PyVISA-py view switch; switching the view does not change the Device
+options backend used for jobs. PyVISA-py Product
 support is limited to E36312A and EDU36311A over TCPIP, with individually
 pending features still disabled.
 
@@ -507,9 +606,10 @@ result clears stale exact context and does not enable Generic fallback; normal
 model-aware live commands still fail closed. An expected-model mismatch still
 fails the diagnostic before optional support metadata is attached.
 
-The Device / Resource summary shows the detected model, expected-model guard,
-transport/backend scope, and compact validated/pending/unavailable counts when
-that exact context is known. Pending metadata appears only when the actual
+Once that exact context is known, the Device / Resource summary's final
+segment shows the evaluated transport/backend scope (for example
+`USB / System VISA`); it does not show validated/pending/unavailable command
+counts. Pending metadata appears only when the actual
 runtime transport/backend matches a registered pending scope. WebUI remains
 Product-only.
 
@@ -561,8 +661,17 @@ and hints are UX only, and backend Core validation remains authoritative.
 The
 metadata does not introduce hard decimal-place rejection or silent
 rounding/truncation.
-Basic output controls are lit-state ON buttons: an unlit ON control represents
-OFF/unknown, and a lit ON control represents ON according to fresh Live Data.
+Basic output controls display the next action from fresh Live Data: `Turn on`
+when the latest state is OFF or unknown, and `Turn off` when it is ON (the ALL
+control uses `Turn all on` / `Turn all off`). A lit control and
+`aria-pressed="true"` reflect a fresh ON reading. When a channel's state is
+unknown, its button still shows `Turn on` and its `aria-label` states that the
+output state is unknown; no `UNKNOWN` badge is shown, and
+unknown is not confirmation of OFF. The ALL control shows `Turn all on`
+unless every supported output is known ON; its `aria-label` then
+says that not all outputs are ON, except that the E3646A global
+control's `aria-label` states the
+output state is unknown when the global state is unknown.
 E3646A uses one global output switch: its CH1 and CH2 output controls are
 disabled and identify that they are controlled by ALL, while their Voltage,
 Current, and Set controls remain independent.
@@ -729,23 +838,30 @@ instrument error queue.
 
 ## Limits
 
-Commands outside the WebUI surface are marked disabled by `/api/commands` and
-return `not_implemented_in_webui` if submitted directly. No hardware tests are
-run from this package by default. Model feature-lock policy is also enforced
-for direct `/api/jobs` submissions: EDU36311A trigger/native LIST and
-snapshot/restore jobs, E3646A protection/trigger/native LIST/snapshot/restore
-and completion-pulse jobs, and unsupported E3646A sequence step types are
-rejected by the backend/Core boundary.
+Commands outside the WebUI visible surface do not appear in `/api/commands`;
+they are not marked disabled there. Direct `POST /api/jobs` submission of a
+WebUI-unsupported command (`doctor`, `log`, `validate-readonly`,
+`snapshot-diff`, `hardware-report`) or an unknown command name returns HTTP
+400. Hidden internal commands are omitted from the command rail but remain
+submittable through `/api/jobs` under the same gates (see
+[API](#api)). No hardware tests are run from this package by default. Model
+feature-lock policy is also enforced for direct `/api/jobs` submissions:
+EDU36311A trigger/native LIST and snapshot/restore jobs, E3646A
+protection/trigger/native LIST/snapshot/restore and completion-pulse jobs, and
+unsupported E3646A sequence step types are rejected by the backend/Core
+boundary.
 
 Live validation evidence is recorded by CLI suite artifacts, not created by
 the browser selector. The WebUI only displays a safe Core projection of the
 current policy; it does not expose evidence paths or promote status. Suite
-names are evidence groupings and do not open every command in a feature
-family. Core requires an exact canonical `model_id`, command, transport,
-backend, and required-feature scope; missing and pending scopes fail closed.
+names are the CLI live-validation evidence groupings defined by the
+validation target profiles in `scripts/_validation_helpers.ps1` and run by
+`scripts/live-cli-check.ps1`; they do not open every command in a feature
+family. Core requires an exact canonical
+`model_id`, command, transport, backend, and required-feature scope; missing
+and pending scopes fail closed.
 
-The authoritative current
-command list is the
+The authoritative current command list is the
 [Product LIVE exact-scope matrix](../core/supported-models.md#product-live-exact-scope-matrix).
 WebUI hiding or disabling remains UX only; backend/Core rejection is still the
 safety boundary for unsupported direct submissions.
@@ -767,7 +883,12 @@ connections. E3646A and PSM-2010 remain restricted to ASRL / RS-232 + system
 VISA; their USB and LAN paths remain outside the current scope. PSM-2010 opens
 the exact 23 model-aware commands in the Core Product matrix, including
 setpoint/output, protection, snapshot/restore, ramp, and software-sequence
-workflows. Powers Trigger commands remain unsupported.
+workflows. That count is the Core matrix scope, not the WebUI-visible command
+count: it includes commands the WebUI does not support (`log`, `doctor`,
+`validate-readonly`) and hidden internal commands (`measure`, `readback`, and
+others), so the WebUI-visible Product-open set is smaller; `/api/commands` and
+the exact-scope matrix are the authority for what the WebUI can run. Powers
+Trigger commands remain unsupported for PSM-2010.
 
 | Model | USB | LAN | ASRL / RS-232 |
 | --- | --- | --- | --- |
@@ -776,15 +897,22 @@ workflows. Powers Trigger commands remain unsupported.
 | E3646A | not current scope | not current scope | accepted exact commands |
 | PSM-2010 | not current scope | not current scope | accepted exact commands |
 
-E36312A `full` now includes `software-sequence` in addition to read-only,
-output, protection, snapshot, and trigger-list suites. EDU36311A `full` now
-includes `software-sequence` in addition to read-only, output, and protection
-suites; EDU36311A trigger/native LIST and snapshot/restore remain disabled.
-E3646A `full` remains `readonly`, `output`, and `software-sequence`; E3646A
-`ramp-list` and `sequence` are software workflows, not native LIST, and
-protection, trigger/native LIST, snapshot/restore, and completion-pulse remain
-disabled.
+`full` is not a separate suite: `scripts/live-cli-check.ps1` expands it to
+every suite in the target's profile in `scripts/_validation_helpers.ps1`. The
+current per-model `full` composition is:
 
+- E36312A (`keysight-e36312a`): `readonly`, `output`, `protection`,
+  `snapshot`, `trigger-list`, `software-sequence`.
+- EDU36311A (`keysight-edu36311a`): `readonly`, `output`, `protection`,
+  `software-sequence`.
+- E3646A (`keysight-e3646a`): `readonly`, `output`, `software-sequence`.
+- PSM-2010 (`gw-instek-psm-2010`): `readonly`, `safe-state`, `output`,
+  `protection`, `snapshot`, `software-sequence`.
+
+A suite not listed for a model is not part of that model's `full` set. Which
+feature families remain disabled is defined by the
+[Supported Models](../core/supported-models.md) documentation and its
+exact-scope matrix, not by suite composition.
 
 ## Test
 
@@ -812,10 +940,17 @@ Focused launcher and package validation:
 After editing WebUI JavaScript, also run:
 
 ```powershell
-node --check src\powers_tool_webui\static\execution-context.js
-node --check src\powers_tool_webui\static\electrical.js
-node --check src\powers_tool_webui\static\app.js
+git ls-files 'src/powers_tool_webui/static/*.js' |
+    ForEach-Object {
+        node --check $_
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+    }
 ```
+
+This covers every static JavaScript module, matching the
+[WebUI Change Rules](web-ui-change-rules.md) requirement.
 
 Broader no-hardware validation when practical:
 
@@ -853,3 +988,9 @@ authoritative.
   rules for UI changes.
 - [Localization Contract](localization-contract.md): maintained browser
   localization and presentation-only runtime contract.
+- [Supported Models](../core/supported-models.md): Product support matrix and
+  exact live scopes behind the Supported devices panel and command rail.
+- [Help maintenance](../help/README.md): how the bundled offline Help is
+  generated from the maintained Markdown sources and synchronized.
+- [Contracts](../contracts/): shared CLI/WebUI/worker contracts that bound the
+  API and payload shapes described above.

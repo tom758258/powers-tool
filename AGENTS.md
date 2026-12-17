@@ -79,8 +79,10 @@ planning, simple and surgical changes, and text-file hygiene.
   limit before voltage, and guarantee output-off cleanup. Do not introduce
   automatic high-voltage or high-current behavior without an explicit safety
   design and user approval.
-- Preserve the current stop design: `engine.stop()` only sets stop state and
-  stop events; VISA I/O belongs on the worker or cleanup path.
+- Preserve the current stop design: stopping or cancelling only sets
+  stop/cancel state and events (the Worker `stop_event` and
+  `job_cancel_event`, and the CLI cooperative-interrupt stop event); VISA I/O
+  belongs on the worker or cleanup path.
 - Preserve the cleanup order unless the task explicitly changes it: wait for
   worker, `release_to_local`, close, cleanup release, then stop the HTTP server.
 - Keep concrete SCPI/driver commands and query/wait semantics in Core,

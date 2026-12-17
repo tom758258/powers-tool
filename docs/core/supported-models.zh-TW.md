@@ -15,10 +15,44 @@ system VISA scope 不會自動延伸到 pyvisa-py、pyvisa-bt 或 custom backend
 
 | Model | 精確 Product connections | Product-open model-aware commands |
 | --- | --- | --- |
-| `keysight-e36312a` (Keysight E36312A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | `measure`, `output-state`, `read-status`, `readback`, `validate-readonly`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `protection-status`, `protection-set`, `clear-protection`, `snapshot`, `restore-from-snapshot`, `measure-all`, `log`, `doctor`, `trigger-status`, `trigger-step`, `trigger-list`, `trigger-abort`, `trigger-fire`, `trigger-pulse` |
-| `keysight-edu36311a` (Keysight EDU36311A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | `measure`, `output-state`, `read-status`, `readback`, `validate-readonly`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `protection-status`, `protection-set`, `clear-protection`, `log`, `doctor` |
-| `keysight-e3646a` (Keysight E3646A) | ASRL / RS-232 + system VISA | `measure`, `output-state`, `read-status`, `readback`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `log`, `doctor` |
-| `gw-instek-psm-2010` (GW Instek PSM-2010) | ASRL / RS-232 + system VISA | `measure`, `output-state`, `read-status`, `readback`, `validate-readonly`, `capabilities`, `set`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `apply`, `ramp`, `smoke-output`, `ramp-list`, `sequence`, `protection-status`, `protection-set`, `clear-protection`, `snapshot`, `restore-from-snapshot`, `log`, `doctor` |
+| `keysight-e36312a` (Keysight E36312A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | 30 個精確 commands，見下方清單 |
+| `keysight-edu36311a` (Keysight EDU36311A) | USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (`@py`) | 21 個精確 commands，見下方清單 |
+| `keysight-e3646a` (Keysight E3646A) | ASRL / RS-232 + system VISA | 17 個精確 commands，見下方清單 |
+| `gw-instek-psm-2010` (GW Instek PSM-2010) | ASRL / RS-232 + system VISA | 23 個精確 commands，見下方清單 |
+
+各型號 Product-open commands：
+
+- **E36312A（30）** — 唯讀／檢查：`measure`、`output-state`、
+  `read-status`、`readback`、`validate-readonly`、`capabilities`、
+  `measure-all`、`log`、`doctor`；輸出：`set`、`output-on`、`output-off`、
+  `safe-off`、`cycle-output`、`apply`、`ramp`、`smoke-output`、`ramp-list`、
+  `sequence`；保護／快照：`protection-status`、`protection-set`、
+  `clear-protection`、`snapshot`、`restore-from-snapshot`；trigger：
+  `trigger-status`、`trigger-step`、`trigger-list`、`trigger-abort`、
+  `trigger-fire`、`trigger-pulse`。
+- **EDU36311A（21）** — 唯讀／檢查：`measure`、`output-state`、
+  `read-status`、`readback`、`validate-readonly`、`capabilities`、`log`、
+  `doctor`；輸出：`set`、`output-on`、`output-off`、`safe-off`、
+  `cycle-output`、`apply`、`ramp`、`smoke-output`、`ramp-list`、`sequence`；
+  保護：`protection-status`、`protection-set`、`clear-protection`。
+- **E3646A（17）** — 唯讀／檢查：`measure`、`output-state`、
+  `read-status`、`readback`、`capabilities`、`log`、`doctor`；輸出：`set`、
+  `output-on`、`output-off`、`safe-off`、`cycle-output`、`apply`、`ramp`、
+  `smoke-output`、`ramp-list`、`sequence`。
+- **PSM-2010（23）** — 唯讀／檢查：`measure`、`output-state`、
+  `read-status`、`readback`、`validate-readonly`、`capabilities`、`log`、
+  `doctor`；輸出：`set`、`output-on`、`output-off`、`safe-off`、
+  `cycle-output`、`apply`、`ramp`、`smoke-output`、`ramp-list`、`sequence`；
+  保護／快照：`protection-status`、`protection-set`、`clear-protection`、
+  `snapshot`、`restore-from-snapshot`。
+
+`doctor` 與 `capabilities` 也可離線使用（例如
+`capabilities --model <model-id>`，或未帶 `--resource` 的 `doctor`）。離線
+使用不會開啟儀器 resource，也不受 exact-scope matrix 管制；除非帶
+`--simulate`，`doctor` 仍會探測所選本機 VISA backend 能否列舉資源，並丟棄
+列舉到的真機 resources。就該探測而言，其 JSON 診斷只記錄結果（backend 是否可用，
+失敗時附探測錯誤），且文字與 JSON 輸出都不呈現真機 resource 清單。帶
+resource 進行 live 使用時，才適用上方的精確 connections。
 
 `list-resources`、`verify`、`identify`、`error` 與 `clear` 是明確的診斷豁免項目。
 它們的成功只證明該項診斷操作；不代表開啟了其他 model、feature family、
@@ -37,11 +71,20 @@ Sequence `wait` 與 `log` 仍是 host-only actions。目前 live trigger sources
 會被拒絕。
 
 在 Product-open connection 上，只有 individually Product-open 的 actions 與 sources
-可供 Product 使用。E36312A 與 EDU36311A 在 TCPIP + pyvisa-py (`@py`) 下，
-`sequence` 僅開放 `set`、`output-off`、`output-on`、`output-state`、`readback`；
-其餘已實作的 Sequence actions 仍是 `feature_pending`。E36312A 的
-`trigger-step` 與 `trigger-list` 僅開放 `bus` source，`immediate` 仍為
-`feature_pending`。既有 system VISA feature scopes 不變。
+可供 Product 使用。
+
+在 system VISA scopes 下，上述每個型號 Product-open 的 `sequence` actions
+為 `apply`、`cycle-output`、`measure`、`output-off`、`output-on`、
+`output-state`、`readback`、`safe-off` 與 `set`；E36312A 另開放
+`trigger-pulse` action（共 10 個）。其餘三個型號不開放 `trigger-pulse`
+作為 Sequence action。在 TCPIP + pyvisa-py scopes 下，`sequence` 僅開放
+`set`、`output-off`、`output-on`、`output-state`、`readback`；其餘已實作的
+Sequence actions 仍是 `feature_pending`。
+
+E36312A 的 `trigger-step` 與 `trigger-list` 在 system VISA（USB 與 TCPIP）下，
+`bus` 與 `immediate` sources 皆為 Product-open。在 TCPIP + pyvisa-py 下
+僅開放 `bus`，`immediate` 仍為 `feature_pending`。缺少某個 action 或
+source 的支援，不代表它可供使用。
 
 ## 目前無法用於 Product 的型號
 
@@ -61,22 +104,22 @@ model。
 
 Product support 以 model、connection、backend、command 與 feature 為 scope。
 
-目前的精確 Product connections 為 E36312A USB 與 LAN、EDU36311A USB 與 LAN
-（這兩個型號另有 TCPIP/LAN + pyvisa-py 的精確支援），以及 E3646A 與
-PSM-2010 的 ASRL / RS-232。每個 connection 僅限於 Product
+目前的精確 Product connections 為 E36312A USB 與 TCPIP（LAN）、
+EDU36311A USB 與 TCPIP（這兩個型號另有 TCPIP + pyvisa-py 的精確支援），
+以及 E3646A 與 PSM-2010 的 ASRL / RS-232。每個 connection 僅限於 Product
 matrix 中列出的 commands 與 feature entries。E3646A 與 PSM-2010 的 USB 與
-LAN 不在目前 scope 內。
+TCPIP 不在目前 scope 內。
 
 E36312A 與 EDU36311A 已分別開放 TCPIP + pyvisa-py (`@py`) 的 Product scope，
 僅適用上方列出的 30 與 21 個精確命令及各自已驗證的 feature。此支援不延伸至
 USB + pyvisa-py、pyvisa-bt、custom backend 或其他型號。
 
-| Model | USB | LAN | ASRL / RS-232 |
+| Model | USB | TCPIP（LAN） | ASRL / RS-232 |
 | --- | --- | --- | --- |
-| E36312A | 僅接受列出的精確 commands | 僅接受列出的精確 commands | N/A |
-| EDU36311A | 僅接受列出的精確 commands | 僅接受列出的精確 commands | N/A |
-| E3646A | 不在目前 scope | 不在目前 scope | 僅接受列出的精確 commands |
-| PSM-2010 | 不在目前 scope | 不在目前 scope | 僅接受列出的精確 commands |
+| E36312A | Product-open 精確 commands，僅 system VISA | Product-open 精確 commands：system VISA（完整 feature 集合）與 pyvisa-py（`@py`，feature 子集見上） | N/A |
+| EDU36311A | Product-open 精確 commands，僅 system VISA | Product-open 精確 commands：system VISA（完整 feature 集合）與 pyvisa-py（`@py`，feature 子集見上） | N/A |
+| E3646A | 不在目前 scope | 不在目前 scope | Product-open 精確 commands，僅 system VISA |
+| PSM-2010 | 不在目前 scope | 不在目前 scope | Product-open 精確 commands，僅 system VISA |
 
 EDU36311A 的 trigger/native LIST 與 snapshot/restore 在 live、simulate 與
 dry-run 模式中仍停用。E3646A 的 protection、trigger/native LIST、
@@ -122,8 +165,8 @@ Product-open 的 scope 在正常 Product use 中會被拒絕；identity diagnost
 對 output workflows 而言，`voltage` 表示 output voltage setpoint，`current`
 表示 output current limit/current setting。下列數值是來自 model manuals 的
 programming range metadata；與現有 DC output rating safety limits 不同。
-Powers Tool 目前的強制小數位規則尚未實作，也不會在使用者送出 SCPI 前
-四捨五入或截斷 setpoint。
+Powers Tool 目前不強制手冊衍生的小數位規則，也不會在送出 SCPI 前
+四捨五入或截斷使用者 setpoint。
 
 | Model | Channel / output | Range | Voltage programming range | Current-limit programming range | Current MIN keyword value |
 | --- | --- | --- | --- | --- | --- |
@@ -133,10 +176,10 @@ Powers Tool 目前的強制小數位規則尚未實作，也不會在使用者�
 | EDU36311A | CH1 / P6V | fixed | 0 to 6.18 V | 0 to 5.15 A | 0.002 A |
 | EDU36311A | CH2 / P30V | fixed | 0 to 30.9 V | 0 to 1.03 A | 0.001 A |
 | EDU36311A | CH3 / N30V | fixed | 0 to 30.9 V | 0 to 1.03 A | 0.001 A |
-| E3646A | OUT1 / CH1 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | 0 A |
-| E3646A | OUT1 / CH1 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | 0 A |
-| E3646A | OUT2 / CH2 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | 0 A |
-| E3646A | OUT2 / CH2 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | 0 A |
+| E3646A | OUT1 / CH1 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | N/A |
+| E3646A | OUT1 / CH1 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | N/A |
+| E3646A | OUT2 / CH2 | LOW / P8V | 0 to 8.24 V | 0 to 3.09 A | N/A |
+| E3646A | OUT2 / CH2 | HIGH / P20V | 0 to 20.60 V | 0 to 1.545 A | N/A |
 | PSM-2010 | OUT1 / CH1 | LOW / P8V | 0 to 8.24 V | 0 to 20.6 A | N/A |
 | PSM-2010 | OUT1 / CH1 | HIGH / P20V | 0 to 20.6 V | 0 to 10.3 A | N/A |
 
@@ -167,26 +210,26 @@ E3646A 與 PSM-2010 的 ranges 取決於所選 range，不可壓平為單一 vol
   driver selection 一律依循連線儀器的 identity。`generic-scpi` 仍是保守的
   no-hardware planning profile，永遠不是 live expected model。
 - E36312A 的 native trigger/LIST support 透過 `trigger-status`、
-  `trigger-step`、`trigger-list` 與 `trigger-abort` 提供。Trigger dry-run 與
+  `trigger-step`、`trigger-list`、`trigger-abort`、`trigger-fire` 與
+  `trigger-pulse` 提供。Trigger dry-run 與
   simulator paths 也僅限 E36312A。Native LIST execution 上限 100 steps，
   dwell values 為 0.01 至 3600 秒，count values 為 1 至 256。目前 real native
   trigger sources 僅限 BUS 與 immediate；後方面板 pin 與外部 input sources
   不屬於 Product-open。
 - Ramp 一律使用 software setpoint steps。Native LIST execution 僅限
   `trigger-list`。
-- EDU36311A 的 USB 與 LAN product execution 僅限於上方 matrix 中的精確
+- EDU36311A 的 USB 與 TCPIP product execution 僅限於上方 matrix 中的精確
   commands。Feature-family 與 sequence-step support 不會擴大該 command inventory。
 - E36312A 與 EDU36311A 的 OVP/OCP trip status 以 channel 為單位查詢。Aggregate
   `protection-status` flags 是所選 channel results 的 OR 結果。
-- EDU36311A 的 trigger commands 在所有模式中保持停用。
-- EDU36311A 的 snapshot 與 restore-from-snapshot 不屬於 Product-open。
 - EDU36311A 的 `sequence` 不得繞過已停用的 trigger/native LIST、snapshot 或
   restore workflows；不支援的 sequence step types 在 live、simulate 與 dry-run
   paths 中持續被拒絕。
-- E3646A 的 product execution 僅限 ASRL / RS-232 + system VISA 以及上方
-  matrix 中的精確 commands。`output-on` 只在該 ASRL + system-VISA scope 中
-  屬於 Product-open。在任何被接受的 live E3646A output command 之前，請確認
-  實體 setup 已檢查且要求的 voltage/current limits 對連接負載安全。
+- **E3646A live output 安全：**在任何被接受的 live E3646A output command
+  之前，請確認實體 setup 已檢查且要求的 voltage/current limits 對連接負載
+  安全。E3646A 的 product execution 僅限 ASRL / RS-232 + system VISA 以及
+  上方 matrix 中的精確 commands。`output-on` 只在該 ASRL + system-VISA
+  scope 中屬於 Product-open。
   `verify` 是 model-independent connection diagnostic，會開啟選定的 resource
   並查詢 `*IDN?`；它不屬於 model capability matrix。E3646A 使用 `INST:NSEL`
   進行 channels 1 與 2 的 channel preselection，不用 channel-list SCPI 做

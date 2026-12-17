@@ -54,7 +54,7 @@ Frontend static tests should protect integration contracts:
 - API endpoint paths such as job submission, live data, event streams, and stop
   requests.
 - Safety boundaries, including no advanced JSON injection path in command forms
-  and no direct CLI imports from WebUI.
+  and no imports between the CLI and WebUI peer adapters.
 - Response fields shown in job detail or live data panels when other tooling may
   depend on them.
 
@@ -89,19 +89,60 @@ needed, use `.tmp_tests/<purpose>`.
 Do not use `Local/` for pytest basetemp directories or generated test artifacts.
 `Local/` is reserved for private notes and local reference material.
 
-## CI Responsibilities (Plan B)
+## CI Responsibilities
 
-- `quality-webui` owns Ruff, tracked text hygiene, reliable changed-range whitespace checks, JavaScript syntax and each individually marked `frontend_node` test. Missing Node is a failure, not a skip.
-- Linux Python 3.13 owns the primary no-hardware Python suite; 3.10–3.12 run defined API, safety, CLI/Worker and packaging compatibility contracts. Windows 3.10/3.12/3.13 runs platform and safety contracts rather than every Linux test.
-- Windows PowerShell contracts are split into three independent `windows-latest` jobs:
-  `windows-validation` owns Wrapper/Preflight (`tests/cli/test_cli_wrappers.py`),
-  `windows-live-validation` owns Live Validation script simulation/PlanOnly
-  (`tests/cli/test_live_cli_check_script.py`), and `windows-release-acceptance`
-  owns release-acceptance script contracts (`tests/packaging/test_release_acceptance.py`).
-  All three use the same `validation` filter and run **no live hardware**.
-  Mixed test files retain their cross-platform static cases in the Linux suite.
-- `detect-validation-changes` uses `dorny/paths-filter@v4` for PR/push `validation`, `packaging` and `release_layout` inputs. Core/CLI Python and validation-script changes select Windows PowerShell contracts; WebUI/Desktop changes alone do not. The shared Python release tooling selects the jobs that test it: acceptance orchestration and builders select `validation` (PowerShell entry boundaries), `packaging`, and `release_layout`; the acceptance-only packaged smoke selects `validation`; artifact layout checks select `packaging` and `release_layout`, with their unit tests in the unconditional Linux suite. Change-detection errors must fail CI, not silently skip Windows jobs. `Tests` runs on PR/push only; manual `Build Windows` remains separate.
-- `windows-packaging-smoke` performs a single actual Windows Desktop build or (for release-layout changes) a single `build_release.ps1` including Desktop; the release-layout branch extracts that run's ZIP once and applies the same inspectors and safe headless CLI smoke to the extracted directory. It is not a formal release gate.
-- `scripts/release-acceptance.ps1` remains the separate complete, clean-HEAD, no-hardware release candidate gate, sharing the Python Release Builder with ordinary builds. `build-windows.yml` offers manual builds and a `release-acceptance` mode; only verified full acceptance can feed its opt-in Draft Release path, and neither CI smoke nor simulation promotes live hardware support.
+### `quality-webui`
+
+Owns Ruff, tracked text hygiene, reliable changed-range whitespace checks,
+JavaScript syntax, each individually marked `frontend_node` test, and the
+change-detection contract tests (`tests/tooling/test_ci_workflow_contracts.py`)
+that guard the path-filter split below. Missing Node is a failure, not a skip.
+
+### Python matrices
+
+Each Linux and Windows matrix version first builds the distributions and runs
+import and installed entry-point smoke checks. Linux Python 3.13 then owns the
+primary no-hardware Python suite; 3.10–3.12 run defined API, safety,
+CLI/Worker and packaging compatibility contracts. Windows 3.10/3.12/3.13 runs
+platform and safety contracts rather than every Linux test.
+
+### Windows PowerShell contracts
+
+Split into three independent `windows-latest` jobs: `windows-validation` owns
+Wrapper/Preflight (`tests/cli/test_cli_wrappers.py`),
+`windows-live-validation` owns Live Validation script simulation/PlanOnly
+(`tests/cli/test_live_cli_check_script.py`), and
+`windows-release-acceptance` owns release-acceptance script contracts
+(`tests/packaging/test_release_acceptance.py`). All three use the same
+`validation` filter and run **no live hardware**. Mixed test files retain
+their cross-platform static cases in the Linux suite.
+
+### Change detection
+
+`detect-validation-changes` uses `dorny/paths-filter@v4` for PR/push
+`validation`, `packaging` and `release_layout` inputs. Core/CLI Python and
+validation-script changes select Windows PowerShell contracts; WebUI/Desktop
+changes alone do not. The shared Python release tooling selects the jobs that
+test it: acceptance orchestration and builders select `validation`
+(PowerShell entry boundaries), `packaging`, and `release_layout`; the
+acceptance-only packaged smoke selects `validation`; artifact layout checks
+select `packaging` and `release_layout`, with their unit tests in the
+unconditional Linux suite. Change-detection errors must fail CI, not silently
+skip Windows jobs. `Tests` runs on pull requests and pushes to `main` only; manual `Build Windows` remains separate.
+
+### Packaging smoke and formal acceptance
+
+`windows-packaging-smoke` performs a single actual Windows Desktop build or
+(for release-layout changes) a single `build_release.ps1` including Desktop;
+the release-layout branch extracts that run's ZIP once and applies the same
+inspectors and safe headless CLI smoke to the extracted directory. It is not
+a formal release gate.
+
+`scripts/release-acceptance.ps1` remains the separate complete, clean-HEAD,
+no-hardware release candidate gate, sharing the Python Release Builder with
+ordinary builds. `build-windows.yml` offers manual builds and a
+`release-acceptance` mode; only verified full acceptance can feed its opt-in
+Draft Release path, and neither CI smoke nor simulation promotes live
+hardware support.
 
 For maintenance, keep every non-hardware test covered by at least one relevant CI job; review `pytest --collect-only`, skip reasons, and selected markers when moving a test between owners. Re-running tests in several matrices must have a specific compatibility or platform purpose.

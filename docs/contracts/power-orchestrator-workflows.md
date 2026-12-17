@@ -35,8 +35,11 @@ Use `GET /status` only for Worker lifecycle state. Use `POST /command` with `com
 
 ## Live Output Writes
 
-For live output-affecting commands, configure the Worker with
-`settings.allow_output_writes: true` and send `arguments.confirm_output: true`.
+For live output-affecting commands (the Output/setpoint and
+Protection/restore/sequencing categories defined in the Power Worker Contract
+Safety section; Trigger commands are not covered by this dual gate), configure
+the Worker with `settings.allow_output_writes: true` and send
+`arguments.confirm_output: true`.
 The optional expected model remains a live mismatch guard.
 
 ```json
@@ -87,10 +90,23 @@ def start_stdout_reader(proc):
         assert proc.stdout is not None
         for raw_line in proc.stdout:
             lines.put(raw_line)
-        lines.put(None)
+        lines.put(None)  # stdout EOF marker
 
     threading.Thread(target=reader, daemon=True).start()
     return lines
+
+
+def start_stderr_reader(proc):
+    lines = []
+
+    def reader():
+        assert proc.stderr is not None
+        for raw_line in proc.stderr:
+            lines.append(raw_line)
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    return lines, thread
 
 
 def read_jsonl_until(proc, lines, event_name, timeout_s=10):
@@ -115,6 +131,23 @@ def read_jsonl_until(proc, lines, event_name, timeout_s=10):
             return event
 
 
+def drain_until_eof(lines, timeout_s=10):
+    """Consume remaining stdout events until EOF; return them in order."""
+    events = []
+    deadline = time.monotonic() + timeout_s
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("worker stdout did not reach EOF")
+        try:
+            line = lines.get(timeout=remaining)
+        except queue.Empty:
+            raise TimeoutError("worker stdout did not reach EOF") from None
+        if line is None:
+            return events
+        events.append(json.loads(line))
+
+
 def run_client(*args):
     completed = subprocess.run(
         [sys.executable, "-m", "powers_tool_cli.cli", *args],
@@ -128,6 +161,7 @@ def run_client(*args):
 
 
 port = None
+summary = None
 proc = subprocess.Popen(
     [
         sys.executable,
@@ -147,6 +181,7 @@ proc = subprocess.Popen(
 )
 
 stdout_lines = start_stdout_reader(proc)
+stderr_lines, stderr_thread = start_stderr_reader(proc)
 try:
     ready = read_jsonl_until(proc, stdout_lines, "ready")
     assert ready["service"] == "powers-tool"
@@ -183,24 +218,41 @@ try:
     assert artifact_dir.is_dir()
     assert (artifact_dir / "request.json").is_file()
 
+    # Wait for the terminal last_job snapshot for this job. result.json is
+    # written atomically for terminal states, but its appearance can lag the
+    # status snapshot, so wait for the file separately before reading it.
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         status = run_client("status", "--port", port, "--json")
-        if (status.get("last_job") or {}).get("worker_job_id") == accepted["worker_job_id"]:
-            break
-        result_path = artifact_dir / "result.json"
-        if result_path.exists():
+        last_job = status.get("last_job") or {}
+        if last_job.get("worker_job_id") == accepted["worker_job_id"]:
             break
         time.sleep(0.2)
     else:
         raise TimeoutError("job did not finish")
 
-    result = json.loads((artifact_dir / "result.json").read_text(encoding="utf-8"))
+    result_path = artifact_dir / "result.json"
+    deadline = time.monotonic() + 10
+    while not result_path.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("result.json did not appear")
+        time.sleep(0.1)
+
+    result = json.loads(result_path.read_text(encoding="utf-8"))
     assert result["run_id"] == ready["run_id"]
     assert result["worker_job_id"] == accepted["worker_job_id"]
     assert result["command"] == {"name": "read-status"}
     assert result["ok"] is True
     assert result["status"] == "succeeded"
+
+    # Confirm shutdown with all three observations: final summary, stdout
+    # EOF, and the actual process exit code.
+    run_client("stop", "--port", port, "--json")
+    remaining_events = drain_until_eof(stdout_lines)
+    summaries = [e for e in remaining_events if e.get("event") == "summary"]
+    assert summaries, "worker exited without a final summary"
+    summary = summaries[-1]
+    proc.wait(timeout=5)
 finally:
     if proc.poll() is None:
         if port is not None:
@@ -218,8 +270,11 @@ finally:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 pass
+    stderr_thread.join(timeout=5)
 
-assert proc.returncode == 0
+assert summary is not None, "".join(stderr_lines)
+assert summary["ok"] is True, summary
+assert proc.returncode == summary["exit_code"] == 0
 ```
 
 ## Stop

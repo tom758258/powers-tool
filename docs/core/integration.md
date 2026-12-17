@@ -18,6 +18,13 @@ Core may depend on PyVISA, simulator helpers, model drivers, safety validation,
 sequence loading, and command runner modules. It must not import from
 `powers_tool_cli` or `powers_tool_webui`.
 
+One current exception to the adapter boundary below remains: the CLI entry
+point `cli.py` and the shared `cli_runtime.py` module still import concrete
+driver types (an E36312A/EDU36311A type tuple and `GenericScpiPowerSupply`
+annotations). Other adapter modules do not import concrete driver types
+(capabilities metadata is read through the Core registry, `MODEL_DRIVERS`,
+where needed); converging this exception is separate work.
+
 ## Adapter Integration Boundary
 
 Core owns adapter-neutral domain logic, command admission, model identity,
@@ -33,9 +40,12 @@ flat telemetry rows through a callback. CLI and Worker own CSV/JSONL
 serialization and artifact paths; paths and append behavior never enter Core.
 This top-level command is unrelated to the host-only Sequence `log` action.
 
-For generic command routing, `validate_request_admission()` and
-`run_core_command()` are the adapter-facing Core integration entry points used
-by those bundled adapters. Admission performs canonicalization without
+For generic command routing,
+`powers_tool_core.command_runner.validate_request_admission()` and
+`powers_tool_core.command_runner.run_core_command()` are the adapter-facing
+Core integration entry points used by those bundled adapters. Request and
+runtime types (`RuntimeOptions`, `OperationRequest`) live in
+`powers_tool_core.core`. Admission performs canonicalization without
 hardware, VISA, or SCPI I/O and without device-state mutation. File-backed
 requests may perform local filesystem I/O during one-time materialization.
 `run_core_command()` admits before dispatching the request.
@@ -52,6 +62,8 @@ This section documents the status, reason, and feature-state values currently
 implemented by Core support-policy projections and enforcement. The values
 remain layer-specific; they are not a new unified state taxonomy.
 
+### Policy modes
+
 `RuntimeOptions.support_policy_mode` defaults to Product mode. Product mode is
 the normal user-facing path and requires an exact Product-open scope for
 model-aware live commands; documented diagnostic exemptions keep their limited
@@ -65,6 +77,8 @@ projections and do not modify Product metadata. Validation mode preserves the
 same physical identity, expected-model, request, safety, confirmation, and
 cleanup boundaries. Registered policy scopes remain subject to exact command,
 transport, backend, and required-feature enforcement.
+
+### Exact support key and normalization
 
 The exact support key is:
 
@@ -82,23 +96,24 @@ Backend identity does not itself grant Product support. No current Product-open
 exact scope uses `pyvisa_bt`, so model-aware Product execution with `@bt` fails
 closed.
 
+### Status and feature-state values
+
 The currently implemented values have these existing field-level meanings:
 
-- `profile_validated` is a command/profile classification. It does not by
-  itself authorize an exact live transport/backend scope.
-- `not_supported_by_model` identifies a command or feature that the current
-  model/profile does not support and is rejected in both policy modes.
-- `live_validated_full_suite` identifies an exact Product-open scope. A
-  validated scope is allowed in both Product and Validation mode.
-- `transport_pending` identifies an explicitly registered exact parent scope
-  that is not Product-open and is eligible only for Validation mode.
-- `feature_pending` identifies an explicitly registered exact feature entry
-  that is not Product-open and is eligible only for Validation mode.
+| Value | Meaning |
+| --- | --- |
+| `profile_validated` | Command/profile classification. Does not by itself authorize an exact live transport/backend scope. |
+| `not_supported_by_model` | Command or feature the current model/profile does not support; rejected in both policy modes. |
+| `live_validated_full_suite` | Exact Product-open scope; allowed in both Product and Validation mode. |
+| `transport_pending` | Explicitly registered exact parent scope that is not Product-open; eligible only for Validation mode. |
+| `feature_pending` | Explicitly registered exact feature entry that is not Product-open; eligible only for Validation mode. |
 
 Missing or unknown command, scope, or feature metadata is not pending. The
 runtime gate fails closed for missing metadata, including missing exact feature
 metadata; it does not infer support from a profile, a catalog identity, another
 transport, another backend, or a sibling feature.
+
+### Feature-aware scopes
 
 Feature-aware commands use exact normalized `sequence_action` and
 `trigger_source` entries. A validated transport/backend parent may contain
@@ -108,7 +123,10 @@ pending feature. A `transport_pending` parent may contain only pending or
 explicitly unsupported feature entries; it must not contain a Product-validated
 feature.
 
-`live_support_policy_metadata()` and `exact_live_support_metadata()` are safe
+### Metadata projections and enforcement
+
+`powers_tool_core.support_policy.live_support_policy_metadata()` and
+`powers_tool_core.support_policy.exact_live_support_metadata()` are safe
 schema-v2 display projections. They expose the current Product-facing
 classification, including fields such as `validation_status`, `product_open`,
 `pending`, `disabled_reason`, and `support_reason` where applicable.
@@ -118,14 +136,27 @@ For a model-aware exact scope, a non-Product-open result is reported as
 
 Policy-exempt diagnostics (`list-resources`, `verify`, `identify`, `error`, and
 `clear`) do not require an exact model feature scope and do not open another
-scope; offline-only commands are not live authorization. These projections do
-not replace the enforcing runtime gate: `ensure_live_scope_supported()` and
+scope; offline-only commands are not live authorization. `doctor` and
+`capabilities` also run offline (for example `capabilities --model <model-id>`
+or `doctor` without `--resource`); offline use does not open an instrument
+resource and is not governed by exact scope. Unless `--simulate` is given,
+`doctor` still probes whether the selected local VISA backend can enumerate
+resources and discards the enumerated real resources; for that probe, its
+JSON diagnostics record only the outcome (backend availability, plus any
+probe error), and neither text nor JSON output presents a real-resource list.
+Live use with a resource is subject to the exact connections in
+[Supported Models](supported-models.md). These projections do
+not replace the enforcing runtime gate:
+`powers_tool_core.support_policy.ensure_live_scope_supported()` and
 the live-support enforcement path apply the exact policy before
 command-specific SCPI I/O.
 
+### Validation candidates
+
 Validation mode does not modify Product support metadata. Passing a validation
 run does not automatically promote a Product scope. The
-`internal_validation_candidate_inventory()` contract returns only explicitly
+`powers_tool_core.support_policy.internal_validation_candidate_inventory()`
+contract returns only explicitly
 registered pending validation candidates and does not derive candidates from
 catalog recognition, missing metadata, or Product support. It is an exact
 allowlist for internal validation admission; its current contents and count
@@ -138,7 +169,9 @@ enforcing runtime gate remain authoritative for actual admission decisions.
 
 Core documentation is package-local:
 
-- `supported-models.md`
-- `integration.md`
+- [README.md](README.md) and [README.zh-TW.md](README.zh-TW.md)
+- [supported-models.md](supported-models.md) and
+  [supported-models.zh-TW.md](supported-models.zh-TW.md)
+- [integration.md](integration.md) (this guide)
 
 The cross-adapter JSONL and worker contracts remain under `../contracts/`.

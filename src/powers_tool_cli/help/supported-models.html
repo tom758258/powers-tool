@@ -84,25 +84,60 @@ system VISA only.</p>
 <tr>
 <td><code>keysight-e36312a</code> (Keysight E36312A)</td>
 <td>USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (<code>@py</code>)</td>
-<td><code>measure</code>, <code>output-state</code>, <code>read-status</code>, <code>readback</code>, <code>validate-readonly</code>, <code>capabilities</code>, <code>set</code>, <code>output-on</code>, <code>output-off</code>, <code>safe-off</code>, <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>, <code>smoke-output</code>, <code>ramp-list</code>, <code>sequence</code>, <code>protection-status</code>, <code>protection-set</code>, <code>clear-protection</code>, <code>snapshot</code>, <code>restore-from-snapshot</code>, <code>measure-all</code>, <code>log</code>, <code>doctor</code>, <code>trigger-status</code>, <code>trigger-step</code>, <code>trigger-list</code>, <code>trigger-abort</code>, <code>trigger-fire</code>, <code>trigger-pulse</code></td>
+<td>30 exact commands, listed below</td>
 </tr>
 <tr>
 <td><code>keysight-edu36311a</code> (Keysight EDU36311A)</td>
 <td>USB + system VISA; TCPIP + system VISA; TCPIP + pyvisa-py (<code>@py</code>)</td>
-<td><code>measure</code>, <code>output-state</code>, <code>read-status</code>, <code>readback</code>, <code>validate-readonly</code>, <code>capabilities</code>, <code>set</code>, <code>output-on</code>, <code>output-off</code>, <code>safe-off</code>, <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>, <code>smoke-output</code>, <code>ramp-list</code>, <code>sequence</code>, <code>protection-status</code>, <code>protection-set</code>, <code>clear-protection</code>, <code>log</code>, <code>doctor</code></td>
+<td>21 exact commands, listed below</td>
 </tr>
 <tr>
 <td><code>keysight-e3646a</code> (Keysight E3646A)</td>
 <td>ASRL / RS-232 + system VISA</td>
-<td><code>measure</code>, <code>output-state</code>, <code>read-status</code>, <code>readback</code>, <code>capabilities</code>, <code>set</code>, <code>output-on</code>, <code>output-off</code>, <code>safe-off</code>, <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>, <code>smoke-output</code>, <code>ramp-list</code>, <code>sequence</code>, <code>log</code>, <code>doctor</code></td>
+<td>17 exact commands, listed below</td>
 </tr>
 <tr>
 <td><code>gw-instek-psm-2010</code> (GW Instek PSM-2010)</td>
 <td>ASRL / RS-232 + system VISA</td>
-<td><code>measure</code>, <code>output-state</code>, <code>read-status</code>, <code>readback</code>, <code>validate-readonly</code>, <code>capabilities</code>, <code>set</code>, <code>output-on</code>, <code>output-off</code>, <code>safe-off</code>, <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>, <code>smoke-output</code>, <code>ramp-list</code>, <code>sequence</code>, <code>protection-status</code>, <code>protection-set</code>, <code>clear-protection</code>, <code>snapshot</code>, <code>restore-from-snapshot</code>, <code>log</code>, <code>doctor</code></td>
+<td>23 exact commands, listed below</td>
 </tr>
 </tbody>
 </table>
+<p>Product-open commands by model:</p>
+<ul>
+<li><strong>E36312A (30)</strong> — read-only/inspection: <code>measure</code>, <code>output-state</code>,
+  <code>read-status</code>, <code>readback</code>, <code>validate-readonly</code>, <code>capabilities</code>,
+  <code>measure-all</code>, <code>log</code>, <code>doctor</code>; output: <code>set</code>, <code>output-on</code>, <code>output-off</code>,
+  <code>safe-off</code>, <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>, <code>smoke-output</code>, <code>ramp-list</code>,
+  <code>sequence</code>; protection/snapshot: <code>protection-status</code>, <code>protection-set</code>,
+  <code>clear-protection</code>, <code>snapshot</code>, <code>restore-from-snapshot</code>; trigger:
+  <code>trigger-status</code>, <code>trigger-step</code>, <code>trigger-list</code>, <code>trigger-abort</code>,
+  <code>trigger-fire</code>, <code>trigger-pulse</code>.</li>
+<li><strong>EDU36311A (21)</strong> — read-only/inspection: <code>measure</code>, <code>output-state</code>,
+  <code>read-status</code>, <code>readback</code>, <code>validate-readonly</code>, <code>capabilities</code>, <code>log</code>,
+  <code>doctor</code>; output: <code>set</code>, <code>output-on</code>, <code>output-off</code>, <code>safe-off</code>,
+  <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>, <code>smoke-output</code>, <code>ramp-list</code>, <code>sequence</code>;
+  protection: <code>protection-status</code>, <code>protection-set</code>, <code>clear-protection</code>.</li>
+<li><strong>E3646A (17)</strong> — read-only/inspection: <code>measure</code>, <code>output-state</code>,
+  <code>read-status</code>, <code>readback</code>, <code>capabilities</code>, <code>log</code>, <code>doctor</code>; output: <code>set</code>,
+  <code>output-on</code>, <code>output-off</code>, <code>safe-off</code>, <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>,
+  <code>smoke-output</code>, <code>ramp-list</code>, <code>sequence</code>.</li>
+<li><strong>PSM-2010 (23)</strong> — read-only/inspection: <code>measure</code>, <code>output-state</code>,
+  <code>read-status</code>, <code>readback</code>, <code>validate-readonly</code>, <code>capabilities</code>, <code>log</code>,
+  <code>doctor</code>; output: <code>set</code>, <code>output-on</code>, <code>output-off</code>, <code>safe-off</code>,
+  <code>cycle-output</code>, <code>apply</code>, <code>ramp</code>, <code>smoke-output</code>, <code>ramp-list</code>, <code>sequence</code>;
+  protection/snapshot: <code>protection-status</code>, <code>protection-set</code>,
+  <code>clear-protection</code>, <code>snapshot</code>, <code>restore-from-snapshot</code>.</li>
+</ul>
+<p><code>doctor</code> and <code>capabilities</code> also run offline (for example
+<code>capabilities --model &lt;model-id&gt;</code> or <code>doctor</code> without <code>--resource</code>). Offline
+use does not open an instrument resource and is not governed by the
+exact-scope matrix; unless <code>--simulate</code> is given, <code>doctor</code> still probes
+whether the selected local VISA backend can enumerate resources and discards
+the enumerated real resources. For that probe, its JSON diagnostics record
+only the outcome (backend availability, plus any probe error), and neither
+text nor JSON output presents a real-resource list. When a resource is
+supplied for live use, the exact connections above apply.</p>
 <p><code>list-resources</code>, <code>verify</code>, <code>identify</code>, <code>error</code>, and <code>clear</code> are explicit
 diagnostic exemptions. Their success proves only that diagnostic operation; it
 does not open a model, feature family, transport/backend scope, or another
@@ -117,12 +152,19 @@ sources individually. Sequence <code>wait</code> and <code>log</code> remain hos
 Current live trigger sources are <code>bus</code> and <code>immediate</code> (<code>imm</code> normalizes to
 <code>immediate</code>); PIN/EXT inputs are rejected.</p>
 <p>On a Product-open connection, only individually Product-open actions and sources
-are available for Product use. On the TCPIP + pyvisa-py scopes,
-<code>sequence</code> allows <code>set</code>, <code>output-off</code>, <code>output-on</code>, <code>output-state</code>, and <code>readback</code>;
-other implemented Sequence actions remain <code>feature_pending</code>. For E36312A
-<code>trigger-step</code> and <code>trigger-list</code>, BUS is Product-open, but <code>immediate</code>
-remains <code>feature_pending</code>. The corresponding broader system-VISA scopes are
-unchanged. Missing support for an action or source does not make it available.</p>
+are available for Product use.</p>
+<p>On the system-VISA scopes, the Product-open <code>sequence</code> actions are <code>apply</code>,
+<code>cycle-output</code>, <code>measure</code>, <code>output-off</code>, <code>output-on</code>, <code>output-state</code>,
+<code>readback</code>, <code>safe-off</code>, and <code>set</code> for every model above; E36312A additionally
+opens the <code>trigger-pulse</code> action (10 actions in total). The other three models
+do not open <code>trigger-pulse</code> as a Sequence action. On the TCPIP + pyvisa-py
+scopes, <code>sequence</code> allows only <code>set</code>, <code>output-off</code>, <code>output-on</code>,
+<code>output-state</code>, and <code>readback</code>; other implemented Sequence actions remain
+<code>feature_pending</code>.</p>
+<p>For E36312A <code>trigger-step</code> and <code>trigger-list</code> on system VISA (USB and TCPIP),
+both <code>bus</code> and <code>immediate</code> sources are Product-open. On TCPIP + pyvisa-py,
+only <code>bus</code> is Product-open and <code>immediate</code> remains <code>feature_pending</code>. Missing
+support for an action or source does not make it available.</p>
 <h2 id="models-not-currently-available-for-product-use">Models Not Currently Available For Product Use</h2>
 <p>The following catalog-known model IDs are not active Product planning or live
 expected-model identities: <code>keysight-e36313a</code>, <code>keysight-e36233a</code>,
@@ -136,11 +178,11 @@ selections, and live model-aware operations. They must not fall back to
 physical live model.</p>
 <h2 id="connection-scoped-product-support">Connection-Scoped Product Support</h2>
 <p>Product support is scoped by model, connection, backend, command, and feature.</p>
-<p>The current exact Product connections are E36312A USB and LAN, EDU36311A USB
-and LAN (including independently accepted LAN + pyvisa-py for those two models),
-and E3646A and PSM-2010 ASRL / RS-232. Each connection remains limited
-to the commands and feature entries listed in the Product matrix. E3646A and
-PSM-2010 USB and LAN are outside the current scope.</p>
+<p>The current exact Product connections are E36312A USB and TCPIP (LAN),
+EDU36311A USB and TCPIP (including independently accepted TCPIP + pyvisa-py for
+those two models), and E3646A and PSM-2010 ASRL / RS-232. Each connection
+remains limited to the commands and feature entries listed in the Product
+matrix. E3646A and PSM-2010 USB and TCPIP are outside the current scope.</p>
 <p>E36312A and EDU36311A now have independently accepted TCPIP + pyvisa-py Product
 scopes, limited to the 30 and 21 exact commands shown above and
 the separately validated feature values. This does not extend to USB + pyvisa-py,
@@ -150,34 +192,34 @@ pyvisa-bt, custom VISA, or any other model/backend combination.</p>
 <tr>
 <th>Model</th>
 <th>USB</th>
-<th>LAN</th>
+<th>TCPIP (LAN)</th>
 <th>ASRL / RS-232</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>E36312A</td>
-<td>accepted exact commands only</td>
-<td>accepted exact commands only</td>
+<td>Product-open exact commands, system VISA only</td>
+<td>Product-open exact commands: system VISA (full feature set) and pyvisa-py (<code>@py</code>, feature subset above)</td>
 <td>N/A</td>
 </tr>
 <tr>
 <td>EDU36311A</td>
-<td>accepted exact commands only</td>
-<td>accepted exact commands only</td>
+<td>Product-open exact commands, system VISA only</td>
+<td>Product-open exact commands: system VISA (full feature set) and pyvisa-py (<code>@py</code>, feature subset above)</td>
 <td>N/A</td>
 </tr>
 <tr>
 <td>E3646A</td>
 <td>not current scope</td>
 <td>not current scope</td>
-<td>accepted exact commands only</td>
+<td>Product-open exact commands, system VISA only</td>
 </tr>
 <tr>
 <td>PSM-2010</td>
 <td>not current scope</td>
 <td>not current scope</td>
-<td>accepted exact commands only</td>
+<td>Product-open exact commands, system VISA only</td>
 </tr>
 </tbody>
 </table>
@@ -189,7 +231,8 @@ snapshot/restore, and completion-pulse remain disabled. E3646A <code>ramp-list</
 real execution within the exact Product scopes above. EDU36311A
 <code>protection-set</code> and <code>clear-protection</code> require <code>--confirm</code> for real execution
 and are supported for Product use.</p>
-<p>Trigger workflows are E36312A-only. EDU36311A, E3646A, PSM-2010, and
+<p>Trigger workflows are E36312A-only. EDU36311A trigger commands remain
+disabled. E3646A, PSM-2010, and
 <code>generic-scpi</code> do not expose trigger workflows in live, simulate, or dry-run
 modes. PSM-2010 does not support Powers trigger workflows.</p>
 <h2 id="no-hardware-planning-identity-matrix">No-Hardware Planning Identity Matrix</h2>
@@ -328,7 +371,7 @@ setpoints before SCPI.</p>
 <td>LOW / P8V</td>
 <td>0 to 8.24 V</td>
 <td>0 to 3.09 A</td>
-<td>0 A</td>
+<td>N/A</td>
 </tr>
 <tr>
 <td>E3646A</td>
@@ -336,7 +379,7 @@ setpoints before SCPI.</p>
 <td>HIGH / P20V</td>
 <td>0 to 20.60 V</td>
 <td>0 to 1.545 A</td>
-<td>0 A</td>
+<td>N/A</td>
 </tr>
 <tr>
 <td>E3646A</td>
@@ -344,7 +387,7 @@ setpoints before SCPI.</p>
 <td>LOW / P8V</td>
 <td>0 to 8.24 V</td>
 <td>0 to 3.09 A</td>
-<td>0 A</td>
+<td>N/A</td>
 </tr>
 <tr>
 <td>E3646A</td>
@@ -352,7 +395,7 @@ setpoints before SCPI.</p>
 <td>HIGH / P20V</td>
 <td>0 to 20.60 V</td>
 <td>0 to 1.545 A</td>
-<td>0 A</td>
+<td>N/A</td>
 </tr>
 <tr>
 <td>PSM-2010</td>
@@ -400,7 +443,8 @@ limited to a 10 A rating and a 10.3 A programming maximum.</p>
   <code>generic-scpi</code> remains a conservative no-hardware planning profile and is
   never a live expected model.</li>
 <li>E36312A native trigger/LIST support is exposed through <code>trigger-status</code>,
-  <code>trigger-step</code>, <code>trigger-list</code>, and <code>trigger-abort</code>. The
+  <code>trigger-step</code>, <code>trigger-list</code>, <code>trigger-abort</code>, <code>trigger-fire</code>, and
+  <code>trigger-pulse</code>. The
   trigger dry-run and simulator paths are also E36312A-only. Native LIST
   execution is limited to 100 steps, dwell values from 0.01 to 3600 seconds,
   and count values from 1 to 256. Real native trigger sources are currently
@@ -408,22 +452,20 @@ limited to a 10 A rating and a 10.3 A programming maximum.</p>
   Product-open.</li>
 <li>Ramp always uses software setpoint steps. Native LIST execution is confined
   to <code>trigger-list</code>.</li>
-<li>EDU36311A USB and LAN product execution is limited to the exact commands in
+<li>EDU36311A USB and TCPIP product execution is limited to the exact commands in
   the matrix above. Feature-family and sequence-step support do not widen that
   command inventory.</li>
 <li>E36312A and EDU36311A OVP/OCP trip status is queried per channel. Aggregate
   <code>protection-status</code> flags are the OR of the selected channel results.</li>
-<li>EDU36311A trigger commands remain disabled in all modes.</li>
-<li>EDU36311A snapshot and restore-from-snapshot are not Product-open for
-  EDU36311A.</li>
 <li>EDU36311A <code>sequence</code> must not bypass disabled trigger/native LIST,
   snapshot, or restore workflows; unsupported sequence step types stay
   rejected in live, simulate, and dry-run paths.</li>
-<li>E3646A product execution is limited to ASRL / RS-232 + system VISA and the
-  exact commands in the matrix above. <code>output-on</code> is Product-open only in that
-  ASRL + system-VISA scope. Before any accepted live E3646A output command, confirm
-  the physical setup has been checked and the requested voltage/current limits
-  are safe for the connected load.
+<li><strong>E3646A live output safety:</strong> before any accepted live E3646A output
+  command, confirm the physical setup has been checked and the requested
+  voltage/current limits are safe for the connected load. E3646A product
+  execution is limited to ASRL / RS-232 + system VISA and the exact commands
+  in the matrix above. <code>output-on</code> is Product-open only in that
+  ASRL + system-VISA scope.
   <code>verify</code> is a model-independent connection diagnostic that opens the
   selected resource and queries <code>*IDN?</code>; it is not part of the model
   capability matrix. E3646A uses <code>INST:NSEL</code> channel preselection for channels

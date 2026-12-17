@@ -67,8 +67,10 @@ already-installed <code>powers-tool</code> command to control supported DC power
 supplies. The framework is vendor-neutral, while the currently supported
 hardware is the exact Product scope in <a href="supported-models.html">Supported Models</a>.
 It focuses on normal product operation, important limits, and safe behavior.
-For command-specific options and usage, run
-<code>powers-tool &lt;command&gt; --help</code>.</p>
+Model support authority is <a href="supported-models.html">Supported Models</a>;
+this guide covers the common workflow and the model differences an operator
+needs, without reproducing the full support matrix. For command-specific
+options and usage, run <code>powers-tool &lt;command&gt; --help</code>.</p>
 <h2 id="choose-your-interface">Choose Your Interface</h2>
 <p>The Windows release has three operator entry points. Choose the interface for your workflow; do not use separate clients to control the same physical supply at once.</p>
 <table>
@@ -109,16 +111,24 @@ executable from its application root:</p>
 <pre><code class="language-powershell">powers-tool --version
 </code></pre>
 <h3 id="visa-backend">VISA backend</h3>
-<p>Normal Product use leaves <code>--backend</code> unset and explicitly uses System VISA
-through IVI (<code>@ivi</code>). A missing IVI runtime fails without fallback, regardless
-of <code>PYVISA_LIBRARY</code>. Use <code>--backend @py</code> to explicitly select the included
-PyVISA-py backend. Loading it does not itself grant Product support. Only E36312A and EDU36311A
-over TCPIP + PyVISA-py (<code>@py</code>) have Product-open scopes,
-with individually validated Sequence and Trigger subfeatures.</p>
-<p>USB + <code>@py</code>
-remains closed. Specifying another backend does not unlock Product support; unsupported
-model, command, transport, backend, or feature combinations still fail closed.
-For command-specific options, run <code>powers-tool &lt;command&gt; --help</code>.</p>
+<ul>
+<li>Normal Product use leaves <code>--backend</code> unset and explicitly uses System VISA
+  through IVI (<code>@ivi</code>). A missing IVI runtime fails without fallback,
+  regardless of <code>PYVISA_LIBRARY</code>.</li>
+<li>Use <code>--backend @py</code> to explicitly select the included PyVISA-py backend.
+  Loading it does not itself grant Product support.</li>
+<li>Only E36312A and EDU36311A over TCPIP + PyVISA-py (<code>@py</code>) have Product-open
+  scopes, and only for individually accepted sub-features: <code>sequence</code> allows
+  only the <code>set</code>, <code>output-off</code>, <code>output-on</code>, <code>output-state</code>, and <code>readback</code>
+  instrument actions there (the host-only <code>wait</code> and <code>log</code> actions are not
+  subject to that feature gate), and E36312A <code>trigger-step</code>/<code>trigger-list</code>
+  allow the BUS
+  source while <code>immediate</code> remains closed on that backend.</li>
+<li>USB + <code>@py</code> remains closed. Specifying another backend does not unlock
+  Product support; unsupported model, command, transport, backend, or feature
+  combinations still fail closed.</li>
+</ul>
+<p>For command-specific options, run <code>powers-tool &lt;command&gt; --help</code>.</p>
 <h2 id="built-in-help">Built-in Help</h2>
 <p>The CLI includes the complete bundled operator Help. For an installed command:</p>
 <pre><code class="language-powershell">powers-tool user-guide
@@ -175,9 +185,10 @@ can enumerate backend-discovered resources without a pre-supplied resource.</p>
 resources after a device is disconnected or unavailable. <code>--live-only</code> opens
 each discovered resource, queries <code>*IDN?</code>, and prints only resources that
 answered.</p>
-<p>Use <code>--verify</code> when diagnosing stale entries because it reports both live and
-failed resources:</p>
-<pre><code class="language-powershell">.\powers-tool.exe list-resources --verify
+<p>To diagnose stale entries, compare the plain list with <code>--live-only</code>:
+resources in the plain list but missing from <code>--live-only</code> did not answer.
+Add <code>--log-scpi</code> to see the verification query for each live check:</p>
+<pre><code class="language-powershell">.\powers-tool.exe list-resources --live-only --log-scpi
 </code></pre>
 <p>Add <code>--json</code> when copying results into automation:</p>
 <pre><code class="language-powershell">.\powers-tool.exe list-resources --live-only --json
@@ -193,6 +204,168 @@ $env:POWERS_TOOL_ASRL_RESOURCE = &quot;ASRL1::INSTR&quot;
   model-specific notes below distinguish E3646A from PSM-2010.
 * These are documentation convenience variables, not hidden CLI defaults.
 * Live commands still require an explicit <code>--resource</code> argument.</p>
+<h2 id="e3646a-rs-232-asrl">E3646A RS-232 / ASRL</h2>
+<p>E3646A Product LIVE support is limited to ASRL / RS-232 with a system VISA
+backend. Serial overrides are optional: when a setting is omitted, Powers Tool
+leaves the corresponding VISA setting unchanged. Consult the <a href="supported-models.html#product-live-exact-scope-matrix">Product LIVE exact-scope matrix</a>
+for the current command inventory.</p>
+<p><code>identify</code> and <code>verify</code> are diagnostics only
+and do not open another command. Protection, trigger, snapshot/restore,
+completion pulses, and native LIST are not Product-open for E3646A; see the
+matrix above for the full command inventory, including other unavailable
+commands.</p>
+<h3 id="output-and-workflow-limits">Output and workflow limits</h3>
+<p>E3646A uses <code>INST:NSEL</code> channel preselection for setpoint writes and readbacks.
+<code>OUTP ON/OFF</code> is a global output enable/disable on this model, so output
+enable/disable actions can affect the instrument output state globally.
+E3646A <code>ramp-list</code> and <code>sequence</code> are software workflows, not native LIST.
+Sequence accepts only supported read-only/output instrument steps plus the
+host-only <code>wait</code>/<code>log</code> steps; protection, trigger, snapshot, restore, native
+LIST, and completion-pulse steps are rejected.</p>
+<h3 id="resource-and-serial-configuration">Resource and serial configuration</h3>
+<p>Set the ASRL resource once per PowerShell session:</p>
+<pre><code class="language-powershell">$env:POWERS_TOOL_ASRL_RESOURCE = &quot;ASRL1::INSTR&quot;
+</code></pre>
+<p>Plain <code>list-resources</code> normally does not need serial settings:</p>
+<pre><code class="language-powershell">.\powers-tool.exe list-resources
+</code></pre>
+<p>If Keysight IO Libraries Suite / Connection Expert already has the ASRL
+resource configured, try a read-only check without overriding those settings:</p>
+<pre><code class="language-powershell">.\powers-tool.exe verify --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot;
+</code></pre>
+<p>To explicitly apply serial settings for one command, pass only the fields you
+want to override. The E3646A factory example is 9600 baud, 8 data bits, none
+parity, 2 stop bits, and DTR/DSR handshake, but the instrument front-panel
+settings may have been changed:</p>
+<pre><code class="language-powershell">.\powers-tool.exe verify --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --serial-baud-rate 9600 --serial-data-bits 8 --serial-parity none --serial-stop-bits 2 --serial-flow-control dtr_dsr --serial-remote --serial-local-on-close
+</code></pre>
+<p><code>--serial-remote</code> sends <code>SYST:REM</code>. <code>--serial-local-on-close</code> best-effort
+sends <code>SYST:LOC</code> during cleanup. These affect remote/local state and are sent
+only when explicitly requested.</p>
+<h3 id="read-only-examples">Read-only examples</h3>
+<p>Useful read/status examples:</p>
+<pre><code class="language-powershell">.\powers-tool.exe identify --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --serial-remote --serial-local-on-close
+.\powers-tool.exe readback --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 1 --serial-remote --serial-local-on-close
+.\powers-tool.exe measure --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 2 --serial-remote --serial-local-on-close
+.\powers-tool.exe output-state --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 1 --serial-remote --serial-local-on-close
+</code></pre>
+<p>For serial read/write termination in PowerShell, use aliases when possible:
+<code>CR</code>, <code>LF</code>, <code>CRLF</code>, or <code>NONE</code>. <code>NONE</code>, omitted, or blank termination means do
+not override the VISA setting.</p>
+<h2 id="psm-2010-rs-232-asrl">PSM-2010 RS-232 / ASRL</h2>
+<p>PSM-2010 Product LIVE operation is also limited to its documented ASRL / RS-232
++ system VISA scope. It uses CH1 and global output control, and Live Data can
+report its current LOW/HIGH operating range. Unlike E3646A, its accepted
+commands include protection status/configuration, snapshot/restore, and
+<code>validate-readonly</code>, in addition to read-only, setpoint/output, ramp, and
+software-sequence workflows; Powers Trigger commands, OCP-delay
+configuration, and <code>measure-all</code> are not supported. Its snapshot records the LOW/HIGH range.</p>
+<p>Do not assume the E3646A factory serial example applies to PSM-2010. This guide
+does not define a PSM-2010 factory serial profile; use the actual instrument and
+VISA configuration, and apply explicit serial overrides only when the setup
+requires them:</p>
+<pre><code class="language-powershell">.\powers-tool.exe verify --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot;
+.\powers-tool.exe readback --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 1 --json --log-scpi
+.\powers-tool.exe validate-readonly --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --json --log-scpi
+.\powers-tool.exe output-off --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 1 --json --log-scpi
+</code></pre>
+<p>See <a href="supported-models.html">Supported Models</a> for the current PSM-2010
+command scope.</p>
+<h2 id="edu36311a-notes">EDU36311A Notes</h2>
+<p>EDU36311A follows the E36312A USB/TCPIP workflow above with three channels,
+including read-only, output, and protection commands. The differences an
+operator needs are: native Trigger/LIST, <code>measure-all</code>, <code>snapshot</code>, and
+<code>restore-from-snapshot</code> are not available for EDU36311A, and its
+<code>protection_features</code> values are the same as E36312A. See
+<a href="supported-models.html">Supported Models</a> for the exact scope.</p>
+<h2 id="read-only-workflow">Read-Only Workflow</h2>
+<p>Use read-only commands first when validating an instrument:</p>
+<pre><code class="language-powershell">.\powers-tool.exe identify --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
+.\powers-tool.exe readback --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
+.\powers-tool.exe protection-status --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
+.\powers-tool.exe validate-readonly --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
+</code></pre>
+<p>These commands query identity, programmed setpoints (<code>readback</code>; use
+<code>measure</code> for measured values), status, or protection state. They do not
+intentionally enable outputs. <code>validate-readonly</code> is available for E36312A,
+EDU36311A, and PSM-2010, not E3646A.</p>
+<h2 id="telemetry-logging">Telemetry Logging</h2>
+<p>CLI <code>log</code> performs bounded read-only telemetry and writes paths selected by the
+caller:</p>
+<pre><code class="language-powershell">.\powers-tool.exe log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv telemetry.csv --jsonl telemetry.jsonl
+</code></pre>
+<p>The following CSV illustrates the first simulator telemetry row (serial and
+programmed values match the simulator defaults; the timestamp will differ),
+not a real measurement or the complete output of the <code>--channel all</code> example:</p>
+<pre><code class="language-csv">timestamp,resource,resource_alias,model,serial,channel,programmed_voltage,programmed_current,measured_voltage,measured_current,output_enabled,errors
+2026-01-01T00:00:00+00:00,USB0::SIM::E36312A::INSTR,,E36312A,SIM000003,1,1.0,0.05,0.0,0.0,False,
+</code></pre>
+<p>Check the timestamp, channel, programmed values, measured values, output state, and errors. A successful <code>--channel all</code> run can write multiple channel rows per sample cycle.</p>
+<p>Sequence <code>log</code> is only a message/note action; <code>--log-scpi</code> traces SCPI traffic
+and is not telemetry.</p>
+<h2 id="output-affecting-workflow">Output-Affecting Workflow</h2>
+<p>Output-affecting commands are explicit. Before using them, confirm the
+instrument model, channel, DUT wiring, voltage, current limit, and protection
+settings.</p>
+<p>Set low setpoints without enabling output:</p>
+<pre><code class="language-powershell">.\powers-tool.exe set --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --channel 1 --voltage 1 --current 0.05 --json --log-scpi
+</code></pre>
+<p>Read back the programmed state:</p>
+<pre><code class="language-powershell">.\powers-tool.exe readback --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
+</code></pre>
+<p>Preview the implemented output-enable plan without opening real hardware:</p>
+<pre><code class="language-powershell">.\powers-tool.exe output-on --dry-run --model keysight-e36312a --channel 1 --json
+</code></pre>
+<p>Turn output off when the check is complete:</p>
+<pre><code class="language-powershell">.\powers-tool.exe output-off --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --channel 1 --json --log-scpi
+</code></pre>
+<p>For a short smoke check, keep voltage and current limits low, set the setpoints
+first, confirm them by readback, and only enable output after confirming that
+the DUT can tolerate it. Turn output off when finished. Do not run output
+workflows unattended against an unknown resource.</p>
+<h2 id="advanced-and-safety-critical-workflows">Advanced And Safety-Critical Workflows</h2>
+<p>Use the advanced command families only after the instrument identity, channel,
+current limit, output state, and DUT conditions are understood.</p>
+<p><code>protection-set</code> changes protection configuration. <code>clear-protection</code> clears
+protection state and should be used only after the cause of the trip is
+understood. Preview supported protection changes with dry-run when practical.
+Live <code>protection-set</code>, <code>clear-protection</code>, and <code>restore-from-snapshot</code> always
+require <code>--confirm</code>. For live execution (not simulate or dry-run),
+output-enabling commands (<code>apply</code> without <code>--no-output</code>, <code>output-on</code>,
+<code>cycle-output</code>, <code>smoke-output</code>, and output-enabling ramp/ramp-list) require
+<code>--confirm</code> only when a checked setpoint has both voltage &gt; 0 and current &gt; 0
+and either value exceeds its configured safety threshold. For automation, exit
+code 0 means the command completed,
+but some results are reported in the data instead (for example
+<code>snapshot-diff</code> differences, a <code>hardware-report</code> with <code>result: "failed"</code>,
+<code>doctor</code> backend unavailability without <code>--resource</code>, and a <code>sequence</code> with
+<code>data.status: "failed"</code>); 1 means an instrument-command connection, backend,
+or execution failure (including <code>--save-json</code> save and <code>log</code> output write
+failures); 2 means the command or arguments were rejected, including most
+input/output file read/write errors, <code>snapshot_compare_failed</code> /
+<code>snapshot_write_failed</code>, Worker configuration validation, and lifecycle
+HTTP 400 responses; 3 means a cancellation/cleanup,
+comparison/verification, invalid result/response, or Worker
+lifecycle/runtime failure (including lifecycle <code>connection_failed</code> and
+non-400 <code>invalid_response</code>); and 130 means a trigger wait was interrupted or
+Ctrl+C terminated a command without cooperative interrupt handling. The
+<code>*_failed</code> suffix alone does not determine the exit code.</p>
+<p><code>snapshot</code> captures instrument state without intentionally enabling output.
+<code>snapshot-diff</code> compares saved state. <code>restore-from-snapshot</code> can reapply
+persisted setpoints, output state, and protection state, so inspect the snapshot
+and preview the restore plan before using it on live hardware.</p>
+<p>Native Trigger STEP/LIST and rear-panel pulse workflows are advanced operations
+with exact model/connection scope. On E36312A, a BUS <code>*TRG</code> is instrument-wide
+and may also affect other behavior that is already armed for BUS trigger.
+<code>Wait complete</code> and <code>Leave configured</code> change whether the command waits for
+completion and whether trigger/LIST configuration is restored; use them only
+when the intended trigger lifecycle is understood.</p>
+<h3 id="output-enabling">Output enabling</h3>
+<p>Ramp and Ramp List do not enable output unless their explicit output-enable
+option is selected. When output enabling is selected, the workflow stages the
+required setpoint before enabling output. <strong>Safety:</strong> Normal completion leaves outputs that
+the workflow enabled ON; turn them off explicitly when the test is finished.
+Omitting output enabling preserves the prior output state.</p>
 <h2 id="finite-workflow-loops">Finite Workflow Loops</h2>
 <h3 id="channel-selection">Channel selection</h3>
 <p>Ramp accepts either <code>--channel N</code> or <code>--channels N,N</code>, but not both. Multi-channel Ramp applies the same current and voltage path to every selected channel in model channel order.</p>
@@ -254,124 +427,10 @@ $env:POWERS_TOOL_ASRL_RESOURCE = &quot;ASRL1::INSTR&quot;
 </tbody>
 </table>
 <p>Loop-complete pulse timing requires at least two total executions.</p>
-<h2 id="e3646a-rs-232-asrl">E3646A RS-232 / ASRL</h2>
-<p>E3646A Product LIVE support is limited to ASRL / RS-232 with a system VISA
-backend. Serial overrides are optional: when a setting is omitted, Powers Tool
-leaves the corresponding VISA setting unchanged. Consult the <a href="supported-models.html#product-live-exact-scope-matrix">Product LIVE exact-scope matrix</a>
-for the current command inventory.</p>
-<p><code>identify</code> and <code>verify</code> are diagnostics only
-and do not open another command. Protection, trigger, snapshot/restore,
-completion pulses, and native LIST are not Product-open for E3646A.</p>
-<h3 id="output-and-workflow-limits">Output and workflow limits</h3>
-<p>E3646A uses <code>INST:NSEL</code> channel preselection for setpoint writes and readbacks.
-<code>OUTP ON/OFF</code> is a global output enable/disable on this model, so output
-enable/disable actions can affect the instrument output state globally.
-E3646A <code>ramp-list</code> and <code>sequence</code> are software workflows, not native LIST.
-Sequence accepts only supported read-only/output steps; protection, trigger,
-snapshot, restore, native LIST, and completion-pulse steps are rejected.</p>
-<h3 id="resource-and-serial-configuration">Resource and serial configuration</h3>
-<p>Set the ASRL resource once per PowerShell session:</p>
-<pre><code class="language-powershell">$env:POWERS_TOOL_ASRL_RESOURCE = &quot;ASRL1::INSTR&quot;
-</code></pre>
-<p>Plain <code>list-resources</code> normally does not need serial settings:</p>
-<pre><code class="language-powershell">powers-tool list-resources
-</code></pre>
-<p>If Keysight IO Libraries Suite / Connection Expert already has the ASRL
-resource configured, try a read-only check without overriding those settings:</p>
-<pre><code class="language-powershell">powers-tool verify --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot;
-</code></pre>
-<p>To explicitly apply serial settings for one command, pass only the fields you
-want to override. The E3646A factory example is 9600 baud, 8 data bits, none
-parity, 2 stop bits, and DTR/DSR handshake, but the instrument front-panel
-settings may have been changed:</p>
-<pre><code class="language-powershell">powers-tool verify --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --serial-baud-rate 9600 --serial-data-bits 8 --serial-parity none --serial-stop-bits 2 --serial-flow-control dtr_dsr --serial-remote --serial-local-on-close
-</code></pre>
-<p><code>--serial-remote</code> sends <code>SYST:REM</code>. <code>--serial-local-on-close</code> best-effort
-sends <code>SYST:LOC</code> during cleanup. These affect remote/local state and are sent
-only when explicitly requested.</p>
-<h3 id="read-only-examples">Read-only examples</h3>
-<p>Useful read/status examples:</p>
-<pre><code class="language-powershell">powers-tool identify --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --serial-remote --serial-local-on-close
-powers-tool readback --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 1 --serial-remote --serial-local-on-close
-powers-tool measure --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 2 --serial-remote --serial-local-on-close
-powers-tool output-state --resource &quot;$env:POWERS_TOOL_ASRL_RESOURCE&quot; --channel 1 --serial-remote --serial-local-on-close
-</code></pre>
-<p>For serial read/write termination in PowerShell, use aliases when possible:
-<code>CR</code>, <code>LF</code>, <code>CRLF</code>, or <code>NONE</code>. <code>NONE</code>, omitted, or blank termination means do
-not override the VISA setting.</p>
-<h2 id="psm-2010-rs-232-asrl">PSM-2010 RS-232 / ASRL</h2>
-<p>PSM-2010 Product LIVE operation is also limited to its documented ASRL / RS-232
-+ system VISA scope. It uses CH1 and global output control, and Live Data can
-report its current LOW/HIGH operating range.</p>
-<p>Do not assume the E3646A factory serial example applies to PSM-2010. This guide
-does not define a PSM-2010 factory serial profile; use the actual instrument and
-VISA configuration, and apply explicit serial overrides only when the setup
-requires them. See <a href="supported-models.html">Supported Models</a> for the
-current PSM-2010 command scope.</p>
-<h2 id="read-only-workflow">Read-Only Workflow</h2>
-<p>Use read-only commands first when validating an instrument:</p>
-<pre><code class="language-powershell">.\powers-tool.exe identify --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
-.\powers-tool.exe readback --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
-.\powers-tool.exe protection-status --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
-.\powers-tool.exe validate-readonly --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
-</code></pre>
-<p>These commands query identity, programmed setpoints, measured values, status,
-or protection state. They do not intentionally enable outputs.</p>
-<h2 id="telemetry-logging">Telemetry Logging</h2>
-<p>CLI <code>log</code> performs bounded read-only telemetry and writes paths selected by the
-caller:</p>
-<pre><code class="language-powershell">.\powers-tool.exe log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv telemetry.csv --jsonl telemetry.jsonl
-</code></pre>
-<p>The following CSV illustrates one telemetry row, not a real measurement or the complete output of the <code>--channel all</code> example:</p>
-<pre><code class="language-csv">timestamp,resource,resource_alias,model,serial,channel,programmed_voltage,programmed_current,measured_voltage,measured_current,output_enabled,errors
-2026-01-01T00:00:00+00:00,USB0::SIM::E36312A::INSTR,,E36312A,,1,0.0,0.0,0.0,0.0,False,
-</code></pre>
-<p>Check the timestamp, channel, programmed values, measured values, output state, and errors. A successful <code>--channel all</code> run can write multiple channel rows per sample cycle.</p>
-<p>Sequence <code>log</code> is only a message/note action; <code>--log-scpi</code> traces SCPI traffic
-and is not telemetry.</p>
-<h2 id="output-affecting-workflow">Output-Affecting Workflow</h2>
-<p>Output-affecting commands are explicit. Before using them, confirm the
-instrument model, channel, DUT wiring, voltage, current limit, and protection
-settings.</p>
-<p>Set low setpoints without enabling output:</p>
-<pre><code class="language-powershell">.\powers-tool.exe set --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --channel 1 --voltage 1 --current 0.05 --json --log-scpi
-</code></pre>
-<p>Read back the programmed state:</p>
-<pre><code class="language-powershell">.\powers-tool.exe readback --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --json --log-scpi
-</code></pre>
-<p>Preview the implemented output-enable plan without opening real hardware:</p>
-<pre><code class="language-powershell">.\powers-tool.exe output-on --dry-run --model keysight-e36312a --channel 1 --json
-</code></pre>
-<p>Turn output off when the check is complete:</p>
-<pre><code class="language-powershell">.\powers-tool.exe output-off --resource &quot;$env:POWERS_TOOL_RESOURCE&quot; --channel 1 --json --log-scpi
-</code></pre>
-<p>For a short smoke check, keep voltage and current limits low, set the setpoints
-first, confirm them by readback, and only enable output after confirming that
-the DUT can tolerate it. Turn output off when finished. Do not run output
-workflows unattended against an unknown resource.</p>
-<h2 id="advanced-and-safety-critical-workflows">Advanced And Safety-Critical Workflows</h2>
-<p>Use the advanced command families only after the instrument identity, channel,
-current limit, output state, and DUT conditions are understood.</p>
-<p><code>protection-set</code> changes protection configuration. <code>clear-protection</code> clears
-protection state and should be used only after the cause of the trip is
-understood. Preview supported protection changes with dry-run when practical.</p>
-<p><code>snapshot</code> captures instrument state without intentionally enabling output.
-<code>snapshot-diff</code> compares saved state. <code>restore-from-snapshot</code> can reapply
-persisted setpoints, output state, and protection state, so inspect the snapshot
-and preview the restore plan before using it on live hardware.</p>
-<p>Native Trigger STEP/LIST and rear-panel pulse workflows are advanced operations
-with exact model/connection scope. On E36312A, a BUS <code>*TRG</code> is instrument-wide
-and may also affect other behavior that is already armed for BUS trigger.
-<code>Wait complete</code> and <code>Leave configured</code> change whether the command waits for
-completion and whether trigger/LIST configuration is restored; use them only
-when the intended trigger lifecycle is understood.</p>
-<h3 id="output-enabling">Output enabling</h3>
-<p>Ramp and Ramp List do not enable output unless their explicit output-enable
-option is selected. When output enabling is selected, the workflow stages the
-required setpoint before enabling output. <strong>Safety:</strong> Normal completion leaves outputs that
-the workflow enabled ON; turn them off explicitly when the test is finished.
-Omitting output enabling preserves the prior output state.</p>
 <h2 id="common-commands">Common Commands</h2>
+<p>This table lists common commands only; it is not the complete command set.
+The full set and each command's options are in
+<code>powers-tool &lt;command&gt; --help</code>.</p>
 <table>
 <thead>
 <tr>
@@ -402,7 +461,7 @@ Omitting output enabling preserves the prior output state.</p>
 </tr>
 <tr>
 <td><code>readback</code></td>
-<td>Read programmed setpoints and measured values.</td>
+<td>Read programmed setpoints (use <code>measure</code> for measured values).</td>
 </tr>
 <tr>
 <td><code>protection-status</code></td>
@@ -459,7 +518,8 @@ configuration support with the same fields for every model:</p>
   &quot;ocp_delay_triggers&quot;: [&quot;setting-change&quot;, &quot;cc-transition&quot;]
 }
 </code></pre>
-<p>The values above are for E36312A. PSM-2010 reports <code>ovp_voltage</code> and <code>ocp</code> as
+<p>The values above are for E36312A; EDU36311A reports the same values.
+PSM-2010 reports <code>ovp_voltage</code> and <code>ocp</code> as
 <code>true</code>, but <code>ocp_delay</code> as <code>false</code> and <code>ocp_delay_triggers</code> as <code>[]</code>.
 E3646A reports all three flags as <code>false</code> and an empty trigger list.</p>
 <p><code>--profile generic-scpi</code> is dry-run-only and is exposed only on commands whose
@@ -496,7 +556,8 @@ same instrument may interfere with SCPI request/response ordering; independent
 writers may also change instrument state underneath each other. Stop the other
 client or choose an exclusive validation window before retrying.</p>
 <p>If plain <code>list-resources</code> shows old entries, rerun with <code>--live-only</code> for the
-normal operator path or <code>--verify</code> to diagnose stale VISA cache entries.</p>
+normal operator path; entries present in the plain list but absent from
+<code>--live-only</code> are the stale or unresponsive ones.</p>
 <p>If a command refuses to run, read the validation message before retrying. The
 CLI intentionally rejects unsupported models, channels, unsafe setpoints, and
 missing confirmations before performing risky actions.

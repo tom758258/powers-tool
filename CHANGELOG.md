@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Execute supported SIM control and workflow commands against isolated, stateful simulator instances; retain state across Worker and WebUI jobs, preserve Dry-run planning and exact LIVE admission, and derive simulated readback from output state and setpoints.
-
 ## 4.0.0
 
 ### Breaking Changes
@@ -36,6 +32,10 @@
   runs the complete clean-HEAD release gate. Only this mode, from `main` and
   with explicit opt-in, can create a Draft Release using verified report data,
   original artifacts, checksums, and this changelog's version notes.
+- Executes supported SIM control and workflow commands against isolated,
+  stateful simulator instances; retains state across Worker and WebUI jobs,
+  preserves Dry-run planning and exact LIVE admission, and derives simulated
+  readback from output state and setpoints.
 
 ### Changed
 
@@ -46,6 +46,14 @@
 - Validation scripts retain minimal artifacts by default, with detailed
   diagnostics available through `-DebugArtifacts`. CI separates focused
   Windows validation and packaging smoke from formal release acceptance.
+- Converts the Windows build and acceptance PowerShell entry points to thin
+  wrappers over shared Python release tooling (`release_tool.py`,
+  `release_builders.py`, and `release_artifacts.py`). Formal acceptance runs
+  the complete no-hardware suite once, hands off the same run's original
+  artifacts, and re-verifies them at each stage; Draft creation remains
+  limited to `main` with explicit opt-in.
+- Disables the WebUI's default FastAPI documentation routes (`/docs`,
+  `/redoc`, and `/openapi.json`); they are not part of the supported API.
 - Updates Desktop application icons (PNG and ICO) for improved transparency
   and visual clarity.
 
@@ -57,7 +65,9 @@
   VISA, and fixes races during backend changes and TCPIP discovery setup.
 - Handles access-denied ports when the WebUI launcher selects an automatic port.
 - Corrects validation snapshot/comparison evidence and artifact cleanup guards.
-- Updates the Desktop Electron runtime from 43.3.0 to 43.9.0 to bug fixes.
+- Enforces the E3646A electrical ratings during setpoint validation, and
+  fixes a CLI `set` simulation failure when only a single setpoint is given.
+- Updates the Desktop Electron runtime from 43.3.0 to 43.9.0 for bug fixes.
 
 ## 3.1.2
 

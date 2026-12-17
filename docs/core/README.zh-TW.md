@@ -1,5 +1,11 @@
 # Powers Tool Core
 
+Core 內建於單一 `powers-tool` 發行套件中，同時保留了 `powers_tool_core` 的 import 邊界。它負責處理與硬體互動的行為，並由 CLI 與 WebUI 轉接器共用。
+
+這是用於安全控制支援之直流電源供應器的 vendor-neutral Core library 與 driver
+layer。Product support 由文件化的 exact scope 決定；未知 live hardware 會保持
+closed。目前公開支援的型號矩陣請參閱[支援型號](supported-models.zh-TW.md)。
+
 ## 命令參數接收
 
 Core 擁有由所有公開 command adapter 共用的 fail-closed command parameter
@@ -7,15 +13,10 @@ registry。Admission 發生在 hardware lock、VISA open、SCPI I/O 或狀態變
 每個 command 只接受其文件化欄位；其他 command 的 known field 會被視為不適用
 而拒絕。
 
-Raw value 必須使用 exact JSON type；除非明確 nullable，explicit null、
-alias 衝突、boolean-as-number 與 numeric string 都會被拒絕。詳情請參閱
+Raw value 必須使用 exact JSON type；目前沒有 nullable 欄位，explicit null
+一律拒絕，alias 衝突、boolean-as-number 與 numeric string 也都會被拒絕。
+詳情請參閱
 [command parameter contract](../contracts/commands-parameter-contract.md)。
-
-Core 內建於單一 `powers-tool` 發行套件中，同時保留了 `powers_tool_core` 的 import 邊界。它負責處理與硬體互動的行為，並由 CLI 與 WebUI 轉接器共用。
-
-這是用於安全控制支援之直流電源供應器的 vendor-neutral Core library 與 driver
-layer。Product support 由文件化的 exact scope 決定；未知 live hardware 會保持
-closed。目前公開支援的型號矩陣請參閱[支援型號](supported-models.zh-TW.md)。
 
 ## 用途
 
@@ -127,48 +128,58 @@ Offline-only utilities 會標記為 `offline_only`；它們不是 diagnostics，
 
 ## 套件內容
 
-- `powers_tool_core.connection`: VISA 後端選擇、資源列表、身分查詢與連線輔助工具。
-- `powers_tool_core.factory`: 基於 IDN 的驅動程式選擇，適用於通用 SCPI、E36312A、EDU36311A、E3646A 與 PSM-2010 儀器。
-- `powers_tool_core.drivers`: 特定型號的驅動程式實作與共用的 SCPI 通道策略。
-- `powers_tool_core.operations`: 輸出與設定點操作，例如 `set`、`apply`、`output-on`、`output-off`、`safe-off`、`ramp`、`ramp-list`，以及 readback/snapshot 輔助工具。
-- `powers_tool_core.readonly`: 唯讀的 `status`、`readback`、`measure-all` 與不會開啟 VISA 的 dry-run 計畫。
-- `powers_tool_core.telemetry`: 有界的 top-level telemetry `log` 採樣、完整 cycle 取消與 adapter-owned row 回報。它與 host-only Sequence `log` 註記 action 分離，且不提供 dry-run execution。
-- `powers_tool_core.trigger`: E36312A 觸發 (trigger)、STEP、原生 LIST、fire 與 abort 支援。
-- `powers_tool_core.sequence`: 與解析器無關的序列文件載入、語法檢查 (linting)、dry-run 計畫與執行。
-- `powers_tool_core.ramp_list`: 版本化的 JSON Ramp List 載入、完整的預先驗證、計畫與有序的軟體設定點執行。
-- `powers_tool_core.discovery`、`instrument_io`、`protection` 與 `snapshot`: 供 CLI 與 WebUI 共用的 adapter-neutral 執行器 (runners)，用於探索、安全的儀器 I/O、保護與快照指令。
-- `powers_tool_core.command_runner`: 共用路由器，供提交 parser-neutral core 請求的轉接器使用。
-- `powers_tool_core.cancellation` 與 `stop_cleanup`: 協作取消、可中斷的等待、僅限 GPIB 的 local release，以及 Worker 與 WebUI 共用的結構化停止清理結果。
-- `powers_tool_core.safety`: 明確的本機安全設定檔載入與計畫驗證。
-- `powers_tool_core.electrical_ratings` 與 `setpoint_limits`: 已驗證的獨立通道直流輸出額定值、可選的 range-dependent voltage/current 組合，以及有效的安全限制。
-- `powers_tool_core.setpoint_ranges`: 來自 model programming manuals 的官方輸出
-  voltage setpoint 與 output current limit programming-range metadata。
-- `powers_tool_core.capabilities`: 指令與型號的能力 (capability) 報告。
-- `powers_tool_core.model_metadata` 與 `support_policy`: 公開的 physical-model
-  projections 與 exact live-support metadata。
-- `powers_tool_core.model_resolution`: 供 dry-run/simulator planning 與 live
-  expected-model guard 使用的集中式 runtime identity 驗證。
-- `powers_tool_core.model_enablement`: model metadata projections 的一致性驗證。
-- `powers_tool_core.testing`: 供測試與 CLI 模擬模式使用的無硬體模擬器。
+| 模組 | 內容 |
+| --- | --- |
+| `powers_tool_core.core` | Adapter 共用的 parser-neutral request 與 runtime 型別（`RuntimeOptions`、`OperationRequest`）。 |
+| `powers_tool_core.command_contract` | Fail-closed command parameter admission registry。 |
+| `powers_tool_core.parameter_constraints` | Command adapter 共用的數值參數限制。 |
+| `powers_tool_core.connection` | VISA 後端選擇、資源列表、身分查詢與連線輔助工具。 |
+| `powers_tool_core.factory` | 基於 IDN 的驅動程式選擇，適用於通用 SCPI、E36312A、EDU36311A、E3646A 與 PSM-2010 儀器。 |
+| `powers_tool_core.drivers` | 特定型號的驅動程式實作與共用的 SCPI 通道策略。 |
+| `powers_tool_core.identity` | Vendor-qualified physical-model identity 解析。 |
+| `powers_tool_core.models` | IDN 解析與 model metadata。 |
+| `powers_tool_core.errors` | 專案 exception 型別。 |
+| `powers_tool_core.operations` | 輸出與設定點操作，例如 `set`、`apply`、`output-on`、`output-off`、`safe-off`、`ramp`、`ramp-list`，以及 readback/snapshot 輔助工具。 |
+| `powers_tool_core.readonly` | 唯讀的 `read-status`、`readback`、`measure-all` 與不會開啟 VISA 的 dry-run 計畫。 |
+| `powers_tool_core.telemetry` | 有界的 top-level telemetry `log` 採樣、完整 cycle 取消與 adapter-owned row 回報。與 host-only Sequence `log` 註記 action 分離，且不提供 dry-run execution。 |
+| `powers_tool_core.trigger` | E36312A 觸發 (trigger)、STEP、原生 LIST、fire 與 abort 支援。 |
+| `powers_tool_core.sequence` | 與解析器無關的序列文件載入、語法檢查 (linting)、dry-run 計畫與執行。 |
+| `powers_tool_core.ramp_list` | 版本化的 JSON Ramp List 載入、完整的預先驗證、計畫與有序的軟體設定點執行。 |
+| `powers_tool_core.discovery`、`instrument_io`、`protection`、`snapshot` | 供 CLI 與 WebUI 共用的 adapter-neutral 執行器 (runners)，用於探索、安全的儀器 I/O、保護與快照指令。 |
+| `powers_tool_core.restore` | Adapter-neutral restore-from-snapshot 指令。 |
+| `powers_tool_core.command_runner` | 共用路由器，供提交 parser-neutral core 請求的轉接器使用。 |
+| `powers_tool_core.cancellation`、`stop_cleanup` | 協作取消、可中斷的等待、僅限 GPIB 的 local release，以及 Worker 與 WebUI 共用的結構化停止清理結果。 |
+| `powers_tool_core.safety` | 明確的本機安全設定檔載入與計畫驗證。 |
+| `powers_tool_core.electrical_ratings`、`setpoint_limits` | 已驗證的獨立通道直流輸出額定值、可選的 range-dependent voltage/current 組合，以及有效的安全限制。 |
+| `powers_tool_core.setpoint_ranges` | 來自 model programming manuals 的官方輸出 voltage setpoint 與 output current limit programming-range metadata。 |
+| `powers_tool_core.capabilities` | 指令與型號的能力 (capability) 報告。 |
+| `powers_tool_core.model_metadata`、`support_policy` | 公開的 physical-model projections 與 exact live-support metadata。 |
+| `powers_tool_core.live_support` | 已識別儀器的 exact live-support scope 強制執行。 |
+| `powers_tool_core.model_resolution` | 供 dry-run/simulator planning 與 live expected-model guard 使用的集中式 runtime identity 驗證。 |
+| `powers_tool_core.model_enablement` | model metadata projections 的一致性驗證。 |
+| `powers_tool_core.validation`、`workflow_validation` | Adapter 與 workflow execution 共用的 parser-neutral 驗證輔助工具。 |
+| `powers_tool_core.testing` | 供測試與 CLI 模擬模式使用的無硬體模擬器。 |
 
 ## 安裝
 
-從 repository 根目錄同步 locked environment：
-
-```powershell
-uv sync --all-extras --locked --link-mode=copy
-```
-
-基本 Core/CLI runtime：
+根目錄 [README 安裝指南](../../README.zh-TW.md#安裝) 是正式的 setup 參考。
+從 repository 根目錄同步基本的 Core/CLI runtime environment：
 
 ```powershell
 uv sync --locked --link-mode=copy
 ```
 
-Runtime 會解析 `pyvisa`、PyYAML 與 Python 版本所需的 TOML fallback。本專案
-支援 Python `>=3.10`；測試相依套件來自根目錄的 `dev` extra。Core 不提供
-獨立的 console script；一般使用者應使用同一個 `powers-tool` distribution 的
-`powers-tool` entry point。
+Core 測試或其他開發工作請使用含所有 extras 的 locked environment：
+
+```powershell
+uv sync --all-extras --locked --link-mode=copy
+```
+
+Runtime 會解析 `pyvisa`、供 sequence YAML 使用的 PyYAML 與 Python 版本所需的
+TOML fallback。`powers_tool_core` import package 本身沒有專屬 console
+command；單一 `powers-tool` distribution 仍會安裝 `powers-tool`、
+`powers-tool-webui` 與 `powers-tool-webui-launcher` 三個 console entry
+points。本專案支援 Python `>=3.10`；測試相依套件來自根目錄的 `dev` extra。
 
 ## 測試
 
@@ -193,12 +204,14 @@ Core 無硬體測試。
 
 ## 文件
 
-- Core 整合指南：`integration.md`
-- 支援型號：`supported-models.md`
-- 接收 core 封裝的 CLI JSON 契約：`../contracts/power-cli-jsonl-contract.md`
-- 根目錄工作區 README：`../../README.zh-TW.md`
-- Contributor validation workflow：`../CONTRIBUTING.md`
-- 命令參數契約：`../contracts/commands-parameter-contract.md`
+- Core 整合指南：[integration.md](integration.md)
+- 支援型號：[supported-models.zh-TW.md](supported-models.zh-TW.md)
+- 接收 core 封裝的 CLI JSON 契約：
+  [power-cli-jsonl-contract.md](../contracts/power-cli-jsonl-contract.md)
+- 根目錄工作區 README：[README.zh-TW.md](../../README.zh-TW.md)
+- Contributor validation workflow：[CONTRIBUTING.md](../CONTRIBUTING.md)
+- 命令參數契約：
+  [commands-parameter-contract.md](../contracts/commands-parameter-contract.md)
 
 ## Runtime、Planning 與 Safety Notes
 
@@ -233,8 +246,12 @@ operating range 內。
 轉接器邊界刻意設計為單向：core 包含驅動程式方法、SCPI 輔助工具、模擬器選擇與 dry-run 計畫；CLI 與 WebUI 建立 `RuntimeOptions`/`OperationRequest` 物件，並將回傳的 `data` 封裝在它們自己的傳輸封裝 (transport envelopes) 中。
 
 Core 也負責 CLI 使用的窄 model-specific execution boundary，包括
-`readonly.run_validate_readonly()`；adapter 只消費其 result 與 error，不選擇、建立或依
-concrete driver class 分支。
+`readonly.run_validate_readonly()`；adapter 只消費其 result 與 error，不 import
+concrete driver 型別（需要 capabilities metadata 時，經 Core registry
+`MODEL_DRIVERS` 讀取）。目前仍有一個例外：CLI 入口 `cli.py` 與共用模組
+`cli_runtime.py` 仍 import concrete driver 型別（E36312A／EDU36311A 型別
+tuple 與 `GenericScpiPowerSupply` 型別註記）。其餘 adapter 模組不做此事；
+收斂此例外屬另行處理的工作。
 
 支援既有 command contract 的 model 應整合在 Core，而不是在
 CLI 增加 concrete-driver branch。
@@ -311,28 +328,6 @@ Sequence 沒有 top-level completion pulse，只有既有的 per-Step `trigger-p
 action。軟體脈波會為觸發與數位腳位設定建立快照並進行還原，並可能發送全域
 `*TRG`，影響其他已經 armed 的 BUS 行為。
 
-### 輸出狀態與文件版本
-
-Ramp 與 Ramp List 預設不改變輸出狀態。選用的 `enable_output: true` 只會在 current
-limit 與第一個 voltage setpoint 完成驗證與寫入後啟用輸出，接著要求 ON readback；
-正常完成時已啟用的輸出維持 ON，並再次讀取最終狀態。
-
-Ramp List version 2 保留 `kind: "powers-tool-ramp-list"`，以固定的
-`enable_output: false` 與 `loop_count: 1` 語意繼續被接受。Version 3 要求 top-level
-的 exact JSON boolean `enable_output`，並隱含單次 iteration。
-
-Version 4 同時要求
-`enable_output` 與 `loop_count`；v2/v3/v4 的每個 Segment 使用單一 `channel`。
-Version 5 是最新格式，要求上述兩個 top-level 欄位，並將每個 Segment 的 `channel`
-換成非空、不可重複的 `channels` 清單；Sequence v1 隱含單次 iteration 且禁止
-`loop_count`，Sequence v2 則要求它。
-
-缺少、型別錯誤、未知、legacy 與未來版本的
-欄位都會在硬體 I/O 前被拒絕。明確的 CLI loop override 會在內部升級受支援的舊文件，
-但不會修改載入的文件本身。
-E3646A 使用自動啟用輸出時，Core 會先為整份清單使用的每個通道寫入其第一次出現
-Segment 的第一組安全設定值，再一次啟用全域輸出；之後仍照常執行所有 Segment writes。
-
 ### Dry-run 與完成驗證
 
 Ramp dry-run plan 會顯示單一 iteration 的電壓路徑，並以 `loop_count` 分別回報總
@@ -352,6 +347,30 @@ error-queue、release 或 close 失敗可能發生在實體脈波之後；這類
 但不會錯誤改變已記錄的 fired 狀態。只有 terminal Loop-complete pulse 失敗時，
 `completed_loops` 仍視為完整；per-iteration 的 Ramp-complete pulse 屬於該 iteration
 的一部分，必須成功後該 loop 才會被計入。
+
+### 輸出狀態與文件版本
+
+Ramp 與 Ramp List 預設不改變輸出狀態。選用的 `enable_output: true` 只會在 current
+limit 與第一個 voltage setpoint 完成驗證與寫入後啟用輸出，接著要求 ON readback；
+正常完成時已啟用的輸出維持 ON，並再次讀取最終狀態。
+
+E3646A Ramp List 使用自動啟用輸出時，Core 會先為每個 workflow 通道寫入其
+第一次出現 Segment 的第一組 setpoint，再一次啟用全域輸出；之後仍照常執行
+所有 Segment writes。
+
+Ramp List version 2 保留 `kind: "powers-tool-ramp-list"`，以固定的
+`enable_output: false` 與 `loop_count: 1` 語意繼續被接受。Version 3 要求 top-level
+的 exact JSON boolean `enable_output`，並隱含單次 iteration。
+
+Version 4 同時要求
+`enable_output` 與 `loop_count`；v2/v3/v4 的每個 Segment 使用單一 `channel`。
+Version 5 是最新格式，要求上述兩個 top-level 欄位，並將每個 Segment 的 `channel`
+換成非空、不可重複的 `channels` 清單；Sequence v1 隱含單次 iteration 且禁止
+`loop_count`，Sequence v2 則要求它。
+
+缺少、型別錯誤、未知、legacy 與未來版本的
+欄位都會在硬體 I/O 前被拒絕。明確的 CLI loop override 會在內部升級受支援的舊文件，
+但不會修改載入的文件本身。
 
 ### 進度與取消
 

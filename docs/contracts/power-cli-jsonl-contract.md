@@ -9,15 +9,16 @@ Numeric command fields follow the shared
 
 CLI flags are parsed by argparse into Python primitives before Core admission.
 Raw JSON sent through Worker or WebUI is stricter: Core rejects numeric strings,
-boolean-like strings, booleans used as numbers, explicit nulls unless a field
-is documented nullable, unknown/inapplicable fields, and conflicting aliases.
+boolean-like strings, booleans used as numbers, explicit nulls (no field is
+currently nullable), unknown/inapplicable fields, and conflicting aliases.
 The same admitted canonical request is used for planning and execution.
 
 ## CLI Commands
 
-The installed Python distribution is `powers-tool`. CLI JSON payloads use
-the V2 adapter identifier `powers-tool-cli`, while the reported version is
-sourced from the single distribution.
+The installed Python distribution is `powers-tool`. Ordinary CLI JSON
+envelopes do not carry an adapter identifier; `doctor` reports
+`data.package.name: "powers-tool-cli"`, with the reported version sourced from
+the single distribution.
 
 Lifecycle clients:
 
@@ -26,7 +27,7 @@ Lifecycle clients:
 - `stop`
 - `wait-ready`
 
-Instrument/domain commands include:
+Instrument/domain commands:
 
 - `identify`
 - `read-status`
@@ -50,6 +51,8 @@ Instrument/domain commands include:
 - `clear-protection`
 - `restore-from-snapshot`
 - `sequence`
+- `log`
+- `validate-readonly`
 - `trigger-pulse`
 - `trigger-status`
 - `trigger-step`
@@ -57,7 +60,23 @@ Instrument/domain commands include:
 - `trigger-fire`
 - `trigger-abort`
 
-This list defines accepted command names and payload envelopes. It does not
+Diagnostics, offline, and utility commands:
+
+- `list-resources`
+- `verify`
+- `clear`
+- `capabilities`
+- `doctor`
+- `snapshot-diff`
+- `hardware-report`
+- `safety inspect`
+- `worker`
+- `manifest`
+- `user-guide`
+
+Together with the lifecycle clients above, these lists define the accepted CLI
+command names. Instrument/domain JSON payload envelopes are defined below and
+in the Power Worker Contract. Listing does not
 mean every command is product-open for real hardware. Model-aware LIVE
 execution resolves detected manufacturer plus model to canonical `model_id`.
 The exact Core policy key is `model_id + command + transport + backend +
