@@ -361,8 +361,8 @@ Pytest 預設使用已忽略的專案內 `.tmp_pytest/`；從根目錄執行。�
 
 執行快速無硬體測試。此指令只排除 Windows Wrapper 與 Release Acceptance
 Contract 兩個測試檔，仍包含 Live Validation 的 Windows PowerShell Contract
-測試與 WebUI Node.js Runtime 測試，因此需先安裝 Node.js；其涵蓋範圍比 CI
-主套件（排除 `windows_powershell` 與 `frontend_node` Marker）更廣：
+測試與 WebUI Node.js Runtime 測試，因此需先安裝 Node.js。CI 主套件則排除
+`windows_powershell` 與 `frontend_node` Marker：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider --ignore=tests\cli\test_cli_wrappers.py --ignore=tests\packaging\test_release_acceptance.py

@@ -201,11 +201,13 @@ instrument error queue, trigger and workflow evidence, and cleanup outcome.
 References to discarded files must be absent or null. Passing validation
 does not self-authorize or expand Core Product support.
 
+Shareable report generation failure is itself a failed run, retaining only
+redacted `private/error-summary.md`.
+
 ### Debug (`-DebugArtifacts`)
 
 Use `-DebugArtifacts` to retain private raw and detailed redacted shareable
-diagnostics when needed. Shareable report generation failure is itself a
-failed run, retaining only redacted `private/error-summary.md`.
+diagnostics when needed.
 
 ### Failure and promotion
 

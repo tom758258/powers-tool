@@ -382,8 +382,8 @@ Run CI's Ruff check:
 Run the fast no-hardware suite. It excludes only the Windows wrapper and
 release-acceptance contract test files; it still includes the Live Validation
 Windows PowerShell contract tests and the WebUI Node.js runtime tests, so
-Node.js must be installed. This is broader than CI's primary suite, which
-excludes the `windows_powershell` and `frontend_node` markers:
+Node.js must be installed. CI's primary suite instead excludes the
+`windows_powershell` and `frontend_node` markers:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider --ignore=tests\cli\test_cli_wrappers.py --ignore=tests\packaging\test_release_acceptance.py
