@@ -366,9 +366,10 @@ require `--confirm`. Output-enabling commands (`apply` without `--no-output`,
 `output-on`, `cycle-output`, `smoke-output`, and output-enabling
 ramp/ramp-list) require `--confirm` when the setpoints exceed the configured
 safety thresholds. For automation, exit code 0 means success, 1 means a
-connection, backend, or I/O failure, 2 means the command or arguments were
-rejected, 3 means an execution, cancellation/cleanup,
-comparison/verification, or Worker lifecycle/runtime failure, and 130 means
+general command connection, backend, I/O, or execution failure (for example
+`*_failed` errors), 2 means the command or arguments were rejected, 3 means
+a cancellation/cleanup, comparison/verification, invalid result/response, or
+Worker lifecycle/runtime failure, and 130 means a trigger operation was
 interrupted.
 
 `snapshot` captures instrument state without intentionally enabling output.

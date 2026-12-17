@@ -208,8 +208,10 @@ dist\powers_tool-<version>.tar.gz
 
 `python -m build` itself performs no content inspection. The wheel/sdist
 contents are checked by the distribution inspector during formal release
-acceptance and CI packaging smoke; it rejects validation scripts, private
-fixtures, candidate evidence, and internal-only tests. The Windows Bundle is
+acceptance and in the CI packaging smoke release-layout branch only (the
+ordinary Desktop branch does not build wheel/sdist or run the inspector); it
+rejects validation scripts, private fixtures, candidate evidence, and
+internal-only tests. The Windows Bundle is
 assembled separately using PyInstaller onedir.
 
 ### Windows bundle

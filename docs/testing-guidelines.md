@@ -128,8 +128,7 @@ test it: acceptance orchestration and builders select `validation`
 acceptance-only packaged smoke selects `validation`; artifact layout checks
 select `packaging` and `release_layout`, with their unit tests in the
 unconditional Linux suite. Change-detection errors must fail CI, not silently
-skip Windows jobs. `Tests` runs on PR/push only; manual `Build Windows`
-remains separate.
+skip Windows jobs. `Tests` runs on pull requests and pushes to `main` only; manual `Build Windows` remains separate.
 
 ### Packaging smoke and formal acceptance
 

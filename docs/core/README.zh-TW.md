@@ -246,8 +246,9 @@ operating range 內。
 轉接器邊界刻意設計為單向：core 包含驅動程式方法、SCPI 輔助工具、模擬器選擇與 dry-run 計畫；CLI 與 WebUI 建立 `RuntimeOptions`/`OperationRequest` 物件，並將回傳的 `data` 封裝在它們自己的傳輸封裝 (transport envelopes) 中。
 
 Core 也負責 CLI 使用的窄 model-specific execution boundary，包括
-`readonly.run_validate_readonly()`；adapter 只消費其 result 與 error，不選擇、建立或依
-concrete driver class 分支。目前仍有一個例外：CLI 入口 `cli.py` 與共用模組
+`readonly.run_validate_readonly()`；adapter 只消費其 result 與 error，不 import
+concrete driver 型別（需要 capabilities metadata 時，經 Core registry
+`MODEL_DRIVERS` 讀取）。目前仍有一個例外：CLI 入口 `cli.py` 與共用模組
 `cli_runtime.py` 仍 import concrete driver 型別（E36312A／EDU36311A 型別
 tuple 與 `GenericScpiPowerSupply` 型別註記）。其餘 adapter 模組不做此事；
 收斂此例外屬另行處理的工作。

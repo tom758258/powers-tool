@@ -220,7 +220,7 @@ TCP port 範圍內，也同樣會被跳過。新啟動的 WebUI 通過 `/api/hea
 才會開啟瀏覽器，並顯示包含實際 URL、Running 狀態與 `Quit` 的精簡 Running 視窗；
 port 設定與 `Start` 會隱藏。
 
-PowerShell 的 `--port` 會要求固定 port；除非同時提供 `--auto-port`，否則不會
+啟動器的 `--port` 會要求固定 port；除非同時提供 `--auto-port`，否則不會
 自動切換到其他 port：
 
 ```powershell
@@ -541,7 +541,8 @@ Core 會在 IDN 之後、feature-specific SCPI 之前驗證實際 normalized req
 features。
 
 Product model selector 只包含 Product-active models。Candidate、catalog-only 與
-de-scoped models 不是瀏覽器 runtime 選項；目前沒有任何 candidates。
+de-scoped models 不是瀏覽器 runtime 選項；目前沒有任何 candidates。WebUI 維持
+Product-only，不提供 candidate bootstrap 控制項，也不提供 validation selector。
 
 純 offline utilities 與 identity/status diagnostics 分類不同。它們不代表 Product-open
 live commands，也不會被描述為 policy-exempt 的硬體 diagnostics。

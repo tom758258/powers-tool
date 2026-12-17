@@ -21,8 +21,9 @@ sequence loading, and command runner modules. It must not import from
 One current exception to the adapter boundary below remains: the CLI entry
 point `cli.py` and the shared `cli_runtime.py` module still import concrete
 driver types (an E36312A/EDU36311A type tuple and `GenericScpiPowerSupply`
-annotations). Other adapter modules do not select, instantiate, or branch on
-concrete driver classes; converging this exception is separate work.
+annotations). Other adapter modules do not import concrete driver types
+(capabilities metadata is read through the Core registry, `MODEL_DRIVERS`,
+where needed); converging this exception is separate work.
 
 ## Adapter Integration Boundary
 

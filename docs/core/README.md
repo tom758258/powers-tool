@@ -260,8 +260,9 @@ planning; CLI and WebUI build `RuntimeOptions`/`OperationRequest` objects and
 wrap returned `data` in their own transport envelopes.
 Core also owns the narrow model-specific execution boundary used by the CLI,
 including `readonly.run_validate_readonly()`; adapters consume its result and
-errors without selecting, instantiating, or branching on concrete driver
-classes. One current exception remains: the CLI entry point `cli.py` and the
+errors without importing concrete driver types (capabilities metadata is read
+through the Core registry, `MODEL_DRIVERS`, where needed). One current
+exception remains: the CLI entry point `cli.py` and the
 shared `cli_runtime.py` module still import concrete driver types
 (E36312A/EDU36311A type tuple and `GenericScpiPowerSupply` annotations).
 Other adapter modules do not; converging this exception is separate work.

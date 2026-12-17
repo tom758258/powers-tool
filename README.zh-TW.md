@@ -200,8 +200,10 @@ dist\powers_tool-<version>.tar.gz
 ```
 
 `python -m build` 本身不做內容檢查。Wheel／Sdist 內容由正式 Release
-Acceptance 與 CI Packaging Smoke 的 Distribution Inspector 檢查，排除
-Validation Scripts、Private Fixtures、Candidate Evidence 及 Internal Tests。
+Acceptance 與 CI Packaging Smoke 的 release-layout 分支（僅該分支；一般
+Desktop 分支不建 Wheel／Sdist、也不跑 Inspector）的 Distribution Inspector
+檢查，排除 Validation Scripts、Private Fixtures、Candidate Evidence 及
+Internal Tests。
 Windows Bundle 另以 PyInstaller Onedir 建立。
 
 ### Windows Bundle

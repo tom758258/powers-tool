@@ -22,7 +22,8 @@ uv sync --all-extras --locked --link-mode=copy
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
 ```
 
-The repository is one distribution, `powers-tool`; do not create a
+The full suite includes the WebUI Node.js runtime tests, so Node.js must be
+installed. The repository is one distribution, `powers-tool`; do not create a
 component-local distribution. Use focused no-hardware tests while iterating,
 then run relevant Core, CLI, WebUI, and documentation/ownership tests. Explain
 in the pull request if the full no-hardware suite was not run.
