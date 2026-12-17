@@ -157,8 +157,9 @@ Programming Manual, manual part number 82SM-60030IA, printed page 28. E3646A
 and PSM-2010 ranges are range-dependent and are not flattened into a single
 voltage/current maximum. Powers enforces the E3646A DC output rating on each
 channel: **8 V / 3 A** in LOW (P8V) and **20 V / 1.5 A** in HIGH (P20V).
-A stricter safety config takes precedence. Live setpoints must fit the
-instrument's currently selected range. Dry-run and simulation check
+These ratings come from Table 7-2 of the Agilent guide. A stricter safety
+config takes precedence. Live setpoints must fit the instrument's currently
+selected range. Dry-run and simulation check
 compatibility with the rated ranges. At *RST, the E3646A low voltage range is
 selected. The PSM-2010 manual documents an instrument-wide *RST current value of 20 A;
 this does not mean 20 A is valid while HIGH range is retained. HIGH remains

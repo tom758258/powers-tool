@@ -178,7 +178,7 @@ Sources are Keysight `E36300 Series Triple Output Bench Power Supply`,
 publication `5992-2124EN`, dated `2023-08-25`, and `EDU36311A Triple-Output
 Bench Power Supply`, publication `3121-1003.ZHTW`, dated `2021-01-11`.
 E3646A ratings are from the Agilent E364xA Dual Output DC Power Supplies
-User's and Service Guide (`E3646-90001`). PSM-2010 ratings are from the
+User's and Service Guide (`E3646-90001`, Table 7-2). PSM-2010 ratings are from the
 GW Instek PSM-Series Programming Manual (`82SM-60030IA`).
 
 An official electrical rating may define multiple operating ranges for one
@@ -196,8 +196,10 @@ using the other programmed value and writes only the requested value.
 Simulation validates the resulting pair against the rated ranges without
 assuming which range a physical instrument uses. Before a global output enable,
 Core checks the programmed values of both channels against the applicable
-rating and safety config. Output-off and safe-off can run without the range
-check.
+rating and safety config. For output commands with safety-config confirmation
+thresholds, the thresholds apply to both channels, including a channel
+whose programmed setpoints are reused. Output-off and safe-off can run
+without the range check.
 
 Official ratings and safety config remain separate. The effective maximum is
 the smaller value. A more permissive safety config never widens an official

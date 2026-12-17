@@ -40,6 +40,7 @@ from powers_tool_core.safety import (
     SafetyConfigError,
     SafetyLimits,
     SafetyValidationError,
+    confirmation_required_for_setpoint,
     resolve_safety_config,
     validate_channel,
     validate_setpoint,
@@ -543,8 +544,9 @@ def _execute_output_write(
                 current=p["current"],
             )
         if not p.get("no_output", False):
+            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
             for selected_channel in channels:
-                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
+                power_supply.output_on(channel=selected_channel)
         _settle_after_write(request, sleep)
         verification = _verify_setpoints_after_write(request, power_supply, channels=channels)
         if verification["passed"] and not p.get("no_output", False):
@@ -584,8 +586,9 @@ def _execute_output_write(
                     },
                 }
             )
+        _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
         for selected_channel in channels:
-            _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
+            power_supply.output_on(channel=selected_channel)
         _settle_after_write(request, sleep)
         verification = _combine_verifications(
             "output-on",
@@ -698,9 +701,10 @@ def _execute_output_write(
             _require_confirmation_if_needed(request, voltage, current, selected_channel, idn)
         enabled_channels: list[int] = []
         try:
+            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
             for selected_channel in channels:
                 raise_if_cancelled(stop_requested)
-                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
+                power_supply.output_on(channel=selected_channel)
                 enabled_channels.append(selected_channel)
             interruptible_sleep(
                 p.get("duration_ms", 0) / 1000,
@@ -820,13 +824,14 @@ def _execute_output_write(
                     if index == 0 and loop_index == 1 and enable_output:
                         if isinstance(power_supply, E3646APowerSupply):
                             active_channel = default_channel
-                            _enable_output(request, power_supply, default_channel, stop_requested=stop_requested)
+                            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+                            power_supply.output_on(channel=default_channel)
                             enabled_channels.extend(channels)
                             output_enable_executed = True
                         else:
                             for selected_channel in channels:
                                 active_channel = selected_channel
-                                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
+                                power_supply.output_on(channel=selected_channel)
                                 enabled_channels.append(selected_channel)
                                 output_enable_executed = True
                         on_verification = _combine_verifications(
@@ -1003,7 +1008,8 @@ def _execute_output_write(
                 voltage=p["voltage"],
                 current=p["current"],
             )
-            _enable_output(request, power_supply, channel, stop_requested=stop_requested)
+            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+            power_supply.output_on(channel=channel)
             output_was_enabled = True
             interruptible_sleep(
                 p.get("duration_ms", 0) / 1000,
@@ -1099,6 +1105,7 @@ def _validate_e3646a_setpoint(
     *,
     voltage: float | None = None,
     current: float | None = None,
+    check_confirmation: bool = False,
 ) -> None:
     model = "E3646A"
     limits = _safety_limits(request, channel=channel, model=model)
@@ -1119,21 +1126,25 @@ def _validate_e3646a_setpoint(
         )
     except SafetyValidationError as exc:
         raise CoreValidationError(str(exc)) from exc
+    if check_confirmation:
+        _require_setpoint_confirmation(request, voltage, current, limits)
 
 
-def _enable_output(
+def _validate_global_output_enable(
     request: OperationRequest | SequenceRequest,
     power_supply: Any,
-    channel: int,
     *,
     stop_requested: StopRequested,
 ) -> None:
     if isinstance(power_supply, E3646APowerSupply):
         # OUTP ON energizes both channels regardless of the selected output.
+        # Sequence retains the confirmation policy of its calling adapter.
         for output_channel in power_supply.capabilities.channels:
-            _validate_e3646a_setpoint(request, power_supply, output_channel)
+            _validate_e3646a_setpoint(
+                request, power_supply, output_channel,
+                check_confirmation=isinstance(request, OperationRequest),
+            )
         raise_if_cancelled(stop_requested)
-    power_supply.output_on(channel=channel)
 
 
 def _validate_planned_model_setpoints(request: OperationRequest) -> None:
@@ -1187,25 +1198,20 @@ def _require_confirmation_if_needed(
     if request.runtime.simulate:
         return
     limits = _safety_limits(request, channel=channel, model=parse_idn(idn).model)
-    if limits is None:
+    _require_setpoint_confirmation(request, voltage, current, limits)
+
+
+def _require_setpoint_confirmation(
+    request: OperationRequest | SequenceRequest,
+    voltage: float,
+    current: float,
+    limits: SafetyLimits | None,
+) -> None:
+    if request.runtime.simulate or request.runtime.confirm or limits is None:
         return
-    if request.runtime.confirm:
-        return
-    needs_confirmation = (
-        voltage > 0
-        and current > 0
-        and (
-            (
-                limits.confirm_above_voltage is not None
-                and voltage > limits.confirm_above_voltage
-            )
-            or (
-                limits.confirm_above_current is not None
-                and current > limits.confirm_above_current
-            )
-        )
-    )
-    if needs_confirmation:
+    if voltage > 0 and current > 0 and confirmation_required_for_setpoint(
+        voltage=voltage, current=current, limits=limits,
+    ):
         raise ConfirmationRequiredError(f"{request.command} requires confirm for real hardware execution")
 
 

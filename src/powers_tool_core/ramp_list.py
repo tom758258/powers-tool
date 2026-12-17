@@ -13,6 +13,7 @@ from powers_tool_core.cancellation import interruptible_sleep, raise_if_cancelle
 from powers_tool_core.connection import open_resource
 from powers_tool_core.core import (
     CommandCancelled,
+    ConfirmationRequiredError,
     CoreExecutionError,
     CoreIoError,
     CoreValidationError,
@@ -34,8 +35,8 @@ from powers_tool_core.live_support import enforce_live_support_for_idn
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.operations import (
     ScpiLoggingSession,
-    _enable_output,
     _require_confirmation_if_needed,
+    _validate_global_output_enable,
     ramp_voltages,
 )
 from powers_tool_core.safety import SafetyConfigError, SafetyValidationError, resolve_safety_config, validate_setpoint
@@ -529,6 +530,8 @@ def execute_ramp_list(
                         },
                         reporter=cleanup_reporter,
                     )
+                except ConfirmationRequiredError:
+                    raise
                 except (VisaConnectionError, ValueError, CoreValidationError, CoreExecutionError) as exc:
                     details = exc.data if isinstance(exc, CoreExecutionError) else None
                     failed_segment = {
@@ -1049,7 +1052,8 @@ def _prestage_e3646a_output(
             ) from exc
         completed_channels.append(channel)
     raise_if_cancelled(stop_requested)
-    _enable_output(request, power_supply, ordered_channels[0], stop_requested=stop_requested)
+    _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+    power_supply.output_on(channel=ordered_channels[0])
     on_output_enabled(ordered_channels)
     checks = [
         {

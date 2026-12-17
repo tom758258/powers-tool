@@ -148,8 +148,8 @@ E3646-90001, printed pages 82, 83, 84, and 91; GW Instek PSM-Series
 Programming Manual, manual part number 82SM-60030IA, printed page 28.
 E3646A 與 PSM-2010 的 ranges 取決於所選 range，不可壓平為單一 voltage/current
 最大值。Powers 對 E3646A 每個通道套用直流輸出額定值，LOW（P8V）為
-**8 V／3 A**，HIGH（P20V）為 **20 V／1.5 A**。若 safety config 設定更嚴格的
-上限，則採用該上限。實機設定值須符合儀器當前選用的量程，dry-run 和模擬則
+**8 V／3 A**，HIGH（P20V）為 **20 V／1.5 A**。額定值取自 Agilent 指南
+表 7-2。若 safety config 設定更嚴格的上限，則採用該上限。實機設定值須符合儀器當前選用的量程，dry-run 和模擬則
 檢查是否符合額定量程。執行 *RST 後，E3646A 會選擇低電壓量程。PSM-2010
 手冊記載儀器全域
 *RST current value 為 20 A；這不代表在 HIGH range 下允許 20 A。HIGH 仍受限

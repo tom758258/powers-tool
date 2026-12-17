@@ -56,12 +56,11 @@ def format_core_output_result(
     else:
         lines.append(f"Channel: {channel}")
     if command == "set":
-        lines.extend(
-            [
-                f"Current limit: {value_to_text(current)} A",
-                f"Voltage: {value_to_text(voltage)} V",
-            ]
-        )
+        setpoints = resource_data["updated_setpoints"]
+        if "current" in setpoints:
+            lines.append(f"Current limit: {value_to_text(setpoints['current'])} A")
+        if "voltage" in setpoints:
+            lines.append(f"Voltage: {value_to_text(setpoints['voltage'])} V")
     elif command == "apply":
         lines.extend(
             [

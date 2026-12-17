@@ -24,7 +24,7 @@ from powers_tool_core.model_resolution import (
     resolve_no_hardware_runtime,
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
-from powers_tool_core.operations import _enable_output, _validate_e3646a_setpoint
+from powers_tool_core.operations import _validate_e3646a_setpoint, _validate_global_output_enable
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.safety import SafetyConfigError, SafetyLimits, SafetyValidationError, resolve_safety_config, validate_channel, validate_setpoint
 from powers_tool_core.setpoint_limits import validate_effective_setpoint
@@ -650,17 +650,20 @@ def execute_sequence_step(
         return {"index": step["index"], "action": action, "channel": channel}
     if action == "output-on":
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
-        for selected_channel in sequence_channels(channel, power_supply.capabilities.channels):
-            _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
+        channels = sequence_channels(channel, power_supply.capabilities.channels)
+        _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+        for selected_channel in channels:
+            power_supply.output_on(channel=selected_channel)
         return {"index": step["index"], "action": action, "channel": channel}
     if action == "cycle-output":
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
         channels = sequence_channels(channel, power_supply.capabilities.channels)
         enabled_channels: list[int] = []
         try:
+            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
             for selected_channel in channels:
                 raise_if_cancelled(stop_requested)
-                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
+                power_supply.output_on(channel=selected_channel)
                 enabled_channels.append(selected_channel)
             interruptible_sleep(
                 parameters.get("duration_ms", 500) / 1000,
@@ -687,7 +690,8 @@ def execute_sequence_step(
                 power_supply.set_current_limit(channel=selected_channel, current=current)
                 power_supply.set_voltage(channel=selected_channel, voltage=voltage)
             if action == "apply" and not parameters.get("no_output", False):
-                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
+                _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+                power_supply.output_on(channel=selected_channel)
         return {"index": step["index"], "action": action, "channel": channel, "voltage": voltage, "current": current}
     raise CoreValidationError(f"unsupported sequence action: {action}")
 
