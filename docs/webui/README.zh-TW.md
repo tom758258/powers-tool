@@ -211,7 +211,8 @@ uv run python -m powers_tool_webui.server --host 127.0.0.1 --port 7999
 ```
 
 不帶指令列選項時，啟動器會在 `127.0.0.1` 上從 port `7999` 開始，最多嘗試
-100 個 port，通常到 `8098`。啟動器會對每個候選 port 實際 bind server socket；
+100 個 port，通常到 `8098`。自動啟動期間啟動器保持隱藏。啟動器會對每個候選
+port 實際 bind server socket；
 無論該 port 是被另一個 Powers Tool WebUI 或其他服務占用，都只會跳過，不會開啟
 已存在的服務。
 

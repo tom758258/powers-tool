@@ -1472,8 +1472,8 @@ client 回報 `elapsed_ms`），定義見
 | 代碼 | 意義 | 典型情境 |
 | --- | --- | --- |
 | 0 | 成功 | 指令完成；`snapshot-diff` 有差異也 exit 0（檢查 `changed`），完成的 `hardware-report` 即使 `result` 為 `failed` 也 exit 0。 |
-| 1 | 一般指令連線、backend、I/O 或執行失敗 | 一般指令 `*_failed` 錯誤（例如 `measurement_failed`；儀器指令的 `connection_failed`）、backend 載入失敗、JSON 存檔失敗、`user-guide` 開啟瀏覽器失敗、trigger wait timeout。 |
-| 2 | 參數、驗證、確認或不支援組合錯誤 | 未知選項、缺必填選項、`confirmation_required`、不支援的 model／command／scope。 |
+| 1 | 一般指令連線、backend 或執行失敗 | 一般指令 `*_failed` 錯誤（例如 `measurement_failed`；儀器指令的 `connection_failed`）、backend 載入失敗、`--save-json` 存檔失敗、`log` CSV/JSONL 輸出寫入失敗、`user-guide` 開啟瀏覽器失敗、trigger wait timeout。 |
+| 2 | 參數、驗證、確認、不支援組合，或輸入／輸出檔案讀寫驗證錯誤 | 未知選項、缺必填選項、`confirmation_required`、不支援的 model／command／scope、輸入／輸出檔案讀寫錯誤（例如 snapshot 寫入、restore plan 寫入、`hardware-report` 輸入／輸出檔案、`ramp-list`／`sequence`／`safety-config` 檔案讀取）。`--save-json` 存檔與 `log` 輸出寫入失敗則 exit 1。 |
 | 3 | 取消／cleanup、比較／驗證、invalid result／response 或 Worker lifecycle／runtime 失敗 | `snapshot --compare` 有差異、`verification_failed`、ramp／sequence／ramp-list 取消或 cleanup 失敗、ramp-list segment 失敗、invalid Core result、Worker 啟動／bind／runtime 失敗或 summary 非 ok、Worker lifecycle 連線失敗、lifecycle `invalid_response`（例如 HTTP 200 內容無效；HTTP 400 參數錯誤 exit 2）、其他 lifecycle 非 400 HTTP 錯誤（例如 409／429）、`wait-ready` 逾時。 |
 | 130 | 中斷 | Trigger 操作被中斷。 |
 

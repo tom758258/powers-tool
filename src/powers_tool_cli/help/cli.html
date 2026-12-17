@@ -329,8 +329,10 @@ require <code>--confirm</code>. Output-enabling commands (<code>apply</code> wit
 <code>output-on</code>, <code>cycle-output</code>, <code>smoke-output</code>, and output-enabling
 ramp/ramp-list) require <code>--confirm</code> when the setpoints exceed the configured
 safety thresholds. For automation, exit code 0 means success, 1 means a
-general command connection, backend, I/O, or execution failure (for example
-<code>*_failed</code> errors), 2 means the command or arguments were rejected, 3 means
+general command connection, backend, or execution failure (for example
+<code>*_failed</code> errors, including <code>--save-json</code> save and <code>log</code> output write
+failures), 2 means the command or arguments were rejected, including most
+input/output file read/write errors, 3 means
 a cancellation/cleanup, comparison/verification, invalid result/response, or
 Worker lifecycle/runtime failure, and 130 means a trigger operation was
 interrupted.</p>
