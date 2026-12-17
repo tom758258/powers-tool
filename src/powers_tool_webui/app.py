@@ -53,7 +53,13 @@ class NoStoreStaticFiles(StaticFiles):
         response.headers["Cache-Control"] = CACHE_CONTROL_NO_STORE
         return response
 
-app = FastAPI(title="Powers Tool WebUI", version=WEBUI_VERSION)
+app = FastAPI(
+    title="Powers Tool WebUI",
+    version=WEBUI_VERSION,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 WEBUI_RUNTIME_FIELDS = {
     "resource",
