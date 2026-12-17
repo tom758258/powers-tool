@@ -49,8 +49,9 @@ Product-open commands by model:
 
 `doctor` and `capabilities` also run offline (for example
 `capabilities --model <model-id>` or `doctor` without `--resource`). Offline
-use does not open VISA and is not governed by the exact-scope matrix; when a
-resource is supplied, the exact connections above apply.
+use does not open an instrument resource and is not governed by the
+exact-scope matrix; `doctor` still checks the local VISA backend and lists
+resources. When a resource is supplied, the exact connections above apply.
 
 `list-resources`, `verify`, `identify`, `error`, and `clear` are explicit
 diagnostic exemptions. Their success proves only that diagnostic operation; it

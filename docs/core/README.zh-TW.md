@@ -247,9 +247,9 @@ operating range 內。
 
 Core 也負責 CLI 使用的窄 model-specific execution boundary，包括
 `readonly.run_validate_readonly()`；adapter 只消費其 result 與 error，不選擇、建立或依
-concrete driver class 分支。目前仍有一個例外：CLI 相容模組 `cli.py` 與
+concrete driver class 分支。目前仍有一個例外：CLI 入口 `cli.py` 與共用模組
 `cli_runtime.py` 仍 import concrete driver 型別（E36312A／EDU36311A 型別
-tuple 與 `GenericScpiPowerSupply` 型別註記）。Active adapter 模組不做此事；
+tuple 與 `GenericScpiPowerSupply` 型別註記）。其餘 adapter 模組不做此事；
 收斂此例外屬另行處理的工作。
 
 支援既有 command contract 的 model 應整合在 Core，而不是在

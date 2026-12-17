@@ -48,8 +48,9 @@ system VISA scope 不會自動延伸到 pyvisa-py、pyvisa-bt 或 custom backend
 
 `doctor` 與 `capabilities` 也可離線使用（例如
 `capabilities --model <model-id>`，或未帶 `--resource` 的 `doctor`）。離線
-使用不會開啟 VISA，也不受 exact-scope matrix 管制；帶 resource 時才適用
-上方的精確 connections。
+使用不會開啟儀器 resource，也不受 exact-scope matrix 管制；`doctor` 仍會
+檢查本機 VISA backend 並列舉資源。帶 resource 時才適用上方的精確
+connections。
 
 `list-resources`、`verify`、`identify`、`error` 與 `clear` 是明確的診斷豁免項目。
 它們的成功只證明該項診斷操作；不代表開啟了其他 model、feature family、

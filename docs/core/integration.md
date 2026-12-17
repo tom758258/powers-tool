@@ -18,10 +18,10 @@ Core may depend on PyVISA, simulator helpers, model drivers, safety validation,
 sequence loading, and command runner modules. It must not import from
 `powers_tool_cli` or `powers_tool_webui`.
 
-One current exception to the adapter boundary below remains: the CLI
-compatibility modules `cli.py` and `cli_runtime.py` still import concrete
+One current exception to the adapter boundary below remains: the CLI entry
+point `cli.py` and the shared `cli_runtime.py` module still import concrete
 driver types (an E36312A/EDU36311A type tuple and `GenericScpiPowerSupply`
-annotations). Active adapter modules do not select, instantiate, or branch on
+annotations). Other adapter modules do not select, instantiate, or branch on
 concrete driver classes; converging this exception is separate work.
 
 ## Adapter Integration Boundary
@@ -137,8 +137,9 @@ Policy-exempt diagnostics (`list-resources`, `verify`, `identify`, `error`, and
 `clear`) do not require an exact model feature scope and do not open another
 scope; offline-only commands are not live authorization. `doctor` and
 `capabilities` also run offline (for example `capabilities --model <model-id>`
-or `doctor` without `--resource`); offline use does not open VISA and is not
-governed by exact scope, while use with a resource is subject to the exact
+or `doctor` without `--resource`); offline use does not open an instrument
+resource and is not governed by exact scope (`doctor` still checks the local
+VISA backend and lists resources), while use with a resource is subject to the exact
 connections in [Supported Models](supported-models.md). These projections do
 not replace the enforcing runtime gate:
 `powers_tool_core.support_policy.ensure_live_scope_supported()` and

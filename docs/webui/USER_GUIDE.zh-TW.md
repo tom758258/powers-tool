@@ -357,7 +357,7 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 | 輸出工作流程（Output Workflows） | 逐步輸出、序列等工作流程。 |
 | 保護（Protection） | 保護設定及狀態。 |
 | 觸發（Trigger） | 觸發及 LIST 工作流程。 |
-| 快照（Snapshot） | 擷取、比較及還原狀態。 |
+| 快照（Snapshot） | 擷取及還原狀態。 |
 | 進階診斷（Advanced Diagnostics） | 裝置身分、功能及錯誤等診斷。 |
 
 ### 輸出、保護與觸發指令

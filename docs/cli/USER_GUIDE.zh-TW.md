@@ -333,7 +333,8 @@ protection 變更。實機 `protection-set`、`clear-protection`、
 `--no-output` 的 `apply`、`output-on`、`cycle-output`、`smoke-output`，以及
 啟用輸出的 ramp/ramp-list）在設定點超過已設定的 safety 門檻時需要
 `--confirm`。自動化時，結束代碼 0 表示成功、1 表示連線、backend 或 I/O 失敗、
-2 表示指令或參數被拒絕、3 表示比較／驗證差異或 Worker lifecycle 連線失敗、
+2 表示指令或參數被拒絕、3 表示執行、取消／cleanup、比較／驗證或 Worker
+lifecycle／runtime 失敗、
 130 表示中斷。
 
 `snapshot` 會擷取 instrument state，不會刻意啟用 output；`snapshot-diff` 用於比較

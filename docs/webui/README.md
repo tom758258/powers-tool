@@ -368,12 +368,12 @@ fields are:
 | `timeout_ms` | integer 1–600000 | `5000` when omitted; the browser Real payload sends `5000` explicitly. |
 | `log_scpi` | boolean | `false`. |
 | `confirm` | boolean | `false`; the browser sends its page-local real-write authorization state. |
-| `serial_options` | object | Optional ASRL overrides with `baud_rate` and `data_bits` (integer or `null`), and `parity`, `stop_bits`, `flow_control`, `read_termination`, `write_termination` (string or `null`). Blank browser fields are omitted. |
+| `serial_options` | object or `null` | Optional ASRL overrides with `baud_rate` and `data_bits` (integer or `null`), `parity`, `flow_control`, `read_termination`, `write_termination` (string or `null`), and `stop_bits` (number, string, or `null`; 1, 1.5, or 2). Blank browser fields are omitted. |
 | `serial_remote` | boolean | `false`; the browser sends it only when checked. |
 | `serial_local_on_close` | boolean | `false`; the browser sends it only when checked. |
-| `planning_model_id` | non-empty string | Simulate/Dry-run physical planning identity. |
-| `planning_profile_id` | non-empty string | Dry-run planning profile identity. |
-| `expected_model_id` | non-empty string | Real-mode expected-model guard; omitted for Auto-detect. |
+| `planning_model_id` | non-empty string or `null` | Simulate/Dry-run physical planning identity. |
+| `planning_profile_id` | non-empty string or `null` | Dry-run planning profile identity. |
+| `expected_model_id` | non-empty string or `null` | Real-mode expected-model guard; omitted for Auto-detect. |
 
 The browser assembles these payloads in `runtimePayload` in
 `command-form.js`. Simulate and Dry-run payloads contain only the mode flags,
@@ -533,7 +533,7 @@ The connection area includes a **Supported devices** read-only list and advanced
 defaults to `Auto-detect`, which omits `runtime.expected_model_id`. Auto-detect
 uses the connected instrument IDN for live operation. Selecting `Require
 <model>` sends the canonical `runtime.expected_model_id` as a live safety guard and may
-drive frontend command, channel, and rating planning when metadata exists. The
+drive frontend command, channel, and rating planning when metadata exists.
 The Device / Resource summary joins, with ` / ` separators, the execution
 mode, the VISA resource, the detected (or reported) model, the expected-model
 guard (`Auto-detect` or `Require <model>`), and the evaluated transport/backend

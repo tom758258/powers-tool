@@ -367,8 +367,9 @@ require `--confirm`. Output-enabling commands (`apply` without `--no-output`,
 ramp/ramp-list) require `--confirm` when the setpoints exceed the configured
 safety thresholds. For automation, exit code 0 means success, 1 means a
 connection, backend, or I/O failure, 2 means the command or arguments were
-rejected, 3 means a comparison/verification difference or a Worker lifecycle
-connection failure, and 130 means interrupted.
+rejected, 3 means an execution, cancellation/cleanup,
+comparison/verification, or Worker lifecycle/runtime failure, and 130 means
+interrupted.
 
 `snapshot` captures instrument state without intentionally enabling output.
 `snapshot-diff` compares saved state. `restore-from-snapshot` can reapply

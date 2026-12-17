@@ -331,12 +331,12 @@ runtime 欄位回傳 HTTP 400。可接受的 `runtime` 欄位如下：
 | `timeout_ms` | 整數 1–600000 | 省略時為 `5000`；瀏覽器 Real payload 明確送 `5000`。 |
 | `log_scpi` | boolean | `false`。 |
 | `confirm` | boolean | `false`；瀏覽器送其 page-local 實機寫入授權狀態。 |
-| `serial_options` | 物件 | 選用 ASRL 覆寫：`baud_rate`、`data_bits`（整數或 `null`），以及 `parity`、`stop_bits`、`flow_control`、`read_termination`、`write_termination`（字串或 `null`）。瀏覽器空白欄位會省略。 |
+| `serial_options` | 物件或 `null` | 選用 ASRL 覆寫：`baud_rate`、`data_bits`（整數或 `null`），`parity`、`flow_control`、`read_termination`、`write_termination`（字串或 `null`），以及 `stop_bits`（number、字串或 `null`；1、1.5 或 2）。瀏覽器空白欄位會省略。 |
 | `serial_remote` | boolean | `false`；瀏覽器僅在勾選時送出。 |
 | `serial_local_on_close` | boolean | `false`；瀏覽器僅在勾選時送出。 |
-| `planning_model_id` | 非空字串 | Simulate／Dry-run 實體規劃身分。 |
-| `planning_profile_id` | 非空字串 | Dry-run 規劃設定檔身分。 |
-| `expected_model_id` | 非空字串 | Real 模式預期型號防護；自動偵測時省略。 |
+| `planning_model_id` | 非空字串或 `null` | Simulate／Dry-run 實體規劃身分。 |
+| `planning_profile_id` | 非空字串或 `null` | Dry-run 規劃設定檔身分。 |
+| `expected_model_id` | 非空字串或 `null` | Real 模式預期型號防護；自動偵測時省略。 |
 
 瀏覽器在 `command-form.js` 的 `runtimePayload` 組裝這些 payload。Simulate 與
 Dry-run payload 只含模式旗標、`confirm: false` 與規劃身分；省略 resource、
@@ -513,7 +513,12 @@ transport/backend scope（例如 `USB / System VISA`）；不顯示
 validated/pending/unavailable 指令計數。
 
 Pending
-metadata 只在實際 runtime transport/backend 符合某個已註冊 pending scope 時出現。WebUI 維持 Product-only；後端選擇見裝置與資源選擇節，沒有 validation mode。
+metadata 只在實際 runtime transport/backend 符合某個已註冊 pending scope 時出現。WebUI 維持 Product-only。
+
+Device options 為所有 Real 工作、Scan、Identify 與 Live Data 選擇 System
+VISA（預設，`runtime.backend: null`）或 PyVISA-py（`runtime.backend: "@py"`）。
+No-hardware payload 省略 backend 設定。System VISA 明確載入 IVI，永不 fallback
+到 PyVISA-py。沒有 validation mode。
 
 這些顯示與停用控制項都是 UX；
 Core 在 IDN 後的 exact-scope gate

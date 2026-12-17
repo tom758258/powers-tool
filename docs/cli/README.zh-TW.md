@@ -1474,7 +1474,7 @@ client 回報 `elapsed_ms`），定義見
 | 0 | 成功 | 指令完成；`snapshot-diff` 有差異也 exit 0（檢查 `changed`），完成的 `hardware-report` 即使 `result` 為 `failed` 也 exit 0。 |
 | 1 | 連線、backend 或 I/O 失敗 | backend 載入失敗、JSON 存檔失敗、`user-guide` 開啟瀏覽器失敗、trigger wait timeout。 |
 | 2 | 參數、驗證、確認或不支援組合錯誤 | 未知選項、缺必填選項、`confirmation_required`、不支援的 model／command／scope。 |
-| 3 | 比較／驗證差異或 lifecycle 連線失敗 | `snapshot --compare` 有差異、`verification_failed`、Worker lifecycle 連線失敗、`wait-ready` 逾時。 |
+| 3 | 執行、取消／cleanup、比較／驗證或 Worker lifecycle／runtime 失敗 | `snapshot --compare` 有差異、`verification_failed`、ramp／sequence／ramp-list 取消或 cleanup 失敗、ramp-list segment 失敗、invalid Core result、Worker 啟動／bind／runtime 失敗或 summary 非 ok、Worker lifecycle 連線失敗、lifecycle 非 400 HTTP 錯誤（例如 409／429）、`wait-ready` 逾時。 |
 | 130 | 中斷 | Trigger 操作被中斷。 |
 
 特別注意：對沒有 Worker 監聽的連接埠執行 `stop`（`status`、`send-command`

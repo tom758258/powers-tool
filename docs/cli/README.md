@@ -1568,7 +1568,7 @@ as defined in the
 | 0 | Success | Completed command; `snapshot-diff` also exits 0 when differences are found (check `changed`), and a completed `hardware-report` exits 0 even when its `result` is `failed`. |
 | 1 | Connection, backend, or I/O failure | Backend load failure, JSON save failure, `user-guide` browser-open failure, trigger wait timeout. |
 | 2 | Argument, validation, confirmation, or unsupported-combination error | Unknown option, missing required option, `confirmation_required`, unsupported model/command/scope. |
-| 3 | Comparison/verification difference or lifecycle connection failure | `snapshot --compare` differences, `verification_failed`, Worker lifecycle connection failure, `wait-ready` timeout. |
+| 3 | Execution, cancellation/cleanup, comparison/verification, or Worker lifecycle/runtime failure | `snapshot --compare` differences, `verification_failed`, ramp/sequence/ramp-list cancellation or cleanup failure, ramp-list segment failure, invalid Core result, Worker startup/bind/runtime failure or non-ok summary, Worker lifecycle connection failure, non-400 lifecycle HTTP errors (for example 409/429), `wait-ready` timeout. |
 | 130 | Interrupted | Trigger operation interrupted. |
 
 In particular, `stop` (like `status` and `send-command`) against a port where

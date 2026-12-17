@@ -408,7 +408,7 @@ Use Show more commands for the command rail and generated form.
 | Output Workflows | Ramp, Ramp List, and Sequence workflows. |
 | Protection | Protection settings and status. |
 | Trigger | Trigger and LIST workflows. |
-| Snapshot | Capture, compare, and restore state. |
+| Snapshot | Capture and restore state. |
 | Advanced Diagnostics | Instrument identity, capabilities, and errors. |
 
 ### Output, protection, and trigger commands

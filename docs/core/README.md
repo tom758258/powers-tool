@@ -261,10 +261,10 @@ wrap returned `data` in their own transport envelopes.
 Core also owns the narrow model-specific execution boundary used by the CLI,
 including `readonly.run_validate_readonly()`; adapters consume its result and
 errors without selecting, instantiating, or branching on concrete driver
-classes. One current exception remains: the CLI compatibility modules
-`cli.py` and `cli_runtime.py` still import concrete driver types
+classes. One current exception remains: the CLI entry point `cli.py` and the
+shared `cli_runtime.py` module still import concrete driver types
 (E36312A/EDU36311A type tuple and `GenericScpiPowerSupply` annotations).
-Active adapter modules do not; converging this exception is separate work.
+Other adapter modules do not; converging this exception is separate work.
 
 A model that supports an existing command contract is integrated in
 Core rather than by adding a concrete-driver branch to the CLI.

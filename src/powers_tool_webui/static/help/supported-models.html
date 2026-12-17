@@ -131,8 +131,9 @@ system VISA only.</p>
 </ul>
 <p><code>doctor</code> and <code>capabilities</code> also run offline (for example
 <code>capabilities --model &lt;model-id&gt;</code> or <code>doctor</code> without <code>--resource</code>). Offline
-use does not open VISA and is not governed by the exact-scope matrix; when a
-resource is supplied, the exact connections above apply.</p>
+use does not open an instrument resource and is not governed by the
+exact-scope matrix; <code>doctor</code> still checks the local VISA backend and lists
+resources. When a resource is supplied, the exact connections above apply.</p>
 <p><code>list-resources</code>, <code>verify</code>, <code>identify</code>, <code>error</code>, and <code>clear</code> are explicit
 diagnostic exemptions. Their success proves only that diagnostic operation; it
 does not open a model, feature family, transport/backend scope, or another
