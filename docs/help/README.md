@@ -36,8 +36,7 @@ uv run python scripts/generate_help.py `
 
 Do not point the generator directly at either tracked runtime Help directory.
 After generation, synchronize only the generated files owned by the affected
-runtime surface(s). For a CLI/WebUI User Guide-only update, the usual mappings
-are:
+runtime surface(s), using the mappings below:
 
 | Canonical source | Generated file | Tracked runtime asset |
 | --- | --- | --- |

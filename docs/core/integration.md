@@ -139,9 +139,13 @@ Policy-exempt diagnostics (`list-resources`, `verify`, `identify`, `error`, and
 scope; offline-only commands are not live authorization. `doctor` and
 `capabilities` also run offline (for example `capabilities --model <model-id>`
 or `doctor` without `--resource`); offline use does not open an instrument
-resource and is not governed by exact scope (`doctor` still checks the local
-VISA backend and lists resources), while use with a resource is subject to the exact
-connections in [Supported Models](supported-models.md). These projections do
+resource and is not governed by exact scope. Unless `--simulate` is given,
+`doctor` still probes whether the selected local VISA backend can enumerate
+resources and discards the enumerated real resources; for that probe, its
+JSON diagnostics record only the outcome (backend availability, plus any
+probe error), and neither text nor JSON output presents a real-resource list.
+Live use with a resource is subject to the exact connections in
+[Supported Models](supported-models.md). These projections do
 not replace the enforcing runtime gate:
 `powers_tool_core.support_policy.ensure_live_scope_supported()` and
 the live-support enforcement path apply the exact policy before

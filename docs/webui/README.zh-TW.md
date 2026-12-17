@@ -562,7 +562,7 @@ hints 只是 UX，backend Core validation 仍是 authority。
 
 此 metadata 不引入硬性小數位數
 拒絕或靜默的四捨五入／截斷。
-Basic output 控制項依最新 Live Data 顯示下一個動作：最新狀態為 OFF 或未知時顯示開啟（Turn on），為 ON 時顯示關閉（Turn off）；ALL 控制項使用全部開啟／全部關閉（Turn all on／Turn all off）。亮起狀態與 `aria-pressed="true"` 反映最新 ON 讀值；未知狀態顯示 `UNKNOWN` badge，不代表已確認 OFF。
+Basic output 控制項依最新 Live Data 顯示下一個動作：最新狀態為 OFF 或未知時顯示開啟（Turn on），為 ON 時顯示關閉（Turn off）；ALL 控制項使用全部開啟／全部關閉（Turn all on／Turn all off）。亮起狀態與 `aria-pressed="true"` 反映最新 ON 讀值。通道狀態未知時，按鈕仍顯示開啟（Turn on），`aria-label` 標示輸出狀態未知（`title` 亦同，除非被不支援、鎖定或動作狀態取代）；不顯示 `UNKNOWN` badge，未知不代表已確認 OFF。ALL 控制項除非每個支援的輸出都已知為 ON，否則顯示全部開啟（Turn all on）；其 `aria-label` 與 `title` 會標示並非所有輸出皆為 ON，或一個或多個輸出為 OFF 或狀態未知，但 E3646A 全域控制項在全域狀態未知時，`aria-label` 標示輸出狀態未知。
 E3646A 使用一個全域輸出開關：其 CH1 與 CH2 輸出控制項會停用並標示由 ALL 控制，而它們
 的 Voltage、Current 與 Set 控制項保持獨立。
 
@@ -697,8 +697,9 @@ types，都會在 backend/Core 邊界被拒絕。
 
 Live validation evidence 由 CLI suite artifacts 記錄，不是由瀏覽器 selector 建立。
 WebUI 只顯示目前 policy 的安全 Core projection，不暴露 evidence paths，也不提升狀態。
-Suite 名稱是與[支援型號](../core/supported-models.zh-TW.md)文件一併定義的 evidence
-分組，不會開放 feature family 中的所有指令。Core 要求 exact 的 canonical
+Suite 名稱是 CLI live-validation 的 evidence 分組，由
+`scripts/_validation_helpers.ps1` 的 validation target profiles 定義、由
+`scripts/live-cli-check.ps1` 執行；不會開放 feature family 中的所有指令。Core 要求 exact 的 canonical
 `model_id`、command、transport、backend 與 required-feature scope；缺少與
 pending scope 都 fail closed。權威的目前指令清單是
 [Product LIVE exact-scope matrix](../core/supported-models.zh-TW.md#product-live-exact-scope-matrix)。
@@ -732,9 +733,21 @@ exact-scope matrix 為準。PSM-2010 的 Powers Trigger commands 仍不支援。
 | E3646A | not current scope | not current scope | accepted exact commands |
 | PSM-2010 | not current scope | not current scope | accepted exact commands |
 
-各型號 suite 組成（每個型號的 `full` 集合由哪些 evidence suites 組成、哪些
-feature families 維持停用）由[支援型號](../core/supported-models.zh-TW.md)文件維護，
-不在此重複。
+`full` 不是獨立的 suite：`scripts/live-cli-check.ps1` 會把它展開為該 target 在
+`scripts/_validation_helpers.ps1` profile 中的全部 suites。目前各型號的 `full`
+組成為：
+
+- E36312A（`keysight-e36312a`）：`readonly`、`output`、`protection`、
+  `snapshot`、`trigger-list`、`software-sequence`。
+- EDU36311A（`keysight-edu36311a`）：`readonly`、`output`、`protection`、
+  `software-sequence`。
+- E3646A（`keysight-e3646a`）：`readonly`、`output`、`software-sequence`。
+- PSM-2010（`gw-instek-psm-2010`）：`readonly`、`safe-state`、`output`、
+  `protection`、`snapshot`、`software-sequence`。
+
+未列在某型號下的 suite 不屬於該型號的 `full` 集合。哪些 feature families
+維持停用由[支援型號](../core/supported-models.zh-TW.md)文件與其 exact-scope
+matrix 定義，不是由 suite 組成定義。
 
 ## 測試
 

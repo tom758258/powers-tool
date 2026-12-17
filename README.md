@@ -184,9 +184,11 @@ npm ci
 npm start
 ```
 
-Live examples that enable output, such as `apply` in the CLI README, leave the
-output on after successful completion; turn it off explicitly with
-`output-off` or `safe-off` when finished. For details, see the
+Some live commands leave the output on after successful completion—for
+example, `apply` without `--no-output` (as in the CLI README) and `output-on`;
+turn it off explicitly with `output-off` or `safe-off` when finished. By
+contrast, `cycle-output` and `smoke-output` turn the output off again before
+completing, and `apply --no-output` does not enable it. For details, see the
 [CLI README](docs/cli/README.md) and [WebUI User Guide](docs/webui/USER_GUIDE.md).
 
 ## Build
@@ -209,10 +211,11 @@ dist\powers_tool-<version>.tar.gz
 `python -m build` itself performs no content inspection. The wheel/sdist
 contents are checked by the distribution inspector during formal release
 acceptance and in the CI packaging smoke release-layout branch only (the
-ordinary Desktop branch does not build wheel/sdist or run the inspector); it
-rejects validation scripts, private fixtures, candidate evidence, and
-internal-only tests. The Windows Bundle is
-assembled separately using PyInstaller onedir.
+ordinary Desktop branch does not build wheel/sdist or run the inspector). In
+the wheel, the inspector rejects any entry under `scripts/`, `tests/`,
+`private/`, or `candidate-evidence/`; that forbidden-prefix check does not
+apply to the sdist. The Windows Bundle is assembled separately using
+PyInstaller onedir.
 
 ### Windows bundle
 

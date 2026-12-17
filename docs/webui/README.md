@@ -664,8 +664,15 @@ rounding/truncation.
 Basic output controls display the next action from fresh Live Data: `Turn on`
 when the latest state is OFF or unknown, and `Turn off` when it is ON (the ALL
 control uses `Turn all on` / `Turn all off`). A lit control and
-`aria-pressed="true"` reflect a fresh ON reading; an unknown state shows an
-`UNKNOWN` badge and is not confirmation of OFF.
+`aria-pressed="true"` reflect a fresh ON reading. When a channel's state is
+unknown, its button still shows `Turn on` and its `aria-label` states that the
+output state is unknown (its `title` says the same unless an unsupported,
+locked, or action status replaces it); no `UNKNOWN` badge is shown, and
+unknown is not confirmation of OFF. The ALL control shows `Turn all on`
+unless every supported output is known ON; its `aria-label` and `title` then
+say that not all outputs are ON or that one or more outputs are OFF or
+unknown, except that the E3646A global control's `aria-label` states the
+output state is unknown when the global state is unknown.
 E3646A uses one global output switch: its CH1 and CH2 output controls are
 disabled and identify that they are controlled by ALL, while their Voltage,
 Current, and Set controls remain independent.
@@ -848,9 +855,10 @@ boundary.
 Live validation evidence is recorded by CLI suite artifacts, not created by
 the browser selector. The WebUI only displays a safe Core projection of the
 current policy; it does not expose evidence paths or promote status. Suite
-names are evidence groupings defined with the
-[Supported Models](../core/supported-models.md) documentation and do not open
-every command in a feature family. Core requires an exact canonical
+names are the CLI live-validation evidence groupings defined by the
+validation target profiles in `scripts/_validation_helpers.ps1` and run by
+`scripts/live-cli-check.ps1`; they do not open every command in a feature
+family. Core requires an exact canonical
 `model_id`, command, transport, backend, and required-feature scope; missing
 and pending scopes fail closed.
 
@@ -890,10 +898,22 @@ Trigger commands remain unsupported for PSM-2010.
 | E3646A | not current scope | not current scope | accepted exact commands |
 | PSM-2010 | not current scope | not current scope | accepted exact commands |
 
-Per-model suite composition (which evidence suites make up each model's
-`full` set, and which feature families remain disabled) is maintained with the
-[Supported Models](../core/supported-models.md) documentation; it is not
-repeated here.
+`full` is not a separate suite: `scripts/live-cli-check.ps1` expands it to
+every suite in the target's profile in `scripts/_validation_helpers.ps1`. The
+current per-model `full` composition is:
+
+- E36312A (`keysight-e36312a`): `readonly`, `output`, `protection`,
+  `snapshot`, `trigger-list`, `software-sequence`.
+- EDU36311A (`keysight-edu36311a`): `readonly`, `output`, `protection`,
+  `software-sequence`.
+- E3646A (`keysight-e3646a`): `readonly`, `output`, `software-sequence`.
+- PSM-2010 (`gw-instek-psm-2010`): `readonly`, `safe-state`, `output`,
+  `protection`, `snapshot`, `software-sequence`.
+
+A suite not listed for a model is not part of that model's `full` set. Which
+feature families remain disabled is defined by the
+[Supported Models](../core/supported-models.md) documentation and its
+exact-scope matrix, not by suite composition.
 
 ## Test
 

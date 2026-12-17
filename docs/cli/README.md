@@ -317,15 +317,22 @@ Product support. See
 | `scripts\preflight-cli.ps1` | No hardware | Runs model-aware CLI smoke and deep checks for supported planning and simulator paths. |
 | `scripts\live-cli-check.ps1` | Plan-only or explicit live hardware | Runs a selected model-aware CLI validation suite. |
 | `scripts\release-acceptance.ps1` | No hardware plus build checks | Runs the release validation workflow. |
-| `scripts\batch-validation.ps1` | Selected by switches | Runs selected simulated or live validation tasks. |
+| `scripts\batch-validation.ps1` | Selected by switches | Runs the selected E36312A output-smoke and/or EDU36311A read-only tasks; the integration-pytest task is recorded as skipped, not run. |
 
 Parameter summary for the two scripts without a dedicated section below:
 
 - `scripts\batch-validation.ps1`: `-E36312AUsbResource` and
-  `-EDU36311AUsbResource` supply the explicit resources, `-Backend` selects an
-  optional PyVISA backend, and the switches `-RunE36312AOutput`,
-  `-RunEDUReadOnly`, and `-RunIntegrationPytest` select which tasks run; tasks
-  whose switch or resource is missing are recorded as skipped.
+  `-EDU36311AUsbResource` supply the explicit resources, and `-Backend` selects
+  an optional PyVISA backend appended to the CLI commands that run.
+  `-RunE36312AOutput` runs the E36312A `smoke-output` task (with `--simulate`
+  and the E36312A planning model only for the exact deterministic SIM resource,
+  otherwise with `--confirm`), and `-RunEDUReadOnly` runs the EDU36311A
+  `validate-readonly` task (with `--simulate` only for the exact deterministic
+  SIM resource). A task whose switch or resource is missing is recorded as
+  skipped. `-RunIntegrationPytest` never runs pytest: with the switch, the
+  `integration-pytest` task is recorded as skipped with a note to run it
+  manually with the desired marker and hardware flags; without the switch, it
+  is recorded as skipped for the missing switch.
 - `scripts\release-acceptance.ps1`: `-OutputRoot` sets the acceptance output
   directory (default `.tmp_tests\release_acceptance`).
 
@@ -566,8 +573,11 @@ Live-validation output is written below `.tmp_tests\live_cli_check`:
 .tmp_tests\live_cli_check\<timestamp>_<target>_<connection>_<suite>\
 ```
 
-Each run keeps private raw validation material under `private\` separately from
-a shareable artifact set under `shareable\`, and prints the shareable
+By default, each run keeps only the shareable `report.json` and `summary.md`
+pair under `shareable\`; private raw validation material under `private\` and
+the detailed redacted shareable diagnostics are retained only with
+`-DebugArtifacts` (apart from the artifact-generation failure case above,
+which leaves only `private\error-summary.md`). It prints the shareable
 `report.json` and `summary.md` paths when it finishes. The validation report
 records the target, connection, backend scope, suite, package version, Git
 HEAD, no-hardware plans, executed cases, cleanup evidence, and result status.
@@ -726,18 +736,19 @@ rejects CH3; PSM-2010 uses CH1; E36312A and EDU36311A expand to CH1, CH2, and CH
 
 ### Model-specific workflows
 
-Trigger/native LIST workflows are E36312A-only. EDU36311A supports
-read-only, output, and protection workflows, but trigger/native LIST,
-`snapshot`, and `restore-from-snapshot` are disabled in live, simulate, and
-dry-run. E3646A supports RS-232 read-only/output workflows plus software `ramp-list` and
-step-limited software `sequence`; those workflows are not native LIST support
-and reject unsupported protection, trigger, snapshot, restore, native LIST,
-and completion-pulse sequence steps.
+Trigger/native LIST workflows and `measure-all` are E36312A-only. EDU36311A
+supports read-only, output, and protection workflows, but trigger/native LIST,
+`measure-all`, `snapshot`, and `restore-from-snapshot` are disabled in live,
+simulate, and dry-run. E3646A supports RS-232 read-only/output workflows plus
+software `ramp-list` and step-limited software `sequence`; those workflows are
+not native LIST support and reject unsupported protection, trigger, snapshot,
+restore, native LIST, and completion-pulse sequence steps, and `measure-all`
+and `validate-readonly` are likewise unavailable for E3646A.
 
 PSM-2010 supports ASRL / RS-232 read-only, output, protection,
 snapshot/restore, ramp, and software-sequence workflows on CH1 with global
-output control; Powers Trigger commands and OCP-delay configuration are not
-supported. See [PSM-2010 RS-232 / ASRL Scope](#psm-2010-rs-232--asrl-scope).
+output control; Powers Trigger commands, OCP-delay configuration, and
+`measure-all` are not supported. See [PSM-2010 RS-232 / ASRL Scope](#psm-2010-rs-232--asrl-scope).
 
 E36103B and E36232A are not active
 supported models and are rejected as planning models and live expected-model
@@ -776,8 +787,9 @@ only for the exact model/transport/backend combinations in that matrix.
 
 A Product-open command does not open every sub-feature: on the E36312A and
 EDU36311A TCPIP + PyVISA-py (`@py`) scopes, `sequence` allows only the `set`,
-`output-off`, `output-on`, `output-state`, and `readback` actions (other
-implemented actions remain `feature_pending`), and for E36312A
+`output-off`, `output-on`, `output-state`, and `readback` instrument actions
+(other implemented instrument actions remain `feature_pending`); the host-only
+`wait` and `log` actions are not subject to that feature gate. For E36312A
 `trigger-step`/`trigger-list` the BUS source is Product-open while the
 `immediate` source remains `feature_pending` on that backend. See
 [Feature-Aware Exact Scopes](../core/supported-models.md#feature-aware-exact-scopes).
@@ -879,15 +891,44 @@ omitting the option preserves the prior output state.
 
 `ramp`, `ramp-list`, and `sequence` accept `--loop-count N`, where N is the
 total execution count and a strict integer from 1 through 10,000. An explicit
-CLI value overrides a document value; otherwise the document value is used,
-then 1. Ramp List v2/v3 and Sequence v1 imply 1.
+CLI value overrides a document or implied value; otherwise the document value
+is used, then 1. Ramp List v2/v3 and Sequence v1 imply 1 when no CLI value is
+given.
 
-| Version | Segment channels | Required fields | Iterations |
+Every Ramp List version requires the top-level fields
+`kind: "powers-tool-ramp-list"`, `version`, and `segments` (1 to 10 segment
+objects), and accepts an optional top-level `completion_pulse` (subject to the
+completion-pulse model limits). Unknown top-level or segment fields are
+rejected. Each segment requires exactly the channel selector shown below plus
+`current`, `start_voltage`, `stop_voltage`, `step_voltage`, `delay_ms`, and
+`hold_ms`.
+
+| Version | Other top-level fields | Segment channel selector | Iterations |
 | --- | --- | --- | --- |
-| 2 | one `channel` | `enable_output: false` | one |
-| 3 | one `channel` | `enable_output` | one |
-| 4 | one `channel` | exact `enable_output` and `loop_count`; optional global `completion_pulse` | `loop_count` |
-| 5 (latest) | `channels`, a non-empty list of unique positive integers | `channels`, `enable_output`, and `loop_count` | `loop_count` |
+| 2 | `enable_output` and `loop_count` must be absent (output is not enabled) | one `channel` | 1, unless `--loop-count` overrides it |
+| 3 | `enable_output` (boolean) required; `loop_count` must be absent | one `channel` | 1, unless `--loop-count` overrides it |
+| 4 | `enable_output` (boolean) and `loop_count` required | one `channel` | document `loop_count`, unless `--loop-count` overrides it |
+| 5 (latest) | `enable_output` (boolean) and `loop_count` required | `channels`, a non-empty list of unique positive integers | document `loop_count`, unless `--loop-count` overrides it |
+
+A minimal v2 document (note that v2 does not write `enable_output` at all):
+
+```json
+{
+  "kind": "powers-tool-ramp-list",
+  "version": 2,
+  "segments": [
+    {
+      "channel": 1,
+      "current": 0.1,
+      "start_voltage": 0,
+      "stop_voltage": 1,
+      "step_voltage": 0.5,
+      "delay_ms": 0,
+      "hold_ms": 0
+    }
+  ]
+}
+```
 
 Version 1, malformed values, unknown fields, and future
 versions are rejected without fallback. Inline `--segment CHANNEL ...` syntax
@@ -1107,9 +1148,10 @@ product-open model-aware commands are `measure`, `readback`, `read-status`,
 
 `identify` and `verify`
 are diagnostics only. Protection, trigger, snapshot/restore, completion pulses,
-and native LIST are not product-open.
+native LIST, `measure-all`, and `validate-readonly` are not product-open.
 `ramp-list` is software setpoint stepping, and `sequence` is a step-limited
-software workflow for supported output/read-only steps; neither is native LIST.
+software workflow for supported output/read-only instrument steps plus the
+host-only `wait`/`log` steps; neither is native LIST.
 
 E3646A uses `INST:NSEL` channel preselection for setpoint writes and readbacks.
 `OUTP ON/OFF` is a global output enable/disable on this model, so accepted
@@ -1117,9 +1159,10 @@ commands such as `output-off`, `safe-off`, `cycle-output`, and
 `smoke-output` can affect the instrument output state globally even when a
 command accepts a channel.
 
-E3646A `sequence` accepts only supported read-only/output steps; protection,
-trigger, snapshot, restore, native LIST, and completion-pulse step types are
-rejected by the current feature-lock policy.
+E3646A `sequence` accepts only supported read-only/output instrument steps
+plus the host-only `wait`/`log` steps; protection, trigger, snapshot, restore,
+native LIST, and completion-pulse step types are rejected by the current
+feature-lock policy.
 
 Set the ASRL resource once per PowerShell session:
 
@@ -1184,15 +1227,20 @@ uv run powers-tool ramp @Base @Remote --channel 1 --start-voltage 0 --stop-volta
 uv run powers-tool ramp @Base @Remote --channels 1,2 --start-voltage 0 --stop-voltage 1 --step-voltage 0.25 --current 0.05 --delay-ms 100 --json --log-scpi
 ```
 
-`apply` without `--no-output`, `output-on`, `cycle-output`, and
-`smoke-output`, and `ramp`/`ramp-list` when output enabling is selected
-(`--enable-output` / `enable_output: true`), require `--confirm` when the
-selected setpoints exceed the safety-config `confirm_above_voltage` /
-`confirm_above_current` thresholds; when no threshold is configured, this
-confirmation is not triggered. `set`, `output-off`, and `safe-off` do not
-require `--confirm`. Separately, live `protection-set`, `clear-protection`,
-and `restore-from-snapshot` always require `--confirm`, regardless of
-thresholds.
+For live execution (not `--simulate` or `--dry-run`), `apply` without
+`--no-output`, `output-on`, `cycle-output`, and `smoke-output`, and
+`ramp`/`ramp-list` when output enabling is selected (`--enable-output` /
+`enable_output: true`), require `--confirm` only when a checked setpoint has
+both voltage > 0 and current > 0 and either value exceeds its configured
+safety-config threshold (`confirm_above_voltage` / `confirm_above_current`).
+For `output-on`/`cycle-output` the checked setpoints are the programmed
+readback values; `ramp`/`ramp-list` check each voltage in the path against
+the ramp/segment current. Simulate and dry-run runs do not trigger this
+confirmation, a value equal to its threshold does not exceed it, and when no
+threshold is configured it is not triggered. `set`, `output-off`, and
+`safe-off` do not require `--confirm`. Separately, live `protection-set`,
+`clear-protection`, and `restore-from-snapshot` always require `--confirm`,
+regardless of thresholds.
 
 For serial terminations, prefer aliases in PowerShell:
 
@@ -1211,8 +1259,8 @@ the aliases when you need actual control characters.
 PSM-2010 Product LIVE support is ASRL/RS-232 + system VISA only. Its exact
 model-aware scope includes the 23 commands in the Core Product matrix,
 including setpoint/output, protection, snapshot/restore, ramp, and software
-sequence workflows. Powers Trigger commands and OCP delay
-configuration/readback/trigger remain unsupported. USB, TCPIP, GPIB,
+sequence workflows. Powers Trigger commands, OCP delay
+configuration/readback/trigger, and `measure-all` remain unsupported. USB, TCPIP, GPIB,
 pyvisa-py, pyvisa-bt, and custom VISA scopes remain closed. Output control is
 global for CH1, and the LOW/HIGH operating range is part of the snapshot
 state. Do not apply the E3646A factory serial example to PSM-2010; use the
@@ -1274,11 +1322,14 @@ optional:
 uv run powers-tool log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv logs\telemetry.csv --jsonl logs\telemetry.jsonl
 ```
 
-Each CSV row and JSONL `sample` event carries `timestamp`, `resource`,
-`resource_alias`, `model`, `serial`, `channel`, `programmed_voltage`,
-`programmed_current`, `measured_voltage`, `measured_current`,
-`output_enabled`, and `errors`; the JSONL file ends with a `summary` event.
-`--append` appends to existing files instead of replacing them.
+Each CSV row carries the columns `timestamp`, `resource`, `resource_alias`,
+`model`, `serial`, `channel`, `programmed_voltage`, `programmed_current`,
+`measured_voltage`, `measured_current`, `output_enabled`, and `errors`. Each
+JSONL sample line is an object with `event: "sample"` and those same fields
+nested inside its `sample` object (not at the top level); the JSONL file ends
+with a top-level `event: "summary"` object carrying `samples_written`,
+`channels`, `stopped`, and `stop_reason`. `--append` appends to existing files
+instead of replacing them.
 
 ### Snapshot And Restore Examples
 
@@ -1413,7 +1464,9 @@ order.
 
 Run a guarded single-channel smoke check (setpoints are applied, output is
 enabled for `--duration-ms`, then disabled again). Preview it first; a live
-run above the configured confirmation threshold requires `--confirm`:
+run requires `--confirm` only when voltage and current are both > 0 and either
+exceeds its configured confirmation threshold (simulate/dry-run do not
+trigger it):
 
 ```powershell
 uv run powers-tool smoke-output --dry-run --json --model keysight-e36312a --channel 1 --voltage 1 --current 0.05 --duration-ms 500
@@ -1452,7 +1505,9 @@ allowed_channels = [1]
 
 The `confirm_above_*` fields set the `--confirm` thresholds described under
 [E3646A RS-232 / ASRL Examples](#e3646a-rs-232--asrl-examples); omit them and
-threshold confirmation is not triggered. Resource-specific fields override
+threshold confirmation is not triggered, and even with them it triggers only
+for live execution with voltage and current both > 0 and either value above
+its threshold. Resource-specific fields override
 global `[safety]` fields one by one. A raw
 `--resource` that matches a `[[resources]].resource` entry also receives that
 entry's resource-specific limits; otherwise the global `[safety]` limits apply.
@@ -1530,8 +1585,10 @@ uv run powers-tool output-on --dry-run --json --model keysight-e3646a --channel 
 Run offline diagnostics, capabilities, and safety inspect checks. `doctor`
 without `--simulate` reports environment/backend diagnostics, and with
 `--resource` (optionally `--model` as an expected-model guard) also identifies
-that resource; `safety inspect` accepts `--resource` or `--resource-alias`,
-plus optional `--channel`, `--model`, and `--explain`:
+that resource; `safety inspect` requires `--safety-config`, accepts at most
+one of `--resource` / `--resource-alias` (both may be omitted, in which case
+the global safety limits apply), plus optional `--channel`, `--model`, and
+`--explain`:
 
 ```powershell
 uv run powers-tool doctor --simulate --json
@@ -1557,19 +1614,37 @@ Add `--json` to supported CLI commands for the stable machine-readable
 schema-2 envelope. Diagnostic logs such as `--log-scpi` remain on stderr so
 JSON stdout stays parseable. General command envelopes include
 `metadata.duration_ms`; `manifest --json` and the Worker lifecycle client
-commands use their own formats (the lifecycle client reports `elapsed_ms`),
-as defined in the
+commands use their own formats. The lifecycle client reports `elapsed_ms`
+only when an HTTP request was actually sent and its outcome is reported with
+diagnostics (`send-command`, `status`, and `stop`, and `wait-ready` only when
+it returns immediately on an `invalid_response`); dry-run and argument-error
+outputs, a successful `wait-ready`, and a `wait-ready` timeout carry no
+`elapsed_ms`. See the
 [Power CLI JSON / JSONL Contract](../contracts/power-cli-jsonl-contract.md).
 
 ## Exit Codes
 
 | Code | Meaning | Typical cases |
 | --- | --- | --- |
-| 0 | Success | Completed command; `snapshot-diff` also exits 0 when differences are found (check `changed`), and a completed `hardware-report` exits 0 even when its `result` is `failed`. |
-| 1 | General command connection, backend, or execution failure | General command `*_failed` errors (for example `measurement_failed`; instrument-command `connection_failed`), backend load failure, `--save-json` save failure, `log` CSV/JSONL output write failure, `user-guide` browser-open failure, trigger wait timeout. |
-| 2 | Argument, validation, confirmation, unsupported-combination, or input/output file read/write validation error | Unknown option, missing required option, `confirmation_required`, unsupported model/command/scope, input/output file read/write errors (for example snapshot write, restore plan write, `hardware-report` input/output files, `ramp-list`/`sequence`/`safety-config` file reads). `--save-json` save and `log` output write failures exit 1 instead. |
-| 3 | Cancellation/cleanup, comparison/verification, invalid result/response, or Worker lifecycle/runtime failure | `snapshot --compare` differences, `verification_failed`, ramp/sequence/ramp-list cancellation or cleanup failure, ramp-list segment failure, invalid Core result, Worker startup/bind/runtime failure or non-ok summary, Worker lifecycle connection failure, lifecycle `invalid_response` (for example HTTP 200 with invalid content; HTTP 400 argument errors exit 2), other non-400 lifecycle HTTP errors (for example 409/429), `wait-ready` timeout. |
-| 130 | Interrupted | Trigger operation interrupted. |
+| 0 | Completed / reported in the result data | Completed command. Some results are reported in the data instead of the exit code: `snapshot-diff` exits 0 when differences are found (check `changed`), a completed `hardware-report` exits 0 even when its `result` is `failed`, `doctor` without `--resource` exits 0 even when the backend is unavailable (check `data.real_resource_manager.available`), a `sequence` whose step failed returns a success envelope with `data.status: "failed"` and a nested `step_failed`, and a cooperatively interrupted `log` completes with `stopped: true`. |
+| 1 | Instrument-command connection, backend, or execution failure | Instrument/general command failures such as `measurement_failed`, instrument-command `connection_failed` (the resource could not be opened), `json_save_failed` (`--save-json` save failure), `log_failed` (including `log` CSV/JSONL output write failure), `doctor_resource_failed` (a `--resource` check failed), `user-guide` browser-open failure, and trigger wait timeout (`wait_timeout`). Not every `*_failed` code exits 1; see the note below. |
+| 2 | Argument, validation, confirmation, unsupported-combination, or input/output file read/write validation error | Unknown option, missing required option, `confirmation_required`, unsupported model/command/scope, `snapshot_compare_failed` and `snapshot_write_failed`, Worker configuration validation failure, lifecycle HTTP 400 responses (a valid error envelope or an `invalid_response` at HTTP 400), and other input/output file read/write validation errors (for example restore plan write, `hardware-report` input/output files, `ramp-list`/`sequence`/`safety-config` file reads). `--save-json` save and `log` output write failures exit 1 instead. |
+| 3 | Cancellation/cleanup, comparison/verification, invalid result/response, or Worker lifecycle/runtime failure | `snapshot --compare` differences, `verification_failed`, ramp/sequence/ramp-list cancellation (`cancelled`/`stopped`) or cleanup failure (`cleanup_failed`), a failed/stopped ramp-list segment result (`ramp_list_failed` with a nested `segment_failed`), invalid Core result, Worker artifact/bind/runtime failure or non-ok summary, Worker lifecycle `connection_failed`, lifecycle `invalid_response` at a non-400 HTTP status (for example HTTP 200 with invalid content), other non-400 lifecycle HTTP errors (for example 409/429/500), and `wait-ready` timeout. |
+| 130 | Interrupted | A trigger wait was interrupted, or Ctrl+C (`KeyboardInterrupt`) reached a command without cooperative interrupt handling and terminated the process. |
+
+The `*_failed` suffix alone does not determine the exit code, and the same code
+name can appear with different exits: `ramp_list_failed` exits 1 for a
+connection/execution failure but 3 for a failed/stopped segment result;
+instrument-command `connection_failed` exits 1 but Worker lifecycle
+`connection_failed` exits 3; instrument `status_failed` (`read-status`) exits
+1 but a Worker HTTP 500 `status_failed` reported by the lifecycle `status`
+client exits 3; and `snapshot_compare_failed`/`snapshot_write_failed` exit 2
+while `verification_failed`/`cleanup_failed` exit 3. Worker job error codes
+(for example `execution_failed`, `io_failed`) are reported in the job
+result/status and do not by themselves set a lifecycle client exit code.
+Cooperative Ctrl+C handling also differs by command: `ramp`, `ramp-list`, and
+`sequence` cancellation exits 3, `log` completes with exit 0 and
+`stopped: true`, and the Worker exits 0 or 3 according to its summary.
 
 In particular, `stop` (like `status` and `send-command`) against a port where
 no Worker is listening exits `3` with `connection_failed`; it does not report

@@ -110,7 +110,8 @@
   取得 Product 支援。</li>
 <li>只有 E36312A 與 EDU36311A 的 TCPIP + <code>@py</code> 開放 Product scope，且只限個別
   接受的子功能：該 backend 上 <code>sequence</code> 只允許 <code>set</code>、<code>output-off</code>、
-  <code>output-on</code>、<code>output-state</code>、<code>readback</code> 動作，E36312A
+  <code>output-on</code>、<code>output-state</code>、<code>readback</code> 儀器動作（host-only 的 <code>wait</code> 與
+  <code>log</code> 動作不受該 feature gate 約束），E36312A
   <code>trigger-step</code>／<code>trigger-list</code> 只開放 BUS source，<code>immediate</code> 仍關閉。</li>
 <li>USB + <code>@py</code> 仍不支援。指定其他 backend 不會解鎖 Product support；不支援的
   model、command、transport、backend 或 feature 組合仍會 fail closed。</li>
@@ -193,15 +194,16 @@ Serial overrides 都是選用設定；省略某個欄位時，Powers Tool 會保
 為準。</p>
 <p><code>identify</code> 與 <code>verify</code> 僅是 diagnostic，不會開啟其他 command。Protection、
 Trigger、Snapshot、Restore、completion pulses 與 native LIST 不屬於 E3646A 的
-Product-open scope。</p>
+Product-open scope；完整指令清單（含其他不可用指令）請以上述 matrix 為準。</p>
 <p>執行任何 E3646A 實機輸出命令前，請確認實體接線已檢查完成，且要求的
 電壓/電流限制對連接負載是安全的。E3646A 使用 <code>INST:NSEL</code> 做通道預選；<code>OUTP ON/OFF</code>
 是全域輸出啟用/停用行為，即使命令接受通道參數，啟用或停用輸出仍可能影響
 儀器整體輸出狀態。</p>
 <h3 id="輸出與工作流程限制">輸出與工作流程限制</h3>
 <p>E3646A 的 <code>ramp-list</code> 與 <code>sequence</code> 是 software workflows，不是 native LIST。
-Sequence 只允許目前支援的 read-only/output steps；Protection、Trigger、
-Snapshot、Restore、native LIST 與 completion-pulse steps 不支援。</p>
+Sequence 只允許目前支援的 read-only/output 儀器 steps 加上 host-only
+<code>wait</code>／<code>log</code> steps；Protection、Trigger、Snapshot、Restore、native LIST 與
+completion-pulse steps 不支援。</p>
 <h3 id="資源及序列埠設定">資源及序列埠設定</h3>
 <p>每個 PowerShell 工作階段設定一次 ASRL 資源：</p>
 <pre><code class="language-powershell">$env:POWERS_TOOL_ASRL_RESOURCE = &quot;ASRL1::INSTR&quot;
@@ -229,8 +231,8 @@ Snapshot、Restore、native LIST 與 completion-pulse steps 不支援。</p>
 scope。它使用 CH1 與全域 output control，Live Data 可回報目前實際的 LOW/HIGH
 operating range。與 E3646A 不同，其接受的指令除唯讀、設定點／輸出、ramp 與
 software-sequence workflows 外，還包括 protection 狀態／設定、
-snapshot／restore 與 <code>validate-readonly</code>；Powers Trigger commands 與
-OCP-delay 設定不支援。其 snapshot 會記錄 LOW/HIGH range。</p>
+snapshot／restore 與 <code>validate-readonly</code>；Powers Trigger commands、
+OCP-delay 設定與 <code>measure-all</code> 不支援。其 snapshot 會記錄 LOW/HIGH range。</p>
 <p>不要假設 E3646A 的 factory serial 範例也適用於 PSM-2010。本指南沒有為 PSM-2010
 定義 factory serial profile；請依實際儀器與 VISA 設定操作，只有在環境確實需要時
 才明確覆寫 serial settings：</p>
@@ -244,7 +246,8 @@ OCP-delay 設定不支援。其 snapshot 會記錄 LOW/HIGH range。</p>
 <h2 id="edu36311a-注意事項">EDU36311A 注意事項</h2>
 <p>EDU36311A 依循上方 E36312A 的 USB/TCPIP 流程（三通道），包括唯讀、輸出與
 protection 指令。操作員需要的差異是：EDU36311A 沒有 native Trigger/LIST、
-<code>snapshot</code> 與 <code>restore-from-snapshot</code>，且其 <code>protection_features</code> 值與
+<code>measure-all</code>、<code>snapshot</code> 與 <code>restore-from-snapshot</code>，且其
+<code>protection_features</code> 值與
 E36312A 相同。Exact scope 請參閱
 <a href="supported-models.zh-TW.html">支援型號</a>。</p>
 <h2 id="唯讀工作流程">唯讀工作流程</h2>
@@ -291,14 +294,21 @@ tracing，不是 telemetry。</p>
 <p><code>protection-set</code> 會修改 protection configuration。<code>clear-protection</code> 會清除
 protection state，應只在已了解 trip 原因後使用。可行時，先使用 dry-run 預覽支援的
 protection 變更。實機 <code>protection-set</code>、<code>clear-protection</code>、
-<code>restore-from-snapshot</code> 一律需要 <code>--confirm</code>。啟用輸出的指令（未使用
-<code>--no-output</code> 的 <code>apply</code>、<code>output-on</code>、<code>cycle-output</code>、<code>smoke-output</code>，以及
-啟用輸出的 ramp/ramp-list）在設定點超過已設定的 safety 門檻時需要
-<code>--confirm</code>。自動化時，結束代碼 0 表示成功、1 表示一般指令連線、backend
-或執行失敗（例如 <code>*_failed</code> 錯誤，含 <code>--save-json</code> 存檔與 <code>log</code> 輸出寫入
-失敗）、2 表示指令或參數被拒絕，含多數輸入／輸出檔案讀寫錯誤、3 表示
+<code>restore-from-snapshot</code> 一律需要 <code>--confirm</code>。實機執行（非 simulate 或
+dry-run）時，啟用輸出的指令（未使用 <code>--no-output</code> 的 <code>apply</code>、<code>output-on</code>、
+<code>cycle-output</code>、<code>smoke-output</code>，以及啟用輸出的 ramp/ramp-list）只有在受檢
+設定點同時滿足 voltage &gt; 0 且 current &gt; 0，且任一值超過其已設定的 safety
+門檻時才需要 <code>--confirm</code>。自動化時，結束代碼 0 表示指令完成，但有些結果
+記錄於資料而非 exit code（例如 <code>snapshot-diff</code> 有差異、<code>result: "failed"</code>
+的 <code>hardware-report</code>、未給 <code>--resource</code> 時 <code>doctor</code> 的 backend 不可用、
+<code>data.status: "failed"</code> 的 <code>sequence</code>）；1 表示儀器指令連線、backend 或執行
+失敗（含 <code>--save-json</code> 存檔與 <code>log</code> 輸出寫入失敗）；2 表示指令或參數被
+拒絕，含多數輸入／輸出檔案讀寫錯誤、<code>snapshot_compare_failed</code>／
+<code>snapshot_write_failed</code>、Worker 設定驗證與 lifecycle HTTP 400 回應；3 表示
 取消／cleanup、比較／驗證、invalid result／response 或 Worker
-lifecycle／runtime 失敗、130 表示 trigger 操作被中斷。</p>
+lifecycle／runtime 失敗（含 lifecycle <code>connection_failed</code> 與非 400 的
+<code>invalid_response</code>）；130 表示 trigger wait 被中斷，或 Ctrl+C 終止了沒有
+cooperative 中斷處理的指令。<code>*_failed</code> 後綴本身不決定 exit code。</p>
 <p><code>snapshot</code> 會擷取 instrument state，不會刻意啟用 output；<code>snapshot-diff</code> 用於比較
 已儲存的狀態。<code>restore-from-snapshot</code> 可能重新套用已儲存的 setpoints、output state 與
 protection state，因此在實機使用前，請先檢查 snapshot 並預覽 restore plan。</p>

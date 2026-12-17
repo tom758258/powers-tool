@@ -177,8 +177,10 @@ npm ci
 npm start
 ```
 
-會啟用輸出的實機範例（例如 CLI README 的 `apply`）在成功完成後輸出仍保持
-開啟；使用完畢請以 `output-off` 或 `safe-off` 明確關閉。詳細指令與介面操作
+部分實機指令在成功完成後輸出仍保持開啟，例如 CLI README 的 `apply`
+（未加 `--no-output`）與 `output-on`；使用完畢請以 `output-off` 或
+`safe-off` 明確關閉。相對地，`cycle-output` 與 `smoke-output` 會在完成前
+再次關閉輸出，`apply --no-output` 則不啟用輸出。詳細指令與介面操作
 請參閱 [CLI README](docs/cli/README.zh-TW.md) 及
 [WebUI 使用者指南](docs/webui/USER_GUIDE.zh-TW.md)。
 
@@ -202,9 +204,9 @@ dist\powers_tool-<version>.tar.gz
 `python -m build` 本身不做內容檢查。Wheel／Sdist 內容由正式 Release
 Acceptance 與 CI Packaging Smoke 的 release-layout 分支（僅該分支；一般
 Desktop 分支不建 Wheel／Sdist、也不跑 Inspector）的 Distribution Inspector
-檢查，排除 Validation Scripts、Private Fixtures、Candidate Evidence 及
-Internal Tests。
-Windows Bundle 另以 PyInstaller Onedir 建立。
+檢查。若 Wheel 含有位於 `scripts/`、`tests/`、`private/` 或
+`candidate-evidence/` 之下的項目，檢查即失敗（而非自動排除）；此禁止前綴
+檢查不適用於 Sdist。Windows Bundle 另以 PyInstaller Onedir 建立。
 
 ### Windows Bundle
 

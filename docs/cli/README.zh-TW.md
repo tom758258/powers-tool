@@ -283,15 +283,21 @@ support。
 | `scripts\preflight-cli.ps1` | No hardware | 執行 model-aware CLI smoke/deep no-hardware checks。 |
 | `scripts\live-cli-check.ps1` | Plan-only 或明確 live hardware | 執行選定的 model-aware CLI validation suite。 |
 | `scripts\release-acceptance.ps1` | No hardware 加上 build checks | 執行 release validation workflow。 |
-| `scripts\batch-validation.ps1` | 依 switches 選定 | 執行選定的 simulated 或 live validation tasks。 |
+| `scripts\batch-validation.ps1` | 依 switches 選定 | 執行選定的 E36312A output-smoke 與／或 EDU36311A read-only tasks；integration-pytest task 只記錄為 skipped，不執行。 |
 
 以下兩支沒有專屬小節的腳本，參數摘要如下：
 
 - `scripts\batch-validation.ps1`：`-E36312AUsbResource` 與
-  `-EDU36311AUsbResource` 提供明確 resource，`-Backend` 選用 PyVISA
-  backend，switch `-RunE36312AOutput`、`-RunEDUReadOnly`、
-  `-RunIntegrationPytest` 決定執行哪些 task；缺少 switch 或 resource 的
-  task 會記錄為 skipped。
+  `-EDU36311AUsbResource` 提供明確 resource，`-Backend` 選用 PyVISA backend，
+  並附加到實際執行的 CLI 指令。`-RunE36312AOutput` 執行 E36312A
+  `smoke-output` task（只有 exact deterministic SIM resource 才加
+  `--simulate` 與 E36312A planning model，否則加 `--confirm`）；
+  `-RunEDUReadOnly` 執行 EDU36311A `validate-readonly` task（只有 exact
+  deterministic SIM resource 才加 `--simulate`）。缺少 switch 或 resource 的
+  task 會記錄為 skipped。`-RunIntegrationPytest` 從不執行 pytest：有此
+  switch 時，`integration-pytest` task 記錄為 skipped，並註明須以所需 marker
+  與 hardware flags 手動執行；沒有此 switch 時，則因缺少 switch 記錄為
+  skipped。
 - `scripts\release-acceptance.ps1`：`-OutputRoot` 設定 acceptance 輸出目錄
   （預設 `.tmp_tests\release_acceptance`）。
 
@@ -515,9 +521,11 @@ Live-validation output 寫在 `.tmp_tests\live_cli_check` 之下：
 .tmp_tests\live_cli_check\<timestamp>_<target>_<connection>_<suite>\
 ```
 
-每次 run 會在 `private\` 保留 private raw validation material，並在 `shareable\`
-提供可分享的 artifact set；完成時會印出 shareable `report.json` 與 `summary.md`
-路徑。
+預設每次 run 只在 `shareable\` 保留可分享的 `report.json` 與 `summary.md`
+一組；`private\` 下的 private raw validation material 與詳細遮蔽後的
+shareable diagnostics 只有指定 `-DebugArtifacts` 才保留（上述 artifact
+產生失敗的情況除外，該情況只留下 `private\error-summary.md`）。完成時會印出
+shareable `report.json` 與 `summary.md` 路徑。
 
 validation report 會記錄 target、connection、backend scope、suite、package
 version、Git HEAD、no-hardware plans、executed cases、cleanup evidence 與 result
@@ -672,18 +680,20 @@ CH1、CH2、CH3；`generic-scpi` 保守允許 CH1。
 
 ### 型號專屬工作流程
 
-Trigger/native LIST workflows 僅限 E36312A。EDU36311A 支援 read-only、output 與
-protection workflows，但 trigger/native LIST、`snapshot` 與 `restore-from-snapshot`
-在 live、simulate 與 dry-run 都停用。
+Trigger/native LIST workflows 與 `measure-all` 僅限 E36312A。EDU36311A 支援
+read-only、output 與 protection workflows，但 trigger/native LIST、
+`measure-all`、`snapshot` 與 `restore-from-snapshot` 在 live、simulate 與
+dry-run 都停用。
 
 E3646A 支援 RS-232 read-only/output workflows
 加上軟體 `ramp-list` 與 step-limited 軟體 `sequence`；這些不是 native LIST 支援，
 且會拒絕不受支援的 protection、trigger、snapshot、restore、native LIST 與
-completion-pulse sequence steps。
+completion-pulse sequence steps；`measure-all` 與 `validate-readonly` 對
+E3646A 同樣不可用。
 
 PSM-2010 支援 ASRL / RS-232 的 read-only、output、protection、
 snapshot/restore、ramp 與 software-sequence workflows（CH1、全域輸出控制）；
-Powers Trigger commands 與 OCP-delay 設定不支援。見
+Powers Trigger commands、OCP-delay 設定與 `measure-all` 不支援。見
 [PSM-2010 RS-232 / ASRL 範圍](#psm-2010-rs-232--asrl-範圍)。
 
 E36103B 與 E36232A 不是 active supported models，
@@ -719,8 +729,9 @@ model/transport/system-VISA 組合下 Product-open；其他組合維持 fail-clo
 
 Product-open command 不代表所有子功能開放：在 E36312A 與 EDU36311A 的
 TCPIP + PyVISA-py（`@py`）scope，`sequence` 只允許 `set`、`output-off`、
-`output-on`、`output-state`、`readback` 動作（其他已實作動作仍為
-`feature_pending`）；E36312A `trigger-step`／`trigger-list` 在該 backend
+`output-on`、`output-state`、`readback` 儀器動作（其他已實作儀器動作仍為
+`feature_pending`）；host-only 的 `wait` 與 `log` 動作不受該 feature gate
+約束。E36312A `trigger-step`／`trigger-list` 在該 backend
 只有 BUS source Product-open，`immediate` source 仍為 `feature_pending`。
 見 [Feature-Aware 精確支援範圍](../core/supported-models.zh-TW.md#feature-aware-精確支援範圍)。
 
@@ -808,15 +819,42 @@ current 與第一個 voltage。Ramp List 只在每個通道的第一個 segment 
 完成時這些輸出維持 ON；省略此選項則保留原本輸出狀態。
 
 `ramp`、`ramp-list` 與 `sequence` 接受 `--loop-count N`，N 是總執行次數，且必須是
-1 到 10,000 的 strict integer。明確的 CLI 值覆蓋文件值；否則使用文件值，再退化為 1。
-Ramp List v2/v3 與 Sequence v1 隱含 1。
+1 到 10,000 的 strict integer。明確的 CLI 值覆蓋文件值或隱含值；否則使用文件值，
+再退化為 1。未給 CLI 值時，Ramp List v2/v3 與 Sequence v1 隱含 1。
 
-| 版本 | Segment 通道 | 必填欄位 | 執行次數 |
+每個 Ramp List 版本都要求 top-level 欄位
+`kind: "powers-tool-ramp-list"`、`version` 與 `segments`（1 到 10 個 segment
+物件），並接受選用的 top-level `completion_pulse`（仍受 completion-pulse
+型號限制）。未知的 top-level 或 segment 欄位會被拒絕。每個 segment 恰好要求
+下表所示的通道選擇欄位，加上 `current`、`start_voltage`、`stop_voltage`、
+`step_voltage`、`delay_ms` 與 `hold_ms`。
+
+| 版本 | 其他 top-level 欄位 | Segment 通道選擇 | 執行次數 |
 | --- | --- | --- | --- |
-| 2 | 單一 `channel` | `enable_output: false` | 一次 |
-| 3 | 單一 `channel` | `enable_output` | 一次 |
-| 4 | 單一 `channel` | exact 的 `enable_output` 與 `loop_count`；選用 global `completion_pulse` | `loop_count` |
-| 5（最新） | `channels`，非空且不重複的正整數清單 | `channels`、`enable_output`、`loop_count` | `loop_count` |
+| 2 | `enable_output` 與 `loop_count` 必須缺席（不啟用輸出） | 單一 `channel` | 1，除非 `--loop-count` 覆寫 |
+| 3 | `enable_output`（boolean）必填；`loop_count` 必須缺席 | 單一 `channel` | 1，除非 `--loop-count` 覆寫 |
+| 4 | `enable_output`（boolean）與 `loop_count` 必填 | 單一 `channel` | 文件 `loop_count`，除非 `--loop-count` 覆寫 |
+| 5（最新） | `enable_output`（boolean）與 `loop_count` 必填 | `channels`，非空且不重複的正整數清單 | 文件 `loop_count`，除非 `--loop-count` 覆寫 |
+
+最小 v2 文件如下（注意 v2 完全不寫 `enable_output`）：
+
+```json
+{
+  "kind": "powers-tool-ramp-list",
+  "version": 2,
+  "segments": [
+    {
+      "channel": 1,
+      "current": 0.1,
+      "start_voltage": 0,
+      "stop_voltage": 1,
+      "step_voltage": 0.5,
+      "delay_ms": 0,
+      "hold_ms": 0
+    }
+  ]
+}
+```
 Version 1、格式錯誤值、未知欄位與未來版本都會被拒絕，沒有 fallback。
 
 Inline 的
@@ -1038,15 +1076,17 @@ product-open model-aware commands 為 `measure`、`readback`、`read-status`、
 resource-backed `doctor`。
 
 `identify` 與 `verify` 僅是 diagnostics。Protection、
-trigger、snapshot/restore、completion pulses 與 native LIST 不是 product-open。
-`ramp-list` 是軟體設定點步進，`sequence` 是受支援 output/read-only steps 的
-step-limited 軟體工作流程；兩者都不是 native LIST。
+trigger、snapshot/restore、completion pulses、native LIST、`measure-all` 與
+`validate-readonly` 不是 product-open。
+`ramp-list` 是軟體設定點步進，`sequence` 是受支援 output/read-only 儀器 steps
+加上 host-only `wait`／`log` steps 的 step-limited 軟體工作流程；兩者都不是
+native LIST。
 
 型號使用 `INST:NSEL` 做通道預選；`OUTP ON/OFF` 是全域輸出啟用/停用行為，
 即使命令接受通道參數，啟用或停用輸出仍可能影響儀器整體輸出狀態。
-E3646A `sequence` 只接受受支援的 read-only/output steps；protection、trigger、
-snapshot、restore、native LIST 與 completion-pulse step types 會被目前 feature-lock
-policy 拒絕。
+E3646A `sequence` 只接受受支援的 read-only/output 儀器 steps 加上 host-only
+`wait`／`log` steps；protection、trigger、snapshot、restore、native LIST 與
+completion-pulse step types 會被目前 feature-lock policy 拒絕。
 
 每個 PowerShell 工作階段設定一次 ASRL 資源：
 
@@ -1111,13 +1151,17 @@ uv run powers-tool ramp @Base @Remote --channels 1,2 --start-voltage 0 --stop-vo
 canonical channel order 執行，所有通道共用相同電流與電壓參數；只有全部通道完成
 同一個電壓後，該 logical step 才算完成。既有單通道用法保持相容。
 
-未使用 `--no-output` 的 `apply`、`output-on`、`cycle-output`、
-`smoke-output`，以及啟用輸出的 `ramp`／`ramp-list`
-（`--enable-output`／`enable_output: true`），在選定設定點超過 safety config
-的 `confirm_above_voltage`／`confirm_above_current` 門檻時需要 `--confirm`；
-未設定門檻時不觸發此確認。`set`、`output-off`、`safe-off` 不要求
-`--confirm`。另外，實機 `protection-set`、`clear-protection`、
-`restore-from-snapshot` 一律需要 `--confirm`，與門檻無關。
+實機執行（非 `--simulate` 或 `--dry-run`）時，未使用 `--no-output` 的
+`apply`、`output-on`、`cycle-output`、`smoke-output`，以及啟用輸出的
+`ramp`／`ramp-list`（`--enable-output`／`enable_output: true`），只有在受檢
+設定點同時滿足 voltage > 0 且 current > 0，且任一值超過其已設定的 safety
+config 門檻（`confirm_above_voltage`／`confirm_above_current`）時，才需要
+`--confirm`。`output-on`／`cycle-output` 受檢的是已程式化的 readback
+設定點；`ramp`／`ramp-list` 以 ramp／segment current 逐一檢查路徑上的每個
+voltage。Simulate 與 dry-run 不觸發此確認，數值等於門檻不算超過，未設定
+門檻時也不觸發。`set`、`output-off`、`safe-off` 不要求 `--confirm`。另外，
+實機 `protection-set`、`clear-protection`、`restore-from-snapshot` 一律需要
+`--confirm`，與門檻無關。
 
 序列終止字元請優先使用別名：
 
@@ -1137,7 +1181,8 @@ model-aware scope 包含 Core Product matrix 所列的 23 個 commands，涵蓋
 setpoint／output、protection、snapshot／restore、ramp 與 software sequence
 workflows。
 
-Powers Trigger commands 與 OCP delay 設定／讀回／trigger 仍不支援。
+Powers Trigger commands、OCP delay 設定／讀回／trigger 與 `measure-all`
+仍不支援。
 USB、TCPIP、GPIB、pyvisa-py、pyvisa-bt 與 custom VISA scopes 維持關閉。CH1
 輸出控制為全域，LOW/HIGH operating range 是 snapshot 狀態的一部分。不要把
 E3646A 出廠 serial 範例套用到 PSM-2010；請依實際儀器與 VISA 設定，只有環境
@@ -1193,11 +1238,13 @@ CLI `log` 收集有界的唯讀 telemetry。`--channel`／`--channels` 擇一，
 uv run powers-tool log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv logs\telemetry.csv --jsonl logs\telemetry.jsonl
 ```
 
-每列 CSV 與每個 JSONL `sample` event 含 `timestamp`、`resource`、
-`resource_alias`、`model`、`serial`、`channel`、`programmed_voltage`、
-`programmed_current`、`measured_voltage`、`measured_current`、
-`output_enabled`、`errors`；JSONL 檔以 `summary` event 結尾。`--append`
-改為附加到既有檔案而非取代。
+每列 CSV 含 `timestamp`、`resource`、`resource_alias`、`model`、`serial`、
+`channel`、`programmed_voltage`、`programmed_current`、`measured_voltage`、
+`measured_current`、`output_enabled`、`errors` 欄位。每行 JSONL sample 是
+含 `event: "sample"` 的物件，上述欄位巢狀在其 `sample` 物件內（不在頂層）；
+JSONL 檔以頂層 `event: "summary"` 物件結尾，含 `samples_written`、
+`channels`、`stopped` 與 `stop_reason`。`--append` 改為附加到既有檔案而非
+取代。
 
 ### Snapshot 與 Restore 範例
 
@@ -1325,7 +1372,8 @@ uv run powers-tool cycle-output --json --resource "$env:POWERS_TOOL_RESOURCE" --
 再依序停用 channels 1、2、3。
 
 執行受保護的單通道 smoke 檢查（套用設定點、啟用輸出 `--duration-ms` 後再
-停用）。先預覽；實機超過已設定的確認門檻時需要 `--confirm`：
+停用）。先預覽；實機只有在 voltage 與 current 都 > 0，且任一值超過其已設定的
+確認門檻時才需要 `--confirm`（simulate／dry-run 不觸發）：
 
 ```powershell
 uv run powers-tool smoke-output --dry-run --json --model keysight-e36312a --channel 1 --voltage 1 --current 0.05 --duration-ms 500
@@ -1362,7 +1410,8 @@ allowed_channels = [1]
 ```
 
 `confirm_above_*` 設定 [E3646A RS-232 / ASRL 範例](#e3646a-rs-232--asrl-範例)
-所述的 `--confirm` 門檻；省略時不觸發門檻確認。Resource-specific 欄位會逐項
+所述的 `--confirm` 門檻；省略時不觸發門檻確認，即使有設定，也只有實機執行
+且 voltage 與 current 都 > 0、任一值超過其門檻時才觸發。Resource-specific 欄位會逐項
 覆蓋 global `[safety]` 欄位。符合某個
 `[[resources]].resource` entry 的原始 `--resource` 也會取得該 entry 的
 resource-specific limits；否則適用 global `[safety]` limits。
@@ -1438,8 +1487,9 @@ uv run powers-tool output-on --dry-run --json --model keysight-e3646a --channel 
 執行 offline diagnostics、capabilities 與 safety inspect 檢查。`doctor`
 不加 `--simulate` 時回報環境／backend diagnostics，加 `--resource`（可選
 `--model` 作為 expected-model guard）時也辨識該 resource；`safety inspect`
-接受 `--resource` 或 `--resource-alias`，以及選用的 `--channel`、`--model`、
-`--explain`：
+必填 `--safety-config`，`--resource`／`--resource-alias` 至多擇一（兩者都可
+省略，此時套用 global safety limits），並接受選用的 `--channel`、`--model`
+與 `--explain`：
 
 ```powershell
 uv run powers-tool doctor --simulate --json
@@ -1463,19 +1513,34 @@ Product 型號 metadata。頂層 `data.protection_features` 固定包含
 受支援的 CLI 命令加上 `--json` 可得到穩定的 machine-readable schema-2
 envelope。諸如 `--log-scpi` 的 diagnostic logs 維持輸出到 stderr，因此 JSON
 stdout 保持可解析。一般指令 envelope 包含 `metadata.duration_ms`；
-`manifest --json` 與 Worker lifecycle client 指令使用各自格式（lifecycle
-client 回報 `elapsed_ms`），定義見
+`manifest --json` 與 Worker lifecycle client 指令使用各自格式。Lifecycle
+client 只有在實際送出 HTTP request 且其結果以 diagnostics 回報時才回報
+`elapsed_ms`（`send-command`、`status`、`stop`，以及 `wait-ready` 僅在因
+`invalid_response` 立即返回時）；dry-run 與參數錯誤輸出、成功的
+`wait-ready` 與 `wait-ready` 逾時都沒有 `elapsed_ms`。定義見
 [Power CLI JSON / JSONL 契約](../contracts/power-cli-jsonl-contract.md)。
 
 ## 結束代碼
 
 | 代碼 | 意義 | 典型情境 |
 | --- | --- | --- |
-| 0 | 成功 | 指令完成；`snapshot-diff` 有差異也 exit 0（檢查 `changed`），完成的 `hardware-report` 即使 `result` 為 `failed` 也 exit 0。 |
-| 1 | 一般指令連線、backend 或執行失敗 | 一般指令 `*_failed` 錯誤（例如 `measurement_failed`；儀器指令的 `connection_failed`）、backend 載入失敗、`--save-json` 存檔失敗、`log` CSV/JSONL 輸出寫入失敗、`user-guide` 開啟瀏覽器失敗、trigger wait timeout。 |
-| 2 | 參數、驗證、確認、不支援組合，或輸入／輸出檔案讀寫驗證錯誤 | 未知選項、缺必填選項、`confirmation_required`、不支援的 model／command／scope、輸入／輸出檔案讀寫錯誤（例如 snapshot 寫入、restore plan 寫入、`hardware-report` 輸入／輸出檔案、`ramp-list`／`sequence`／`safety-config` 檔案讀取）。`--save-json` 存檔與 `log` 輸出寫入失敗則 exit 1。 |
-| 3 | 取消／cleanup、比較／驗證、invalid result／response 或 Worker lifecycle／runtime 失敗 | `snapshot --compare` 有差異、`verification_failed`、ramp／sequence／ramp-list 取消或 cleanup 失敗、ramp-list segment 失敗、invalid Core result、Worker 啟動／bind／runtime 失敗或 summary 非 ok、Worker lifecycle 連線失敗、lifecycle `invalid_response`（例如 HTTP 200 內容無效；HTTP 400 參數錯誤 exit 2）、其他 lifecycle 非 400 HTTP 錯誤（例如 409／429）、`wait-ready` 逾時。 |
-| 130 | 中斷 | Trigger 操作被中斷。 |
+| 0 | 完成／結果記錄於回傳資料 | 指令完成。有些結果記錄於資料而非 exit code：`snapshot-diff` 有差異也 exit 0（檢查 `changed`），完成的 `hardware-report` 即使 `result` 為 `failed` 也 exit 0，未給 `--resource` 的 `doctor` 即使 backend 不可用也 exit 0（檢查 `data.real_resource_manager.available`），step 失敗的 `sequence` 回傳成功 envelope 且 `data.status: "failed"` 並含巢狀 `step_failed`，cooperative 中斷的 `log` 以 `stopped: true` 完成。 |
+| 1 | 儀器指令連線、backend 或執行失敗 | 儀器／一般指令失敗，例如 `measurement_failed`、儀器指令的 `connection_failed`（resource 無法開啟）、`json_save_failed`（`--save-json` 存檔失敗）、`log_failed`（含 `log` CSV/JSONL 輸出寫入失敗）、`doctor_resource_failed`（`--resource` 檢查失敗）、`user-guide` 開啟瀏覽器失敗、trigger wait timeout（`wait_timeout`）。不是每個 `*_failed` 都 exit 1，見下註。 |
+| 2 | 參數、驗證、確認、不支援組合，或輸入／輸出檔案讀寫驗證錯誤 | 未知選項、缺必填選項、`confirmation_required`、不支援的 model／command／scope、`snapshot_compare_failed` 與 `snapshot_write_failed`、Worker 設定驗證失敗、lifecycle HTTP 400 回應（有效的 error envelope，或 HTTP 400 的 `invalid_response`），以及其他輸入／輸出檔案讀寫驗證錯誤（例如 restore plan 寫入、`hardware-report` 輸入／輸出檔案、`ramp-list`／`sequence`／`safety-config` 檔案讀取）。`--save-json` 存檔與 `log` 輸出寫入失敗則 exit 1。 |
+| 3 | 取消／cleanup、比較／驗證、invalid result／response 或 Worker lifecycle／runtime 失敗 | `snapshot --compare` 有差異、`verification_failed`、ramp／sequence／ramp-list 取消（`cancelled`／`stopped`）或 cleanup 失敗（`cleanup_failed`）、失敗／停止的 ramp-list segment 結果（`ramp_list_failed` 含巢狀 `segment_failed`）、invalid Core result、Worker artifact／bind／runtime 失敗或 summary 非 ok、Worker lifecycle `connection_failed`、非 400 HTTP 狀態的 lifecycle `invalid_response`（例如 HTTP 200 內容無效）、其他 lifecycle 非 400 HTTP 錯誤（例如 409／429／500）、`wait-ready` 逾時。 |
+| 130 | 中斷 | Trigger wait 被中斷，或 Ctrl+C（`KeyboardInterrupt`）到達沒有 cooperative 中斷處理的指令並終止程序。 |
+
+`*_failed` 後綴本身不決定 exit code，同名 code 也可跨 exit：
+`ramp_list_failed` 在連線／執行失敗時 exit 1、segment 結果失敗／停止時
+exit 3；儀器指令 `connection_failed` exit 1，Worker lifecycle
+`connection_failed` exit 3；儀器 `status_failed`（`read-status`）exit 1，
+lifecycle `status` client 回報的 Worker HTTP 500 `status_failed` exit 3；
+`snapshot_compare_failed`／`snapshot_write_failed` exit 2，
+`verification_failed`／`cleanup_failed` exit 3。Worker job error codes
+（例如 `execution_failed`、`io_failed`）記錄於 job result／status，本身不
+決定 lifecycle client 的 exit code。Cooperative Ctrl+C 處理也依指令而異：
+`ramp`、`ramp-list`、`sequence` 取消 exit 3，`log` 以 exit 0 與
+`stopped: true` 完成，Worker 依其 summary exit 0 或 3。
 
 特別注意：對沒有 Worker 監聽的連接埠執行 `stop`（`status`、`send-command`
 亦同）會以 exit `3`、`connection_failed` 結束，不會把已停止的 Worker 回報為

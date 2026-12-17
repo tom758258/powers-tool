@@ -120,7 +120,9 @@ executable from its application root:</p>
 <li>Only E36312A and EDU36311A over TCPIP + PyVISA-py (<code>@py</code>) have Product-open
   scopes, and only for individually accepted sub-features: <code>sequence</code> allows
   only the <code>set</code>, <code>output-off</code>, <code>output-on</code>, <code>output-state</code>, and <code>readback</code>
-  actions there, and E36312A <code>trigger-step</code>/<code>trigger-list</code> allow the BUS
+  instrument actions there (the host-only <code>wait</code> and <code>log</code> actions are not
+  subject to that feature gate), and E36312A <code>trigger-step</code>/<code>trigger-list</code>
+  allow the BUS
   source while <code>immediate</code> remains closed on that backend.</li>
 <li>USB + <code>@py</code> remains closed. Specifying another backend does not unlock
   Product support; unsupported model, command, transport, backend, or feature
@@ -209,14 +211,17 @@ leaves the corresponding VISA setting unchanged. Consult the <a href="supported-
 for the current command inventory.</p>
 <p><code>identify</code> and <code>verify</code> are diagnostics only
 and do not open another command. Protection, trigger, snapshot/restore,
-completion pulses, and native LIST are not Product-open for E3646A.</p>
+completion pulses, and native LIST are not Product-open for E3646A; see the
+matrix above for the full command inventory, including other unavailable
+commands.</p>
 <h3 id="output-and-workflow-limits">Output and workflow limits</h3>
 <p>E3646A uses <code>INST:NSEL</code> channel preselection for setpoint writes and readbacks.
 <code>OUTP ON/OFF</code> is a global output enable/disable on this model, so output
 enable/disable actions can affect the instrument output state globally.
 E3646A <code>ramp-list</code> and <code>sequence</code> are software workflows, not native LIST.
-Sequence accepts only supported read-only/output steps; protection, trigger,
-snapshot, restore, native LIST, and completion-pulse steps are rejected.</p>
+Sequence accepts only supported read-only/output instrument steps plus the
+host-only <code>wait</code>/<code>log</code> steps; protection, trigger, snapshot, restore, native
+LIST, and completion-pulse steps are rejected.</p>
 <h3 id="resource-and-serial-configuration">Resource and serial configuration</h3>
 <p>Set the ASRL resource once per PowerShell session:</p>
 <pre><code class="language-powershell">$env:POWERS_TOOL_ASRL_RESOURCE = &quot;ASRL1::INSTR&quot;
@@ -253,8 +258,8 @@ not override the VISA setting.</p>
 report its current LOW/HIGH operating range. Unlike E3646A, its accepted
 commands include protection status/configuration, snapshot/restore, and
 <code>validate-readonly</code>, in addition to read-only, setpoint/output, ramp, and
-software-sequence workflows; Powers Trigger commands and OCP-delay
-configuration are not supported. Its snapshot records the LOW/HIGH range.</p>
+software-sequence workflows; Powers Trigger commands, OCP-delay
+configuration, and <code>measure-all</code> are not supported. Its snapshot records the LOW/HIGH range.</p>
 <p>Do not assume the E3646A factory serial example applies to PSM-2010. This guide
 does not define a PSM-2010 factory serial profile; use the actual instrument and
 VISA configuration, and apply explicit serial overrides only when the setup
@@ -269,7 +274,7 @@ command scope.</p>
 <h2 id="edu36311a-notes">EDU36311A Notes</h2>
 <p>EDU36311A follows the E36312A USB/TCPIP workflow above with three channels,
 including read-only, output, and protection commands. The differences an
-operator needs are: native Trigger/LIST, <code>snapshot</code>, and
+operator needs are: native Trigger/LIST, <code>measure-all</code>, <code>snapshot</code>, and
 <code>restore-from-snapshot</code> are not available for EDU36311A, and its
 <code>protection_features</code> values are the same as E36312A. See
 <a href="supported-models.html">Supported Models</a> for the exact scope.</p>
@@ -325,17 +330,26 @@ current limit, output state, and DUT conditions are understood.</p>
 protection state and should be used only after the cause of the trip is
 understood. Preview supported protection changes with dry-run when practical.
 Live <code>protection-set</code>, <code>clear-protection</code>, and <code>restore-from-snapshot</code> always
-require <code>--confirm</code>. Output-enabling commands (<code>apply</code> without <code>--no-output</code>,
-<code>output-on</code>, <code>cycle-output</code>, <code>smoke-output</code>, and output-enabling
-ramp/ramp-list) require <code>--confirm</code> when the setpoints exceed the configured
-safety thresholds. For automation, exit code 0 means success, 1 means a
-general command connection, backend, or execution failure (for example
-<code>*_failed</code> errors, including <code>--save-json</code> save and <code>log</code> output write
-failures), 2 means the command or arguments were rejected, including most
-input/output file read/write errors, 3 means
-a cancellation/cleanup, comparison/verification, invalid result/response, or
-Worker lifecycle/runtime failure, and 130 means a trigger operation was
-interrupted.</p>
+require <code>--confirm</code>. For live execution (not simulate or dry-run),
+output-enabling commands (<code>apply</code> without <code>--no-output</code>, <code>output-on</code>,
+<code>cycle-output</code>, <code>smoke-output</code>, and output-enabling ramp/ramp-list) require
+<code>--confirm</code> only when a checked setpoint has both voltage &gt; 0 and current &gt; 0
+and either value exceeds its configured safety threshold. For automation, exit
+code 0 means the command completed,
+but some results are reported in the data instead (for example
+<code>snapshot-diff</code> differences, a <code>hardware-report</code> with <code>result: "failed"</code>,
+<code>doctor</code> backend unavailability without <code>--resource</code>, and a <code>sequence</code> with
+<code>data.status: "failed"</code>); 1 means an instrument-command connection, backend,
+or execution failure (including <code>--save-json</code> save and <code>log</code> output write
+failures); 2 means the command or arguments were rejected, including most
+input/output file read/write errors, <code>snapshot_compare_failed</code> /
+<code>snapshot_write_failed</code>, Worker configuration validation, and lifecycle
+HTTP 400 responses; 3 means a cancellation/cleanup,
+comparison/verification, invalid result/response, or Worker
+lifecycle/runtime failure (including lifecycle <code>connection_failed</code> and
+non-400 <code>invalid_response</code>); and 130 means a trigger wait was interrupted or
+Ctrl+C terminated a command without cooperative interrupt handling. The
+<code>*_failed</code> suffix alone does not determine the exit code.</p>
 <p><code>snapshot</code> captures instrument state without intentionally enabling output.
 <code>snapshot-diff</code> compares saved state. <code>restore-from-snapshot</code> can reapply
 persisted setpoints, output state, and protection state, so inspect the snapshot

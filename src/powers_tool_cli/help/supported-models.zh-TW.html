@@ -130,9 +130,11 @@ system VISA scope 不會自動延伸到 pyvisa-py、pyvisa-bt 或 custom backend
 </ul>
 <p><code>doctor</code> 與 <code>capabilities</code> 也可離線使用（例如
 <code>capabilities --model &lt;model-id&gt;</code>，或未帶 <code>--resource</code> 的 <code>doctor</code>）。離線
-使用不會開啟儀器 resource，也不受 exact-scope matrix 管制；<code>doctor</code> 仍會
-檢查本機 VISA backend 並列舉資源。帶 resource 時才適用上方的精確
-connections。</p>
+使用不會開啟儀器 resource，也不受 exact-scope matrix 管制；除非帶
+<code>--simulate</code>，<code>doctor</code> 仍會探測所選本機 VISA backend 能否列舉資源，並丟棄
+列舉到的真機 resources。就該探測而言，其 JSON 診斷只記錄結果（backend 是否可用，
+失敗時附探測錯誤），且文字與 JSON 輸出都不呈現真機 resource 清單。帶
+resource 進行 live 使用時，才適用上方的精確 connections。</p>
 <p><code>list-resources</code>、<code>verify</code>、<code>identify</code>、<code>error</code> 與 <code>clear</code> 是明確的診斷豁免項目。
 它們的成功只證明該項診斷操作；不代表開啟了其他 model、feature family、
 transport/backend scope 或其他 command。</p>

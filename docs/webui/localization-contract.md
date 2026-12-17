@@ -174,25 +174,31 @@ string.
 
 The following terms are the maintained presentation choices. Canonical machine
 values and technical tokens remain unchanged. The catalog is authoritative for
-the current display value; the representative key in the Context column is the
-index to check a term against, so this table must be updated when that key's
-value changes.
+the current display value. Where a catalog string is exactly the term (apart
+from capitalization or an interpolation placeholder), the Context column names
+that key as the representative key to check the term against, and this table
+must be updated when that key's value changes. Rows marked "no exact catalog
+string" have no such key: the named key is only the closest current context in
+which the term's translation appears inside a longer string, or, where the row
+says so, the term does not currently appear as a display string at all. For
+those rows the `zh-TW` column is the maintained translation to use when the
+term appears, not a value read from the named key.
 
 | English term | `zh-TW` display | Keep token | Context (representative key) |
 | --- | --- | --- | --- |
 | Real | 實機（Real） | Yes | Execution mode (`execution_mode.option.real`) |
 | Simulate | 模擬（Simulate） | Yes | Execution mode (`execution_mode.option.simulate`) |
 | Dry-run | Dry-run（規劃） | Yes | Execution mode (`execution_mode.option.dry_run`) |
-| Device | 裝置 | No | Device identity and summary (`device.heading`) |
-| Resource | 資源 | No | Resource selection and scan (`resource.visa_resource`) |
+| Device | 裝置 | No | Device identity and summary; no exact catalog string, closest context `device.heading` (Device / Resource) |
+| Resource | 資源 | No | Workspace summary field (`workspace.field.resource`) |
 | VISA Resource | VISA 資源 | Yes | Communication resource (`resource.visa_resource`) |
-| Expected Model | 預期型號 | No | Real identity guard (`device.expected_guard`) |
+| Expected Model | 預期型號 | No | Real identity guard label (`device.identity.expected_model`) |
 | Planning Model | 規劃型號 | No | Non-Real planning (`device.planning_model.value`) |
 | Planning Profile | 規劃設定檔 | No | Dry-run planning (`device.planning_profile.value`) |
-| Command | 指令 | No | Command catalog (`command.name.*`) |
-| Parameter | 參數 | No | Command form (`form.*`) |
-| Job | 作業 | No | Queued execution (`job.result_heading`) |
-| Job History | 作業歷程 | No | History panel (`job.*`) |
+| Command | 指令 | No | Workspace summary field (`workspace.field.command`) |
+| Parameter | 參數 | No | Command form; no exact catalog string and the term does not currently appear as a display string (individual labels are `form.field.*` keys) |
+| Job | 作業 | No | Queued execution; no exact catalog string, closest context `job.result_heading` (Job Result) |
+| Job History | 作業歷程 | No | History list under Job Result; no exact catalog string and the term does not currently appear as a display string (entries use `job.summary.*` keys) |
 | Latest Successful Result | 最新成功結果 | No | Workspace latest-result heading (`workspace.latest_successful_result`) |
 | Result Detail | 結果詳細資料 | No | Raw JSON detail heading (`result.detail_heading`) |
 | Live Data | 即時資料 | No | Real-only monitoring (`live_data.heading`) |
@@ -201,10 +207,10 @@ value changes.
 | Ramp List | 多段逐步輸出 | No | Workflow editor (`command.name.ramp_list`) |
 | Sequence | 序列 | No | Workflow editor (`command.name.sequence`) |
 | Snapshot | 快照 | No | State capture (`command.category.artifact`) |
-| Restore | 還原 | No | State restoration (`command.name.restore_from_snapshot`) |
+| Restore | 還原 | No | State restoration; no exact catalog string, closest context `command.name.restore_from_snapshot` (Restore snapshot) |
 | Protection | 保護 | No | OVP/OCP presentation (`command.category.protection`) |
 | Trigger | 觸發 | No | Trigger workflow (`command.category.trigger`) |
-| Pulse | 脈衝 | No | Completion pulse (`command.name.trigger_pulse`) |
+| Pulse | 脈衝 | No | Completion pulse; no exact catalog string, closest context `command.name.trigger_pulse` (Trigger pulse) |
 | Output | 輸出 | No | Channel output (`command.category.output`) |
 | Channel | 通道 | No | Channel selection and status (`form.field.channel`) |
 | Pending live validation | 待實機驗證：{scope} | No | Support-validation context (`support.status.pending_live_validation`); canonical support values remain unchanged |
@@ -221,10 +227,10 @@ The current browser presentation boundary includes:
 | Device and Resource | Scan state, resource display, identity, health, and support summaries | Use cached raw state; do not scan, fetch health, or change selection. |
 | Command catalog and form | Categories, labels, descriptions, options, help, and validation presentation | Preserve raw command IDs, parameter names, option values, and drafts. |
 | Workflow editors | Workflow controls, field labels, guidance, validation text, and cached summaries | Preserve invalid drafts, focus, selection, documents, Loop, and completion-pulse state. |
-| Basic controls | Labels, action status, and known browser-owned messages | Never read or write output, protection, trigger, or device state. |
+| Basic controls | Labels, action status, and known browser-owned messages | Redraw from cached panel and action state only; never read from or write to the device. |
 | Job History | Known labels, summaries, status, and controls | Redraw from cached raw Job state and semantic descriptors; perform no Job API action. |
 | Workspace Result | Known summaries, status, actions, and Result Detail heading | Preserve raw result data and serialized JSON exactly. |
-| Live Data | Controls, status text, titles, legends, axes, and cached channel cards | Redraw from existing samples only; do not acquire, append, or alter connection state. |
+| Live Data | Controls, status text, titles, and cached channel cards (there is no trend canvas or chart surface) | Redraw channel cards from the cached Live Data panel only; do not acquire, append, or alter connection state. |
 | Errors and support | Known semantic wrappers and raw fallback detail | Preserve unknown diagnostics and authoritative support metadata. |
 | Supported devices panel | Heading, Model/Connections columns, backend view buttons, empty state | Viewing another backend changes only the panel view; it must not change the Device options backend, job payloads, or support decisions. Model names and connection tokens stay canonical. |
 | Appearance and Language controls | Current preference labels, accessible names, and titles | The controls describe the current preference and the destination/next preference; switching must not create requests or Jobs. |
@@ -241,9 +247,9 @@ resource, Expected Model, planning model/profile, write authorization, form
 values, workflow documents, or runtime options.
 
 It must not clear command input, editors, Snapshot/Restore state, Job History,
-Workspace Result, Result Detail, Live Data samples/charts, or logs. It must not
-rescan resources, request capability/support metadata, dispatch existing event
-handlers, or cause VISA, SCPI, transport, or hardware behavior.
+Workspace Result, Result Detail, or the cached Live Data panel and samples. It
+must not rescan resources, request capability/support metadata, dispatch
+existing event handlers, or cause VISA, SCPI, transport, or hardware behavior.
 
 Refresh paths must use cached raw state and semantic descriptors. In particular,
 presentation refresh must not call a state-changing execution-mode update,
@@ -270,7 +276,7 @@ Localization changes must continue to verify:
 - unchanged execution, identity, selected command/resource, planning state, and
   write authorization;
 - preservation of forms, workflow editors, Snapshot/Restore, Job History,
-  Workspace Result, Result Detail, logs, cached samples, chart state, and
+  Workspace Result, Result Detail, the cached Live Data panel and samples, and
   monitor/preview state;
 - locale modules in the native module graph, static asset contracts, package
   contents, and standalone build inputs.

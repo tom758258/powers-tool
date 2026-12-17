@@ -50,8 +50,12 @@ Product-open commands by model:
 `doctor` and `capabilities` also run offline (for example
 `capabilities --model <model-id>` or `doctor` without `--resource`). Offline
 use does not open an instrument resource and is not governed by the
-exact-scope matrix; `doctor` still checks the local VISA backend and lists
-resources. When a resource is supplied, the exact connections above apply.
+exact-scope matrix; unless `--simulate` is given, `doctor` still probes
+whether the selected local VISA backend can enumerate resources and discards
+the enumerated real resources. For that probe, its JSON diagnostics record
+only the outcome (backend availability, plus any probe error), and neither
+text nor JSON output presents a real-resource list. When a resource is
+supplied for live use, the exact connections above apply.
 
 `list-resources`, `verify`, `identify`, `error`, and `clear` are explicit
 diagnostic exemptions. Their success proves only that diagnostic operation; it

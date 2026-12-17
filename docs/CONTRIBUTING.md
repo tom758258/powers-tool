@@ -54,10 +54,12 @@ documentation/ownership tests, followed by the full no-hardware suite when
 practical.
 
 The packaging identity tests scan the active packaging and runtime paths
-(`pyproject.toml`, `src`, `.github/workflows`, `scripts`, and the two
-distribution inspectors) for legacy identity tokens in `.py`, `.ps1`, `.toml`,
-`.yml`, and `.yaml` files. Negative-regression exemptions are an exact
-file/token set in the test; any other occurrence fails the gate.
+(`pyproject.toml`, `src`, `.github/workflows`, `scripts`, and the distribution
+and PyInstaller inspectors) for legacy identity tokens in `.py`, `.ps1`,
+`.toml`, `.yml`, and `.yaml` files. Negative-regression exemptions are an
+exact file/token set in the test: an exempt token may occur repeatedly in its
+exempt file, but an occurrence outside that exact file/token pairing fails
+the gate.
 
 Real-instrument evidence is required before proposing a new model, command,
 workflow, SCPI behavior, VISA/backend behavior, transport scope, output setup,
