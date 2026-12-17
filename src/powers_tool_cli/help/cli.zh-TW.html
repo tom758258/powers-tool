@@ -294,7 +294,9 @@ protection 變更。實機 <code>protection-set</code>、<code>clear-protection<
 <code>restore-from-snapshot</code> 一律需要 <code>--confirm</code>。啟用輸出的指令（未使用
 <code>--no-output</code> 的 <code>apply</code>、<code>output-on</code>、<code>cycle-output</code>、<code>smoke-output</code>，以及
 啟用輸出的 ramp/ramp-list）在設定點超過已設定的 safety 門檻時需要
-<code>--confirm</code>。自動化時，結束代碼 0 表示成功、2 表示指令或參數被拒絕、3 表示執行或連線失敗。</p>
+<code>--confirm</code>。自動化時，結束代碼 0 表示成功、1 表示連線、backend 或 I/O 失敗、
+2 表示指令或參數被拒絕、3 表示比較／驗證差異或 Worker lifecycle 連線失敗、
+130 表示中斷。</p>
 <p><code>snapshot</code> 會擷取 instrument state，不會刻意啟用 output；<code>snapshot-diff</code> 用於比較
 已儲存的狀態。<code>restore-from-snapshot</code> 可能重新套用已儲存的 setpoints、output state 與
 protection state，因此在實機使用前，請先檢查 snapshot 並預覽 restore plan。</p>

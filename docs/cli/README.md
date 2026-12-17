@@ -972,9 +972,9 @@ uv run powers-tool stop --port $WorkerPort --reason "manual stop" --json
 ```
 
 `send-command` requires `--command` and `--context-json`; `--arguments-json`
-defaults to `{}` and `--job-id` is an optional correlation ID. `status`,
-`send-command`, and `wait-ready` also accept `--dry-run` to validate and print
-the request without HTTP. A `202` acceptance only means the job was accepted;
+defaults to `{}` and `--job-id` is an optional correlation ID. `status` and
+`send-command` also accept `--dry-run` to validate and print the request
+without HTTP. A `202` acceptance only means the job was accepted;
 observe the terminal result as described in the Worker contract. `stop`
 requests cooperative shutdown; confirm completion from the Worker's summary,
 EOF, and exit rather than from the stop acknowledgement alone.

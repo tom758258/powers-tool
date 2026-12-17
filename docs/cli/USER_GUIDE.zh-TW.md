@@ -332,7 +332,9 @@ protection 變更。實機 `protection-set`、`clear-protection`、
 `restore-from-snapshot` 一律需要 `--confirm`。啟用輸出的指令（未使用
 `--no-output` 的 `apply`、`output-on`、`cycle-output`、`smoke-output`，以及
 啟用輸出的 ramp/ramp-list）在設定點超過已設定的 safety 門檻時需要
-`--confirm`。自動化時，結束代碼 0 表示成功、2 表示指令或參數被拒絕、3 表示執行或連線失敗。
+`--confirm`。自動化時，結束代碼 0 表示成功、1 表示連線、backend 或 I/O 失敗、
+2 表示指令或參數被拒絕、3 表示比較／驗證差異或 Worker lifecycle 連線失敗、
+130 表示中斷。
 
 `snapshot` 會擷取 instrument state，不會刻意啟用 output；`snapshot-diff` 用於比較
 已儲存的狀態。`restore-from-snapshot` 可能重新套用已儲存的 setpoints、output state 與

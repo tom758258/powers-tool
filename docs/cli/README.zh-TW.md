@@ -908,8 +908,8 @@ uv run powers-tool stop --port $WorkerPort --reason "manual stop" --json
 ```
 
 `send-command` 必須提供 `--command` 與 `--context-json`；`--arguments-json`
-預設 `{}`，`--job-id` 是選用的 correlation ID。`status`、`send-command`、
-`wait-ready` 也接受 `--dry-run`，只驗證並印出 request、不發 HTTP。`202`
+預設 `{}`，`--job-id` 是選用的 correlation ID。`status` 與 `send-command`
+也接受 `--dry-run`，只驗證並印出 request、不發 HTTP。`202`
 acceptance 只代表 job 已接受；terminal result 依 Worker 契約觀察。`stop`
 要求 cooperative shutdown；完成與否以 Worker 的 summary、EOF 與 exit 確認，
 不要只看 stop acknowledgment。

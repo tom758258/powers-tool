@@ -328,8 +328,10 @@ Live <code>protection-set</code>, <code>clear-protection</code>, and <code>resto
 require <code>--confirm</code>. Output-enabling commands (<code>apply</code> without <code>--no-output</code>,
 <code>output-on</code>, <code>cycle-output</code>, <code>smoke-output</code>, and output-enabling
 ramp/ramp-list) require <code>--confirm</code> when the setpoints exceed the configured
-safety thresholds. For automation, exit code 0 means success, 2 means the command or
-arguments were rejected, and 3 means a runtime or connection failure.</p>
+safety thresholds. For automation, exit code 0 means success, 1 means a
+connection, backend, or I/O failure, 2 means the command or arguments were
+rejected, 3 means a comparison/verification difference or a Worker lifecycle
+connection failure, and 130 means interrupted.</p>
 <p><code>snapshot</code> captures instrument state without intentionally enabling output.
 <code>snapshot-diff</code> compares saved state. <code>restore-from-snapshot</code> can reapply
 persisted setpoints, output state, and protection state, so inspect the snapshot
