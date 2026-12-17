@@ -20,7 +20,10 @@ def test_webui_raw_live_expected_model_match_uses_idn_driver(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    session = FakeCoreSession("Agilent Technologies,E3646A,0,1.0")
+    session = FakeCoreSession(
+        "Agilent Technologies,E3646A,0,1.0",
+        query_responses={"VOLT:RANG?": "P8V"},
+    )
     patch_core_opener(monkeypatch, session)
 
     response = client.post(
