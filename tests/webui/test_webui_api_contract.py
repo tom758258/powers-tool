@@ -35,6 +35,13 @@ def test_api_jobs_rejects_unknown_top_level_field_with_400(client: TestClient) -
 
     assert response.status_code == 400
     assert "unknown top-level field" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_fastapi_documentation_routes_are_disabled(client: TestClient, path: str):
+    assert client.get(path).status_code == 404
+
+
 def test_index_uses_cache_busted_assets_and_no_store(client: TestClient):
     from powers_tool_webui import __version__
 
