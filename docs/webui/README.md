@@ -669,8 +669,8 @@ unknown, its button still shows `Turn on` and its `aria-label` states that the
 output state is unknown; no `UNKNOWN` badge is shown, and
 unknown is not confirmation of OFF. The ALL control shows `Turn all on`
 unless every supported output is known ON; its `aria-label` then
-say that not all outputs are ON or that one or more outputs are OFF or
-unknown, except that the E3646A global control's `aria-label` states the
+says that not all outputs are ON, except that the E3646A global
+control's `aria-label` states the
 output state is unknown when the global state is unknown.
 E3646A uses one global output switch: its CH1 and CH2 output controls are
 disabled and identify that they are controlled by ALL, while their Voltage,
