@@ -147,7 +147,11 @@ Dual Output DC Power Supplies User's and Service Guide, manual part number
 E3646-90001, printed pages 82, 83, 84, and 91; GW Instek PSM-Series
 Programming Manual, manual part number 82SM-60030IA, printed page 28.
 E3646A 與 PSM-2010 的 ranges 取決於所選 range，不可壓平為單一 voltage/current
-最大值。在 *RST 後，E3646A 會選擇低電壓 range。PSM-2010 manual 記載儀器全域
+最大值。Powers 對 E3646A 每個通道套用直流輸出額定值，LOW（P8V）為
+**8 V／3 A**，HIGH（P20V）為 **20 V／1.5 A**。若 safety config 設定更嚴格的
+上限，則採用該上限。實機設定值須符合儀器當前選用的量程，dry-run 和模擬則
+檢查是否符合額定量程。執行 *RST 後，E3646A 會選擇低電壓量程。PSM-2010
+手冊記載儀器全域
 *RST current value 為 20 A；這不代表在 HIGH range 下允許 20 A。HIGH 仍受限
 於 10 A rating 與 10.3 A programming maximum。
 
@@ -187,8 +191,9 @@ E3646A 與 PSM-2010 的 ranges 取決於所選 range，不可壓平為單一 vol
   並查詢 `*IDN?`；它不屬於 model capability matrix。E3646A 使用 `INST:NSEL`
   進行 channels 1 與 2 的 channel preselection，不用 channel-list SCPI 做
   output writes。E3646A 的 `OUTP ON/OFF` 是全域 output enable/disable；
-  channel selection 仍用於 setpoint writes 與 readbacks，但 output
-  enable/disable 影響的是整台儀器的 output state。Protection changes、
+  通道選擇仍用於寫入和讀取設定值。開啟輸出前，Powers 會檢查兩個通道的
+  已設定電壓及電流。若 `set` 只修改一項，Powers 會讀取另一項供驗證，並只
+  寫入指定的項目。Protection changes、
   trigger workflows、snapshot、restore、completion pulses 與 native LIST
   保持停用。E3646A 的 `ramp-list` 是 software setpoint stepping，而其
   `sequence` 是僅限支援 output/read-only steps 的 software workflow。兩者都

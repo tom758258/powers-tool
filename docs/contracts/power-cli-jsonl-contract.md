@@ -258,8 +258,9 @@ Selected data mappings:
   than collecting telemetry.
 - `set`: request arguments contain `channel` plus `voltage`, `current`, or
   both. Omitted setpoints are left unchanged, not defaulted. Successful results
-  include `updated_setpoints` with only the setpoints actually written; full
-  set requests also keep the existing top-level `voltage` and `current` fields.
+  include `updated_setpoints` and `setpoints`, both containing only the values
+  actually written. A request that writes both values also returns top-level
+  `voltage` and `current`. Dry-run returns the plan.
 - `output-state`: single-channel responses contain `channel` and the exact
   boolean `output_enabled`; they do not contain `output` or `outputs`.
   All-channel responses contain `channel: "all"` and a non-empty `outputs[]`

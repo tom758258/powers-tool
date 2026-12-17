@@ -175,9 +175,9 @@ def test_current_model_enablement_inventory_is_consistent() -> None:
     assert inventory.simulator_resources["gw-instek-psm-2010"] == "ASRL1::SIM::PSM2010::INSTR"
     assert "gw-instek-psm-2010" in inventory.safety_validated_models
     assert "gw-instek-psm-2010" in inventory.no_hardware_covered_models
-    assert "keysight-e3646a" not in inventory.electrical_rating_models
+    assert "keysight-e3646a" in inventory.electrical_rating_models
     assert "keysight-e3646a" in inventory.setpoint_range_models
-    assert inventory.product_rating_compatibility_models == {"keysight-e3646a"}
+    assert not inventory.product_rating_compatibility_models
     assert inventory.planning_profiles == {"generic-scpi"}
     validate_model_enablement(inventory)
 

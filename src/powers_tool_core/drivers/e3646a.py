@@ -8,7 +8,9 @@ from powers_tool_core.drivers.generic_scpi import (
     GenericScpiPowerSupply,
     _format_number,
 )
-from powers_tool_core.safety import SafetyLimits
+from powers_tool_core.electrical_ratings import E3646A_ELECTRICAL_RATINGS
+from powers_tool_core.safety import SafetyLimits, SafetyValidationError
+from powers_tool_core.setpoint_ranges import E3646A_SETPOINT_RANGES
 from powers_tool_core.transport import SessionLike
 
 
@@ -19,6 +21,7 @@ class E3646APowerSupply(GenericScpiPowerSupply):
         channels=(1, 2),
         simulated_measure_channels=(1, 2),
         real_measure_channels=(1, 2),
+        electrical_ratings=E3646A_ELECTRICAL_RATINGS,
     )
 
     def __init__(
@@ -32,6 +35,16 @@ class E3646APowerSupply(GenericScpiPowerSupply):
             session,
             channel_strategy=channel_strategy,
             safety_limits=safety_limits,
+        )
+
+    def output_range(self, *, channel: Channel) -> str:
+        selected_channel = _e3646a_channel(channel)
+        response = self._query("VOLT:RANG?", channel=selected_channel).upper()
+        for operating_range in E3646A_SETPOINT_RANGES.channels[selected_channel].ranges:
+            if response in (operating_range.name, *operating_range.aliases):
+                return operating_range.name
+        raise SafetyValidationError(
+            f"unrecognized E3646A output range response for channel {selected_channel}: {response!r}"
         )
 
     def set_voltage(self, *, channel: Channel = None, voltage: float) -> None:

@@ -161,26 +161,43 @@ run afterward.
 
 ## Effective Electrical Limits
 
-The verified independent-channel `DC output rating (0 to 40 C)` is a hard
-setpoint maximum:
+The verified DC output ratings are hard setpoint limits for each channel.
 
-| Model | Channel | Maximum voltage | Maximum current |
-|---|---:|---:|---:|
-| E36312A | 1 | 6 V | 5 A |
-| E36312A | 2, 3 | 25 V | 1 A |
-| EDU36311A | 1 | 6 V | 5 A |
-| EDU36311A | 2, 3 | 30 V | 1 A |
+| Model | Channel | Operating range | Maximum voltage | Maximum current |
+|---|---:|---|---:|---:|
+| E36312A | 1 | Fixed | 6 V | 5 A |
+| E36312A | 2, 3 | Fixed | 25 V | 1 A |
+| EDU36311A | 1 | Fixed | 6 V | 5 A |
+| EDU36311A | 2, 3 | Fixed | 30 V | 1 A |
+| E3646A | 1, 2 (each) | LOW / P8V | 8 V | 3 A |
+| E3646A | 1, 2 (each) | HIGH / P20V | 20 V | 1.5 A |
+| PSM-2010 | 1 | LOW / P8V | 8 V | 20 A |
+| PSM-2010 | 1 | HIGH / P20V | 20 V | 10 A |
 
 Sources are Keysight `E36300 Series Triple Output Bench Power Supply`,
 publication `5992-2124EN`, dated `2023-08-25`, and `EDU36311A Triple-Output
 Bench Power Supply`, publication `3121-1003.ZHTW`, dated `2021-01-11`.
+E3646A ratings are from the Agilent E364xA Dual Output DC Power Supplies
+User's and Service Guide (`E3646-90001`). PSM-2010 ratings are from the
+GW Instek PSM-Series Programming Manual (`82SM-60030IA`).
 
 An official electrical rating may define multiple operating ranges for one
 channel. Its maximum voltage and maximum current then describe the independent
 envelope, not permission to use every combination inside that envelope. When a
 request supplies both voltage and current, the pair must fit within at least one
-official operating range. A request that supplies only one value retains the
-independent scalar maximum check.
+official operating range. E3646A dry-run checks a single requested value
+against its independent maximum.
+
+For E3646A live operations, each channel must fit its active range, read using
+`VOLT:RANG?` with that channel selected. A missing, unreadable, or unrecognized
+range prevents setpoint writes for that channel and prevents global output
+enable. When `set` supplies only one value, Core validates the resulting pair
+using the other programmed value and writes only the requested value.
+Simulation validates the resulting pair against the rated ranges without
+assuming which range a physical instrument uses. Before a global output enable,
+Core checks the programmed values of both channels against the applicable
+rating and safety config. Output-off and safe-off can run without the range
+check.
 
 Official ratings and safety config remain separate. The effective maximum is
 the smaller value. A more permissive safety config never widens an official

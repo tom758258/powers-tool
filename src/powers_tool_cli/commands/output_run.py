@@ -356,8 +356,10 @@ def _run_output_plan(args: argparse.Namespace) -> int:
 def _set_resource_payload(
     args: argparse.Namespace,
     idn_raw: str,
+    data: dict[str, Any],
 ) -> dict[str, Any]:
-    return {
+    updated = data["updated_setpoints"]
+    payload: dict[str, Any] = {
         "resource": _resource_payload(
             args.resource,
             simulated=args.simulate,
@@ -365,11 +367,12 @@ def _set_resource_payload(
             idn_raw=idn_raw,
         ),
         "channel": args.channel,
-        "setpoints": {
-            "current": _json_safe_number(args.current),
-            "voltage": _json_safe_number(args.voltage),
-        },
+        "setpoints": updated,
+        "updated_setpoints": updated,
     }
+    if "voltage" in updated and "current" in updated:
+        payload.update(voltage=updated["voltage"], current=updated["current"])
+    return payload
 
 def _output_off_resource_payload(
     args: argparse.Namespace,
@@ -659,7 +662,7 @@ def _core_output_resource_data(args: argparse.Namespace, data: dict[str, Any]) -
     else:
         idn_raw = data["idn"]["raw"]
     if args.command == "set":
-        payload = _set_resource_payload(args, idn_raw)
+        payload = _set_resource_payload(args, idn_raw, data)
     elif args.command == "apply":
         channels = tuple(data.get("channels", (args.channel,)))
         payload = _apply_resource_payload(args, idn_raw, channels)

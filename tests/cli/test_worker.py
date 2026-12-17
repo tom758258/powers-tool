@@ -1815,6 +1815,22 @@ def test_worker_dry_run_explicit_e3646a_uses_e3646a_channel_rules(tmp_path):
     assert "(1, 2)" in result["error"]["message"]
 
 
+def test_worker_e3646a_over_rating_reports_validation_failure(tmp_path):
+    result = _run_worker_job_for_test(
+        tmp_path,
+        command="set",
+        arguments={"channel": 2, "voltage": 20.01},
+        config={"id": "test", "mode": "simulate", "settings": {}, "artifacts_dir": str(tmp_path)},
+        context={"mode": "simulate", "planning_model_id": "keysight-e3646a"},
+    )
+
+    assert result["ok"] is False
+    assert result["execution"]["hardware_touched"] is False
+    assert result["error"]["type"] == "validation"
+    assert result["error"]["code"] == "argument_error"
+    assert "official DC output rating" in result["error"]["message"]
+
+
 def test_worker_simulate_planning_model_id_resource_mismatch_fails(tmp_path):
     config = {
         "id": "test",

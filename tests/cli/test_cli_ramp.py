@@ -774,7 +774,9 @@ def test_ramp_list_real_executes_segments_in_order(monkeypatch, capsys) -> None:
 
 def test_ramp_list_real_forwards_serial_options_to_opener(monkeypatch, capsys) -> None:
     opened = []
-    session = FakeSession(idn="KEYSIGHT,E3646A,SERIAL0000,1.0", query_responses={"INST:NSEL?": "1"})
+    session = FakeSession(
+        idn="KEYSIGHT,E3646A,SERIAL0000,1.0", query_responses={"INST:NSEL?": "1", "VOLT:RANG?": "P8V"}
+    )
 
     def fake_open_resource(resource, resource_manager=None, *, backend=None, timeout_ms=5000, **kwargs):
         opened.append(kwargs)

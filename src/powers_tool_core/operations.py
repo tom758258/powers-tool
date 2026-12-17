@@ -18,6 +18,7 @@ from powers_tool_core.core import (
     CoreValidationError,
     CoreVerificationError,
     OperationRequest,
+    SequenceRequest,
     UnsupportedChannelError,
     UnsupportedModelError,
 )
@@ -169,7 +170,7 @@ def output_plan(request: OperationRequest) -> dict[str, Any]:
         request,
         requested=_completion_pulse_requested(request),
     )
-    _validate_known_simulated_model_setpoints(request)
+    _validate_planned_model_setpoints(request)
     command = request.command
     p = request.parameters
     channel = p.get("channel")
@@ -505,7 +506,7 @@ def _execute_output_write(
 
     if command == "set":
         _require_channel(power_supply, channel, command)
-        _validate_setpoint_for_request(request, idn, channel)
+        _validate_setpoint_for_request(request, idn, channel, power_supply=power_supply)
         if isinstance(power_supply, PSM2010PowerSupply) and p.get("voltage") is not None and p.get("current") is not None:
             power_supply.set_output_pair(
                 channel=channel,
@@ -531,7 +532,7 @@ def _execute_output_write(
     if command == "apply":
         channels = _channels_from_selection(channel, power_supply.capabilities.channels)
         for selected_channel in channels:
-            _validate_setpoint_for_request(request, idn, selected_channel)
+            _validate_setpoint_for_request(request, idn, selected_channel, power_supply=power_supply)
             if not p.get("no_output", False):
                 _require_confirmation_if_needed(request, p["voltage"], p["current"], selected_channel, idn)
         for selected_channel in channels:
@@ -543,7 +544,7 @@ def _execute_output_write(
             )
         if not p.get("no_output", False):
             for selected_channel in channels:
-                power_supply.output_on(channel=selected_channel)
+                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
         _settle_after_write(request, sleep)
         verification = _verify_setpoints_after_write(request, power_supply, channels=channels)
         if verification["passed"] and not p.get("no_output", False):
@@ -584,7 +585,7 @@ def _execute_output_write(
                 }
             )
         for selected_channel in channels:
-            power_supply.output_on(channel=selected_channel)
+            _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
         _settle_after_write(request, sleep)
         verification = _combine_verifications(
             "output-on",
@@ -699,7 +700,7 @@ def _execute_output_write(
         try:
             for selected_channel in channels:
                 raise_if_cancelled(stop_requested)
-                power_supply.output_on(channel=selected_channel)
+                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
                 enabled_channels.append(selected_channel)
             interruptible_sleep(
                 p.get("duration_ms", 0) / 1000,
@@ -757,6 +758,12 @@ def _execute_output_write(
         trigger: dict[str, Any] | None = None
         verification = {"passed": True, "checks": [], "differences": []}
         _validate_requested_completion_pulse_power_supply(request, power_supply)
+        if isinstance(power_supply, E3646APowerSupply):
+            maximum_voltage = max(voltages)
+            for selected_channel in channels:
+                _validate_e3646a_setpoint(
+                    request, power_supply, selected_channel, voltage=maximum_voltage, current=p["current"]
+                )
         completed_voltages = BoundedResultDetails[float]()
         completed_loops = 0
         output_enable_executed = False
@@ -813,13 +820,13 @@ def _execute_output_write(
                     if index == 0 and loop_index == 1 and enable_output:
                         if isinstance(power_supply, E3646APowerSupply):
                             active_channel = default_channel
-                            power_supply.output_on(channel=default_channel)
+                            _enable_output(request, power_supply, default_channel, stop_requested=stop_requested)
                             enabled_channels.extend(channels)
                             output_enable_executed = True
                         else:
                             for selected_channel in channels:
                                 active_channel = selected_channel
-                                power_supply.output_on(channel=selected_channel)
+                                _enable_output(request, power_supply, selected_channel, stop_requested=stop_requested)
                                 enabled_channels.append(selected_channel)
                                 output_enable_executed = True
                         on_verification = _combine_verifications(
@@ -984,7 +991,7 @@ def _execute_output_write(
 
     if command == "smoke-output":
         _require_channel(power_supply, channel, command)
-        _validate_setpoint_for_request(request, idn, channel)
+        _validate_setpoint_for_request(request, idn, channel, power_supply=power_supply)
         _require_confirmation_if_needed(request, p["voltage"], p["current"], channel, idn)
         safe_off_attempted = False
         output_was_enabled = False
@@ -996,7 +1003,7 @@ def _execute_output_write(
                 voltage=p["voltage"],
                 current=p["current"],
             )
-            power_supply.output_on(channel=channel)
+            _enable_output(request, power_supply, channel, stop_requested=stop_requested)
             output_was_enabled = True
             interruptible_sleep(
                 p.get("duration_ms", 0) / 1000,
@@ -1048,11 +1055,17 @@ def _validate_setpoint_for_request(
     *,
     voltage: float | None = None,
     current: float | None = None,
+    power_supply: Any = None,
 ) -> None:
     p = request.parameters
-    limits = _safety_limits(request, channel=channel, model=parse_idn(idn).model)
     requested_voltage = p.get("voltage") if voltage is None else voltage
     requested_current = p.get("current") if current is None else current
+    if isinstance(power_supply, E3646APowerSupply):
+        _validate_e3646a_setpoint(
+            request, power_supply, channel, voltage=requested_voltage, current=requested_current
+        )
+        return
+    limits = _safety_limits(request, channel=channel, model=parse_idn(idn).model)
     try:
         validate_setpoint(
             channel=channel,
@@ -1079,20 +1092,61 @@ def power_supply_ratings_for_idn(idn: str) -> Any:
     return ratings_for_model_id(identity.model_id if identity is not None else None)
 
 
-def _validate_known_simulated_model_setpoints(request: OperationRequest) -> None:
-    if not request.runtime.simulate or not request.runtime.resource:
-        return
-    from powers_tool_core.electrical_ratings import ratings_for_model_id
-    from powers_tool_core.identity import planning_model_id_from_sim_resource
-    from powers_tool_core.testing.simulator import SIMULATED_IDN
+def _validate_e3646a_setpoint(
+    request: OperationRequest | SequenceRequest,
+    power_supply: E3646APowerSupply,
+    channel: int,
+    *,
+    voltage: float | None = None,
+    current: float | None = None,
+) -> None:
+    model = "E3646A"
+    limits = _safety_limits(request, channel=channel, model=model)
+    try:
+        if voltage is None:
+            voltage = power_supply.programmed_voltage(channel=channel)
+        if current is None:
+            current = power_supply.programmed_current(channel=channel)
+        validate_setpoint(channel=channel, voltage=voltage, current=current, limits=limits)
+        validate_effective_setpoint(
+            model=model,
+            channel=channel,
+            electrical_ratings=power_supply.capabilities.electrical_ratings,
+            safety_limits=limits,
+            voltage=voltage,
+            current=current,
+            operating_range=None if request.runtime.simulate else power_supply.output_range(channel=channel),
+        )
+    except SafetyValidationError as exc:
+        raise CoreValidationError(str(exc)) from exc
 
-    idn = SIMULATED_IDN.get(request.runtime.resource)
-    if idn is None:
+
+def _enable_output(
+    request: OperationRequest | SequenceRequest,
+    power_supply: Any,
+    channel: int,
+    *,
+    stop_requested: StopRequested,
+) -> None:
+    if isinstance(power_supply, E3646APowerSupply):
+        # OUTP ON energizes both channels regardless of the selected output.
+        for output_channel in power_supply.capabilities.channels:
+            _validate_e3646a_setpoint(request, power_supply, output_channel)
+        raise_if_cancelled(stop_requested)
+    power_supply.output_on(channel=channel)
+
+
+def _validate_planned_model_setpoints(request: OperationRequest) -> None:
+    from powers_tool_core.capabilities import E3646A_MODEL_ID
+    from powers_tool_core.electrical_ratings import ratings_for_model_id
+
+    model_id = request.runtime.planning_model_id
+    if not request.runtime.simulate and model_id != E3646A_MODEL_ID:
         return
-    model = parse_idn(idn).model
-    ratings = ratings_for_model_id(planning_model_id_from_sim_resource(request.runtime.resource))
+    ratings = ratings_for_model_id(model_id)
     if ratings is None:
         return
+    model = ratings.model
     p = request.parameters
     if request.command == "ramp":
         channels = _ramp_channels(p, tuple(ratings.channels))
@@ -1155,7 +1209,9 @@ def _require_confirmation_if_needed(
         raise ConfirmationRequiredError(f"{request.command} requires confirm for real hardware execution")
 
 
-def _safety_limits(request: OperationRequest, *, channel: int | None, model: str | None) -> SafetyLimits | None:
+def _safety_limits(
+    request: OperationRequest | SequenceRequest, *, channel: int | None, model: str | None
+) -> SafetyLimits | None:
     if request.runtime.safety_config is None:
         return None
     try:

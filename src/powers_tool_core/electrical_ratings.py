@@ -111,6 +111,28 @@ EDU36311A_ELECTRICAL_RATINGS = _ratings(
     publication_date="2021-01-11",
 )
 
+E3646A_ELECTRICAL_RATINGS = ModelElectricalRatings(
+    model="E3646A",
+    channels=MappingProxyType(
+        {
+            channel: ChannelElectricalRating(
+                channel=channel,
+                max_voltage=20.0,
+                max_current=3.0,
+                operating_ranges=(
+                    ElectricalOperatingRange("LOW", max_voltage=8.0, max_current=3.0),
+                    ElectricalOperatingRange("HIGH", max_voltage=20.0, max_current=1.5),
+                ),
+            )
+            for channel in (1, 2)
+        }
+    ),
+    rating_basis="official independent-channel dual-range DC output rating",
+    document_title="Agilent E364xA Dual Output DC Power Supplies User's and Service Guide",
+    publication_id="E3646-90001",
+    publication_date="2013-08-06",
+)
+
 PSM2010_ELECTRICAL_RATINGS = ModelElectricalRatings(
     model="PSM-2010",
     channels=MappingProxyType(
@@ -135,6 +157,7 @@ PSM2010_ELECTRICAL_RATINGS = ModelElectricalRatings(
 ELECTRICAL_RATINGS_BY_MODEL_ID: Mapping[str, ModelElectricalRatings] = MappingProxyType(
     {
         "keysight-e36312a": E36312A_ELECTRICAL_RATINGS,
+        "keysight-e3646a": E3646A_ELECTRICAL_RATINGS,
         "keysight-edu36311a": EDU36311A_ELECTRICAL_RATINGS,
         "gw-instek-psm-2010": PSM2010_ELECTRICAL_RATINGS,
     }

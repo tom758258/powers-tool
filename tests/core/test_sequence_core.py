@@ -542,6 +542,7 @@ def test_e3646a_sequence_execution() -> None:
             responses = {
                 "*IDN?": "KEYSIGHT,E3646A,SERIAL0000,1.0",
                 "INST:NSEL?": "1",
+                "VOLT:RANG?": "P8V",
                 "VOLT?": "1.0",
                 "CURR?": "0.1",
                 "OUTP?": "0",

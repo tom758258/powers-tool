@@ -1698,7 +1698,10 @@ def test_set_real_e36312a_sends_current_before_voltage(
             idn="KEYSIGHT,E36312A,SERIAL0000,1.0",
         ),
         "channel": channel,
+        "current": 0.05,
+        "voltage": 1.0,
         "setpoints": {"current": 0.05, "voltage": 1.0},
+        "updated_setpoints": {"current": 0.05, "voltage": 1.0},
     }
     assert captured.err == ""
 
@@ -2802,7 +2805,10 @@ def test_output_family_real_forwards_serial_options_to_opener(
     query_responses,
 ) -> None:
     opened = []
-    session = FakeSession(idn="KEYSIGHT,E3646A,SERIAL0000,1.0", query_responses=query_responses)
+    session = FakeSession(
+        idn="KEYSIGHT,E3646A,SERIAL0000,1.0",
+        query_responses={"VOLT:RANG?": "P8V", "VOLT?": "1.0", "CURR?": "0.05", **query_responses},
+    )
 
     def fake_open_resource(resource, resource_manager=None, *, backend=None, timeout_ms=5000, **kwargs):
         opened.append(kwargs)

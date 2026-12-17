@@ -155,8 +155,12 @@ Dual Output DC Power Supplies User's and Service Guide, manual part number
 E3646-90001, printed pages 82, 83, 84, and 91; GW Instek PSM-Series
 Programming Manual, manual part number 82SM-60030IA, printed page 28. E3646A
 and PSM-2010 ranges are range-dependent and are not flattened into a single
-voltage/current maximum. At *RST, the E3646A low voltage range is selected.
-The PSM-2010 manual documents an instrument-wide *RST current value of 20 A;
+voltage/current maximum. Powers enforces the E3646A DC output rating on each
+channel: **8 V / 3 A** in LOW (P8V) and **20 V / 1.5 A** in HIGH (P20V).
+A stricter safety config takes precedence. Live setpoints must fit the
+instrument's currently selected range. Dry-run and simulation check
+compatibility with the rated ranges. At *RST, the E3646A low voltage range is
+selected. The PSM-2010 manual documents an instrument-wide *RST current value of 20 A;
 this does not mean 20 A is valid while HIGH range is retained. HIGH remains
 limited to a 10 A rating and a 10.3 A programming maximum.
 
@@ -202,8 +206,10 @@ The matrix above reflects these command-level facts:
   capability matrix. E3646A uses `INST:NSEL` channel preselection for channels
   1 and 2 and does not use channel-list SCPI for output writes. E3646A
   `OUTP ON/OFF` is a global output enable/disable; channel selection is still
-  used for setpoint writes and readbacks, but output enable/disable affects the
-  instrument output state globally. Protection changes, trigger workflows,
+  used for setpoint writes and readbacks. Before enabling output, Powers checks
+  the programmed voltage and current of both channels. When `set` changes one
+  value, Powers reads the other value for validation and writes only the value
+  requested. Protection changes, trigger workflows,
   snapshot, restore, completion pulses, and native LIST remain disabled.
   E3646A `ramp-list` is software setpoint stepping, and E3646A `sequence` is a
   software workflow limited to supported output/read-only steps. Neither is
