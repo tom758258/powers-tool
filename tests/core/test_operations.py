@@ -7,8 +7,10 @@ from powers_tool_core.core import (
     CoreValidationError,
     OperationRequest,
     RuntimeOptions,
+    SequenceRequest,
     UnsupportedModelError,
 )
+from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.operations import output_plan, run_operation
 from powers_tool_core.command_runner import run_core_command, validate_request_admission
 from powers_tool_core.support_policy import LiveSupportPolicyError
@@ -51,8 +53,10 @@ class FakeSession:
 
 
 class OutputStateSession(FakeSession):
-    def __init__(self, *, idn: str, output_enabled: bool) -> None:
-        super().__init__(idn=idn)
+    def __init__(
+        self, *, idn: str, output_enabled: bool, responses: dict[str, str] | None = None
+    ) -> None:
+        super().__init__(idn=idn, responses=responses)
         self.output_enabled = output_enabled
         self.events: list[str] = []
 
@@ -1193,6 +1197,7 @@ def test_e3646a_multi_channel_ramp_enables_global_output_once() -> None:
     session = OutputStateSession(
         idn="KEYSIGHT,E3646A,SERIAL0000,1.0",
         output_enabled=False,
+        responses={"INST:NSEL?": "1", "VOLT:RANG?": "P8V", "VOLT?": "1.0", "CURR?": "0.1"},
     )
     parameters = request(
         "ramp",
@@ -1756,6 +1761,7 @@ def test_e3646a_operations_fake_execution() -> None:
         "*IDN?": idn,
         "SYST:ERR?": '0,"No error"',
         "INST:NSEL?": "1",
+        "VOLT:RANG?": "P8V",
         "VOLT?": "1.0",
         "CURR?": "0.1",
         "OUTP?": "0",
@@ -1848,6 +1854,222 @@ def test_e3646a_operations_fake_execution() -> None:
     assert "VOLT 0.5" in session_ramp.writes
     assert "VOLT 1" in session_ramp.writes
     assert "VOLT 1.5" in session_ramp.writes
+
+
+@pytest.mark.parametrize(
+    ("active_range", "setpoints", "stored_current", "error"),
+    [
+        ("P8V", {"voltage": 8.0, "current": 3.0}, "0.1", None),
+        ("P20V", {"voltage": 20.0, "current": 1.5}, "0.1", None),
+        ("P8V", {"voltage": 8.01, "current": 1.0}, "0.1", "LOW range"),
+        ("P20V", {"voltage": 1.0, "current": 1.51}, "0.1", "HIGH range"),
+        ("P20V", {"voltage": 1.0}, "2.0", "HIGH range"),
+        ("", {"voltage": 1.0, "current": 0.1}, "0.1", "unrecognized E3646A output range"),
+        ("P35V", {"voltage": 1.0, "current": 0.1}, "0.1", "unrecognized E3646A output range"),
+    ],
+)
+def test_e3646a_live_set_uses_selected_range(active_range, setpoints, stored_current, error) -> None:
+    session = FakeSession(
+        idn="KEYSIGHT,E3646A,SERIAL0000,1.0",
+        responses={"INST:NSEL?": "1", "VOLT:RANG?": active_range, "CURR?": stored_current},
+    )
+    operation = OperationRequest(
+        "set", RuntimeOptions(resource="ASRL1::INSTR"), {"channel": 2, **setpoints},
+    )
+    if error is None:
+        assert run_operation(operation, opener=lambda *args, **kwargs: session)["updated_setpoints"] == setpoints
+    else:
+        with pytest.raises(CoreValidationError, match=error):
+            run_operation(operation, opener=lambda *args, **kwargs: session)
+
+    setpoint_writes = [write for write in session.writes if write.startswith(("VOLT ", "CURR "))]
+    if error is None:
+        assert setpoint_writes == [f"CURR {setpoints['current']:g}", f"VOLT {setpoints['voltage']:g}"]
+    else:
+        assert not setpoint_writes
+
+
+def test_e3646a_live_set_checks_safety_config_for_unchanged_value(tmp_path) -> None:
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nmax_current = 0.5\n", encoding="utf-8")
+    session = FakeSession(
+        idn="KEYSIGHT,E3646A,SERIAL0000,1.0",
+        responses={"INST:NSEL?": "1", "VOLT:RANG?": "P8V", "CURR?": "0.6"},
+    )
+    operation = OperationRequest(
+        "set", RuntimeOptions(resource="ASRL1::INSTR", safety_config=str(config)), {"channel": 1, "voltage": 1.0},
+    )
+
+    with pytest.raises(CoreValidationError, match="0.6.*0.5"):
+        run_operation(operation, opener=lambda *args, **kwargs: session)
+
+    assert not any(write.startswith(("VOLT ", "CURR ")) for write in session.writes)
+
+
+class E3646ADualChannelSession(OutputStateSession):
+    def __init__(self, *, other_voltage: str = "1.0") -> None:
+        super().__init__(
+            idn="KEYSIGHT,E3646A,SERIAL0000,1.0",
+            output_enabled=False,
+            responses={"VOLT:RANG?": "P8V", "CURR?": "0.1", "MEAS:VOLT?": "1", "MEAS:CURR?": "0.1"},
+        )
+        self.selected_channel = 1
+        self.other_voltage = other_voltage
+
+    def write(self, command: str) -> None:
+        super().write(command)
+        if command.startswith("INST:NSEL "):
+            self.selected_channel = int(command.split()[1])
+
+    def query(self, command: str) -> str:
+        if command == "INST:NSEL?":
+            return str(self.selected_channel)
+        if command == "VOLT?":
+            return "1.0" if self.selected_channel == 1 else self.other_voltage
+        return super().query(command)
+
+
+E3646A_GLOBAL_ENABLE_OPERATIONS = [
+    ("output-on", {}),
+    ("cycle-output", {"duration_ms": 1}),
+    ("apply", {"voltage": 1.0, "current": 0.1}),
+    ("smoke-output", {"voltage": 1.0, "current": 0.1, "duration_ms": 1}),
+    ("ramp", {"start_voltage": 1.0, "stop_voltage": 2.0, "step_voltage": 1.0, "current": 0.1, "enable_output": True}),
+]
+
+
+@pytest.mark.parametrize(("command", "parameters"), E3646A_GLOBAL_ENABLE_OPERATIONS)
+@pytest.mark.parametrize("other_voltage", ["8.1", "3.0"])
+def test_e3646a_global_enable_validates_both_channels(tmp_path, command, parameters, other_voltage) -> None:
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nconfirm_above_voltage = 2.5\n", encoding="utf-8")
+    session = E3646ADualChannelSession(other_voltage=other_voltage)
+    runtime = RuntimeOptions(resource="ASRL1::INSTR", safety_config=str(config))
+    if other_voltage == "8.1":
+        expected_error = CoreValidationError
+        message = "E3646A channel 2.*LOW range"
+    else:
+        expected_error = ConfirmationRequiredError
+        message = "requires confirm"
+
+    with pytest.raises(expected_error, match=message):
+        run_operation(
+            OperationRequest(command, runtime, {"channel": 1, **parameters}),
+            opener=lambda *a, **kw: session,
+        )
+
+    assert "OUTP ON" not in session.writes
+
+
+def test_e3646a_ramp_list_checks_confirmation_for_untouched_channel(tmp_path) -> None:
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nconfirm_above_voltage = 2.5\n", encoding="utf-8")
+    session = E3646ADualChannelSession(other_voltage="3.0")
+    runtime = RuntimeOptions(resource="ASRL1::INSTR", safety_config=str(config))
+    document = {
+        "kind": "powers-tool-ramp-list",
+        "version": 3,
+        "enable_output": True,
+        "segments": [{
+            "channel": 1, "current": 0.1, "start_voltage": 1.0, "stop_voltage": 2.0,
+            "step_voltage": 1.0, "delay_ms": 0, "hold_ms": 0,
+        }],
+    }
+
+    with pytest.raises(ConfirmationRequiredError, match="requires confirm"):
+        run_core_command(
+            OperationRequest("ramp-list", runtime, {"document": document}),
+            opener=lambda *a, **kw: session,
+        )
+
+    assert "OUTP ON" not in session.writes
+
+
+@pytest.mark.parametrize("action", ["output-on", "cycle-output", "apply"])
+def test_e3646a_sequence_enable_rejects_other_channel_outside_range(action) -> None:
+    session = E3646ADualChannelSession(other_voltage="8.1")
+    runtime = RuntimeOptions(resource="ASRL1::INSTR", confirm=True)
+    step = {"action": action, "channel": 1}
+    if action == "apply":
+        step.update(voltage=1.0, current=0.1)
+    request = SequenceRequest(runtime=runtime, parameters={"document": {"version": 1, "steps": [step]}})
+
+    result = run_core_command(request, opener=lambda *a, **kw: session)
+
+    assert result["status"] == "failed"
+    assert "E3646A channel 2" in result["failed_step"]["message"]
+    assert "OUTP ON" not in session.writes
+    assert result["cleanup"]["safe_off_attempted"] is True
+
+
+@pytest.mark.parametrize("command", ["output-off", "safe-off"])
+def test_e3646a_off_commands_do_not_require_the_range(command) -> None:
+    session = E3646ADualChannelSession(other_voltage="8.1")
+    session.responses["VOLT:RANG?"] = ""
+    runtime = RuntimeOptions(resource="ASRL1::INSTR")
+
+    data = run_operation(OperationRequest(command, runtime, {"channel": 1}), opener=lambda *a, **kw: session)
+
+    assert "OUTP OFF" in session.writes
+    if command == "safe-off":
+        assert data["output_off_confirmed"] is True
+    assert "VOLT:RANG?" not in session.queries
+
+
+def test_e3646a_output_on_all_finishes_range_checks_before_enabling(tmp_path) -> None:
+    class RangeReadSession(E3646ADualChannelSession):
+        def query(self, command: str) -> str:
+            if command == "VOLT:RANG?" and self.output_enabled:
+                raise VisaConnectionError("range query failed after global output ON")
+            return super().query(command)
+
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nconfirm_above_voltage = 2.5\n", encoding="utf-8")
+    session = RangeReadSession(other_voltage="3.0")
+    runtime = RuntimeOptions(resource="ASRL1::INSTR", safety_config=str(config), confirm=True)
+    data = run_operation(
+        OperationRequest("output-on", runtime, {"channel": "all"}), opener=lambda *a, **kw: session,
+    )
+
+    assert session.output_enabled
+    assert [output["channel"] for output in data["outputs"]] == [1, 2]
+
+
+@pytest.mark.parametrize("mode", ["dry_run", "simulate"])
+def test_e3646a_no_hardware_set_validates_any_rated_range(mode) -> None:
+    runtime = RuntimeOptions(planning_model_id="keysight-e3646a", **{mode: True})
+    for voltage, current in ((8.0, 3.0), (20.0, 1.5)):
+        run_operation(OperationRequest("set", runtime, {"channel": 1, "voltage": voltage, "current": current}))
+
+    with pytest.raises(CoreValidationError, match="do not fit any official electrical operating range"):
+        run_operation(OperationRequest("set", runtime, {"channel": 2, "voltage": 20.0, "current": 3.0}))
+
+
+@pytest.mark.parametrize("command", ["ramp", "ramp-list", "sequence"])
+def test_e3646a_workflows_reject_values_outside_active_range_before_writes(command) -> None:
+    runtime = RuntimeOptions(resource="ASRL1::INSTR", confirm=True)
+    session = FakeSession(
+        idn="KEYSIGHT,E3646A,SERIAL0000,1.0",
+        responses={"INST:NSEL?": "1", "VOLT:RANG?": "P8V"},
+    )
+    segment = {"channel": 1, "current": 0.1, "start_voltage": 7.0, "stop_voltage": 9.0, "step_voltage": 1.0}
+    if command == "ramp":
+        operation = OperationRequest(command, runtime, segment)
+    elif command == "ramp-list":
+        document = {
+            "kind": "powers-tool-ramp-list",
+            "version": 2,
+            "segments": [{**segment, "delay_ms": 0, "hold_ms": 0}],
+        }
+        operation = OperationRequest(command, runtime, {"document": document})
+    else:
+        document = {"version": 1, "steps": [{"action": "set", "channel": 1, "voltage": 9.0, "current": 0.1}]}
+        operation = SequenceRequest(runtime=runtime, parameters={"document": document})
+
+    with pytest.raises(CoreValidationError, match="LOW range"):
+        run_core_command(operation, opener=lambda *args, **kwargs: session)
+
+    assert not any(write.startswith(("VOLT ", "CURR ", "OUTP ON")) for write in session.writes)
 
 
 def test_psm2010_apply_switches_range_before_complete_pair_write() -> None:

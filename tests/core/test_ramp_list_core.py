@@ -38,6 +38,21 @@ class FakeSession:
         return '0,"No error"'
 
 
+class E3646ASession(FakeSession):
+    def query(self, command: str) -> str:
+        responses = {
+            "*IDN?": "KEYSIGHT,E3646A,SERIAL0000,1.0",
+            "INST:NSEL?": "1",
+            "VOLT:RANG?": "P8V",
+            "VOLT?": "1.0",
+            "CURR?": "0.1",
+        }
+        if command in responses:
+            self.queries.append(command)
+            return responses[command]
+        return super().query(command)
+
+
 class OutputTrackingSession(FakeSession):
     def __init__(self) -> None:
         super().__init__()
@@ -334,7 +349,7 @@ def test_ramp_list_v5_enables_each_selected_channel_once() -> None:
 
 
 def test_e3646a_ramp_list_prestages_all_channels_before_one_global_output_on() -> None:
-    class E3646AOutputSession(FakeSession):
+    class E3646AOutputSession(E3646ASession):
         def __init__(self) -> None:
             super().__init__()
             self.output_enabled = False
@@ -345,14 +360,10 @@ def test_e3646a_ramp_list_prestages_all_channels_before_one_global_output_on() -
                 self.output_enabled = True
 
         def query(self, command: str) -> str:
-            self.queries.append(command)
-            if command == "*IDN?":
-                return "KEYSIGHT,E3646A,SERIAL0000,1.0"
-            if command == "INST:NSEL?":
-                return "1"
             if command == "OUTP?":
+                self.queries.append(command)
                 return "1" if self.output_enabled else "0"
-            return '0,"No error"'
+            return super().query(command)
 
     session = E3646AOutputSession()
     doc = v5_document(
@@ -382,18 +393,7 @@ def test_e3646a_ramp_list_prestages_all_channels_before_one_global_output_on() -
 
 
 def test_e3646a_ramp_list_records_global_output_before_verification_failure() -> None:
-    class E3646AOutputVerificationFailureSession(FakeSession):
-        def query(self, command: str) -> str:
-            self.queries.append(command)
-            if command == "*IDN?":
-                return "KEYSIGHT,E3646A,SERIAL0000,1.0"
-            if command == "INST:NSEL?":
-                return "1"
-            if command == "OUTP?":
-                return "0"
-            return '0,"No error"'
-
-    session = E3646AOutputVerificationFailureSession()
+    session = E3646ASession()
     data = run_ramp_list(
         OperationRequest(
             "ramp-list",
@@ -417,16 +417,7 @@ def test_e3646a_ramp_list_records_global_output_before_verification_failure() ->
 
 
 def test_e3646a_v4_prestage_failure_preserves_legacy_channel_shape() -> None:
-    class E3646APrestageFailureSession(FakeSession):
-        def query(self, command: str) -> str:
-            self.queries.append(command)
-            if command == "*IDN?":
-                return "KEYSIGHT,E3646A,SERIAL0000,1.0"
-            if command == "INST:NSEL?":
-                return "1"
-            return '0,"No error"'
-
-    session = E3646APrestageFailureSession(fail_write="VOLT 1")
+    session = E3646ASession(fail_write="VOLT 1")
     doc = {
         "kind": RAMP_LIST_KIND,
         "version": 4,
@@ -451,18 +442,7 @@ def test_e3646a_v4_prestage_failure_preserves_legacy_channel_shape() -> None:
 
 
 def test_e3646a_ramp_list_stop_before_prestage_never_enables_global_output() -> None:
-    class E3646AStoppedSession(FakeSession):
-        def query(self, command: str) -> str:
-            self.queries.append(command)
-            if command == "*IDN?":
-                return "KEYSIGHT,E3646A,SERIAL0000,1.0"
-            if command == "INST:NSEL?":
-                return "1"
-            if command == "OUTP?":
-                return "0"
-            return '0,"No error"'
-
-    session = E3646AStoppedSession()
+    session = E3646ASession()
 
     with pytest.raises(CommandCancelled):
         run_ramp_list(
@@ -483,11 +463,11 @@ def test_e3646a_ramp_list_stop_before_prestage_never_enables_global_output() -> 
         )
 
     assert "OUTP ON" not in session.writes
-    assert not any(command.startswith(("CURR", "VOLT")) for command in session.writes)
+    assert not any(command.startswith(("CURR ", "VOLT ")) for command in session.writes)
 
 
 def test_e3646a_ramp_list_cancellation_after_global_output_on_preserves_enabled_channels() -> None:
-    class E3646ACancelDuringVerificationSession(FakeSession):
+    class E3646ACancelDuringVerificationSession(E3646ASession):
         def __init__(self) -> None:
             super().__init__()
             self.output_on_called = False
@@ -501,17 +481,13 @@ def test_e3646a_ramp_list_cancellation_after_global_output_on_preserves_enabled_
                 self.output_on_called = False
 
         def query(self, command: str) -> str:
-            self.queries.append(command)
-            if command == "*IDN?":
-                return "KEYSIGHT,E3646A,SERIAL0000,1.0"
-            if command == "INST:NSEL?":
-                return "1"
-            if command == "OUTP?" and self.output_on_called and not self.interrupted_once:
-                self.interrupted_once = True
-                raise KeyboardInterrupt("cancellation during verification")
             if command == "OUTP?":
+                self.queries.append(command)
+                if self.output_on_called and not self.interrupted_once:
+                    self.interrupted_once = True
+                    raise KeyboardInterrupt("cancellation during verification")
                 return "1" if self.output_on_called else "0"
-            return '0,"No error"'
+            return super().query(command)
 
     session = E3646ACancelDuringVerificationSession()
     doc = v5_document(
@@ -1040,15 +1016,6 @@ def test_unsupported_model_ramp_list_completion_pulse_rejects_before_segment_wri
 
 
 def test_e3646a_ramp_list_simulate_and_real_execution() -> None:
-    class E3646AFakeSession(FakeSession):
-        def query(self, command: str) -> str:
-            self.queries.append(command)
-            if command == "*IDN?":
-                return "KEYSIGHT,E3646A,MY12345678,1.0"
-            if command == "INST:NSEL?":
-                return "1"
-            return '0,"No error"'
-
     doc = document(segment(channel=2, current=0.05, start_voltage=0.5, stop_voltage=1.5, step_voltage=0.5, delay_ms=10, hold_ms=5))
 
     req_sim = OperationRequest(
@@ -1064,7 +1031,7 @@ def test_e3646a_ramp_list_simulate_and_real_execution() -> None:
             parameters={"document": doc},
             runtime=RuntimeOptions(resource="ASRL1::INSTR", dry_run=False, simulate=False, confirm=True)
     )
-    session = E3646AFakeSession()
+    session = E3646ASession()
     data_real = run_ramp_list(req_real, opener=lambda *args, **kwargs: session, sleep=lambda seconds: None)
     assert data_real["status"] == "completed"
     assert "INST:NSEL 2" in session.writes

@@ -1698,25 +1698,31 @@ def test_set_real_e36312a_sends_current_before_voltage(
             idn="KEYSIGHT,E36312A,SERIAL0000,1.0",
         ),
         "channel": channel,
+        "current": 0.05,
+        "voltage": 1.0,
         "setpoints": {"current": 0.05, "voltage": 1.0},
+        "updated_setpoints": {"current": 0.05, "voltage": 1.0},
     }
     assert captured.err == ""
 
-def test_set_real_text_output_is_minimal_without_output_enabled(monkeypatch, capsys) -> None:
+@pytest.mark.parametrize(
+    ("setpoints", "expected"),
+    [
+        (["--voltage", "1"], "Voltage: 1 V\n"),
+        (["--current", "0.05"], "Current limit: 0.05 A\n"),
+        (["--voltage", "1", "--current", "0.05"], "Current limit: 0.05 A\nVoltage: 1 V\n"),
+    ],
+)
+def test_set_real_text_output_reports_only_written_setpoints(monkeypatch, capsys, setpoints, expected) -> None:
     session = FakeSession(idn="KEYSIGHT,E36312A,SERIAL0000,1.0")
     monkeypatch.setattr(cli_runtime, "open_resource", lambda *args, **kwargs: session)
 
-    assert cli.main(output_command_args("set")) == 0
+    assert cli.main(["set", "--resource", OUTPUT_RESOURCE, "--channel", "1", *setpoints]) == 0
 
     captured = capsys.readouterr()
-    assert captured.out == (
-        f"Resource: {OUTPUT_RESOURCE}\n"
-        "Channel: 1\n"
-        "Current limit: 0.05 A\n"
-        "Voltage: 1 V\n"
-    )
-    assert "Output enabled" not in captured.out
+    assert captured.out == f"Resource: {OUTPUT_RESOURCE}\nChannel: 1\n{expected}"
     assert captured.err == ""
+
 
 def test_set_real_resource_alias_backend_timeout_resolves_once(
     monkeypatch,
@@ -2802,7 +2808,10 @@ def test_output_family_real_forwards_serial_options_to_opener(
     query_responses,
 ) -> None:
     opened = []
-    session = FakeSession(idn="KEYSIGHT,E3646A,SERIAL0000,1.0", query_responses=query_responses)
+    session = FakeSession(
+        idn="KEYSIGHT,E3646A,SERIAL0000,1.0",
+        query_responses={"VOLT:RANG?": "P8V", "VOLT?": "1.0", "CURR?": "0.05", **query_responses},
+    )
 
     def fake_open_resource(resource, resource_manager=None, *, backend=None, timeout_ms=5000, **kwargs):
         opened.append(kwargs)

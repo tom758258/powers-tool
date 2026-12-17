@@ -29,7 +29,7 @@ def _format_text_value(value: object) -> str:
         (
             "set",
             1,
-            {},
+            {"updated_setpoints": {"current": 0.05, "voltage": 1.0}},
             (
                 "Resource: USB0::SIM::E36312A::INSTR",
                 "Channel: 1",
@@ -536,7 +536,7 @@ def test_cli_thin_adapters_emit_each_formatter_line(capsys) -> None:
             current=0.05,
             voltage=1.0,
         ),
-        {},
+        {"updated_setpoints": {"current": 0.05, "voltage": 1.0}},
     )
     sequence_run._print_sequence_summary(
         {"resource": "USB0::SIM::E36312A::INSTR", "status": "completed", "completed_steps": 2}

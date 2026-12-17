@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
+from powers_tool_core.capabilities import E3646A_MODEL_ID
 from powers_tool_core.cancellation import interruptible_sleep, raise_if_cancelled
 from powers_tool_core.connection import open_resource
 from powers_tool_core.core import CommandCancelled, CoreExecutionError, CoreIoError, CoreValidationError, SequenceRequest
@@ -15,6 +16,7 @@ from powers_tool_core.drivers.e36312a import E36312APowerSupply
 from powers_tool_core.drivers.edu36311a import EDU36311APowerSupply
 from powers_tool_core.drivers.e3646a import E3646APowerSupply
 from powers_tool_core.drivers.psm2010 import PSM2010PowerSupply
+from powers_tool_core.electrical_ratings import E3646A_ELECTRICAL_RATINGS
 from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.factory import create_power_supply
 from powers_tool_core.model_resolution import (
@@ -22,6 +24,7 @@ from powers_tool_core.model_resolution import (
     resolve_no_hardware_runtime,
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
+from powers_tool_core.operations import _validate_e3646a_setpoint, _validate_global_output_enable
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.safety import SafetyConfigError, SafetyLimits, SafetyValidationError, resolve_safety_config, validate_channel, validate_setpoint
 from powers_tool_core.setpoint_limits import validate_effective_setpoint
@@ -108,6 +111,9 @@ def _run_sequence_admitted(
     if sequence_feature_requirements(plan) and not planning_resolved:
         request = replace(request, runtime=resolve_no_hardware_runtime(request.runtime))
         plan = sequence_plan(request, document)
+
+    if request.runtime.planning_model_id == E3646A_MODEL_ID and (request.runtime.dry_run or request.runtime.simulate):
+        _validate_e3646a_planned_setpoints(request, plan)
 
     if request.parameters.get("lint", False):
         return {
@@ -644,7 +650,9 @@ def execute_sequence_step(
         return {"index": step["index"], "action": action, "channel": channel}
     if action == "output-on":
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
-        for selected_channel in sequence_channels(channel, power_supply.capabilities.channels):
+        channels = sequence_channels(channel, power_supply.capabilities.channels)
+        _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+        for selected_channel in channels:
             power_supply.output_on(channel=selected_channel)
         return {"index": step["index"], "action": action, "channel": channel}
     if action == "cycle-output":
@@ -652,6 +660,7 @@ def execute_sequence_step(
         channels = sequence_channels(channel, power_supply.capabilities.channels)
         enabled_channels: list[int] = []
         try:
+            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
             for selected_channel in channels:
                 raise_if_cancelled(stop_requested)
                 power_supply.output_on(channel=selected_channel)
@@ -681,6 +690,7 @@ def execute_sequence_step(
                 power_supply.set_current_limit(channel=selected_channel, current=current)
                 power_supply.set_voltage(channel=selected_channel, voltage=voltage)
             if action == "apply" and not parameters.get("no_output", False):
+                _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
                 power_supply.output_on(channel=selected_channel)
         return {"index": step["index"], "action": action, "channel": channel, "voltage": voltage, "current": current}
     raise CoreValidationError(f"unsupported sequence action: {action}")
@@ -752,6 +762,9 @@ def _validate_sequence_effective(
     channel: int,
     values: dict[str, float],
 ) -> None:
+    if isinstance(power_supply, E3646APowerSupply):
+        _validate_e3646a_setpoint(request, power_supply, channel, **values)
+        return
     limits = _safety_limits_for_channel(request, model=model, channel=channel)
     try:
         validate_effective_setpoint(
@@ -764,6 +777,28 @@ def _validate_sequence_effective(
         )
     except SafetyValidationError as exc:
         raise CoreValidationError(str(exc)) from exc
+
+
+def _validate_e3646a_planned_setpoints(request: SequenceRequest, plan: dict[str, Any]) -> None:
+    ratings = E3646A_ELECTRICAL_RATINGS
+    for step in plan["steps"]:
+        action = step["action"]
+        if action not in {"set", "apply"}:
+            continue
+        parameters = step["parameters"]
+        selection = sequence_channel(parameters.get("channel", 1), allow_all=(action == "apply"))
+        for channel in sequence_channels(selection, tuple(ratings.channels)):
+            try:
+                validate_effective_setpoint(
+                    model=ratings.model,
+                    channel=channel,
+                    electrical_ratings=ratings,
+                    safety_limits=_safety_limits_for_channel(request, model=ratings.model, channel=channel),
+                    voltage=parameters["voltage"],
+                    current=parameters["current"],
+                )
+            except SafetyValidationError as exc:
+                raise CoreValidationError(f"sequence step {step['index']}: {exc}") from exc
 
 
 def _safety_limits_for_channel(request: SequenceRequest, *, model: str | None, channel: int) -> SafetyLimits | None:

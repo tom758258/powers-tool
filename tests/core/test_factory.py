@@ -6,7 +6,11 @@ from powers_tool_core.drivers.e3646a import E3646APowerSupply
 from powers_tool_core.drivers.edu36311a import EDU36311APowerSupply
 from powers_tool_core.drivers.generic_scpi import GenericScpiPowerSupply
 from powers_tool_core.drivers.psm2010 import PSM2010PowerSupply
-from powers_tool_core.electrical_ratings import E36312A_ELECTRICAL_RATINGS, EDU36311A_ELECTRICAL_RATINGS
+from powers_tool_core.electrical_ratings import (
+    E36312A_ELECTRICAL_RATINGS,
+    E3646A_ELECTRICAL_RATINGS,
+    EDU36311A_ELECTRICAL_RATINGS,
+)
 from powers_tool_core.factory import create_power_supply, select_driver
 from powers_tool_core.core import UnsupportedModelError
 from powers_tool_core.models import parse_idn
@@ -93,6 +97,7 @@ def test_keysight_model_specific_drivers_expose_conservative_capabilities() -> N
         channels=(1, 2),
         simulated_measure_channels=(1, 2),
         real_measure_channels=(1, 2),
+        electrical_ratings=E3646A_ELECTRICAL_RATINGS,
     )
 
 

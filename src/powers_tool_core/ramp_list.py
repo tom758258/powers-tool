@@ -13,6 +13,7 @@ from powers_tool_core.cancellation import interruptible_sleep, raise_if_cancelle
 from powers_tool_core.connection import open_resource
 from powers_tool_core.core import (
     CommandCancelled,
+    ConfirmationRequiredError,
     CoreExecutionError,
     CoreIoError,
     CoreValidationError,
@@ -35,6 +36,7 @@ from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.operations import (
     ScpiLoggingSession,
     _require_confirmation_if_needed,
+    _validate_global_output_enable,
     ramp_voltages,
 )
 from powers_tool_core.safety import SafetyConfigError, SafetyValidationError, resolve_safety_config, validate_setpoint
@@ -117,8 +119,7 @@ def _run_ramp_list_admitted(
     if not isinstance(document, dict):
         raise CoreValidationError("admitted ramp-list requires document")
     plan = ramp_list_plan(request, document)
-    if request.runtime.simulate:
-        _validate_known_simulated_plan(request, plan)
+    _validate_planned_model_setpoints(request, plan)
     if request.parameters.get("lint", False):
         return {
             "status": "valid",
@@ -476,9 +477,9 @@ def execute_ramp_list(
                     f"ramp-list real execution is only supported for E36312A, E3646A, EDU36311A, or PSM-2010; "
                     f"found {type(power_supply).__name__} from *IDN? response"
                 )
-            _validate_plan_for_power_supply(request, plan, power_supply, idn_raw)
             if plan.get("completion_pulse") and not isinstance(power_supply, E36312APowerSupply):
                 raise CoreValidationError("ramp-list completion pulses are only supported for E36312A")
+            _validate_plan_for_power_supply(request, plan, power_supply, idn_raw)
             enabled_channels: list[int] = []
 
             def record_enabled_channels(channels: tuple[int, ...]) -> None:
@@ -500,6 +501,7 @@ def execute_ramp_list(
                 try:
                     raise_if_cancelled(stop_requested)
                     _prestage_e3646a_output(
+                        request,
                         power_supply,
                         plan,
                         stop_requested=stop_requested,
@@ -528,6 +530,8 @@ def execute_ramp_list(
                         },
                         reporter=cleanup_reporter,
                     )
+                except ConfirmationRequiredError:
+                    raise
                 except (VisaConnectionError, ValueError, CoreValidationError, CoreExecutionError) as exc:
                     details = exc.data if isinstance(exc, CoreExecutionError) else None
                     failed_segment = {
@@ -952,6 +956,7 @@ def _validate_plan_for_power_supply(
     idn_raw: str,
 ) -> None:
     model = parse_idn(idn_raw).model
+    live_ranges: dict[int, str] = {}
     for segment in plan["segments"]:
         selected = _segment_channels(segment)
         unsupported = tuple(
@@ -976,6 +981,9 @@ def _validate_plan_for_power_supply(
         try:
             for channel in canonical:
                 limits = _safety_limits(request, channel=channel, model=model)
+                if not request.runtime.simulate and isinstance(power_supply, E3646APowerSupply):
+                    if channel not in live_ranges:
+                        live_ranges[channel] = power_supply.output_range(channel=channel)
                 for voltage in segment["voltages"]:
                     validate_setpoint(channel=channel, voltage=voltage, current=segment["current"], limits=limits)
                     validate_effective_setpoint(
@@ -985,6 +993,7 @@ def _validate_plan_for_power_supply(
                         safety_limits=limits,
                         voltage=voltage,
                         current=segment["current"],
+                        operating_range=live_ranges.get(channel),
                     )
                     if plan["enable_output"]:
                         _require_confirmation_if_needed(
@@ -999,6 +1008,7 @@ def _validate_plan_for_power_supply(
 
 
 def _prestage_e3646a_output(
+    request: OperationRequest,
     power_supply: E3646APowerSupply,
     plan: dict[str, Any],
     *,
@@ -1042,6 +1052,7 @@ def _prestage_e3646a_output(
             ) from exc
         completed_channels.append(channel)
     raise_if_cancelled(stop_requested)
+    _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
     power_supply.output_on(channel=ordered_channels[0])
     on_output_enabled(ordered_channels)
     checks = [
@@ -1099,16 +1110,17 @@ def _strict_number(value: Any) -> int | float:
     return value
 
 
-def _validate_known_simulated_plan(request: OperationRequest, plan: dict[str, Any]) -> None:
+def _validate_planned_model_setpoints(request: OperationRequest, plan: dict[str, Any]) -> None:
+    from powers_tool_core.capabilities import E3646A_MODEL_ID
     from powers_tool_core.electrical_ratings import ratings_for_model_id
-    from powers_tool_core.identity import planning_model_id_from_sim_resource
-    from powers_tool_core.testing.simulator import SIMULATED_IDN
 
-    idn = SIMULATED_IDN.get(request.runtime.resource or "")
-    model = parse_idn(idn).model if idn else None
-    ratings = ratings_for_model_id(planning_model_id_from_sim_resource(request.runtime.resource))
+    model_id = request.runtime.planning_model_id
+    if not request.runtime.simulate and not (request.runtime.dry_run and model_id == E3646A_MODEL_ID):
+        return
+    ratings = ratings_for_model_id(model_id)
     if ratings is None:
         return
+    model = ratings.model
     for segment in plan["segments"]:
         try:
             for channel in _segment_channels(segment):

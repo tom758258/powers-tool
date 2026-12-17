@@ -87,6 +87,7 @@ def test_unknown_model_has_no_invented_rating() -> None:
     assert set(electrical_ratings_by_model_metadata()) == {
         "gw-instek-psm-2010",
         "keysight-e36312a",
+        "keysight-e3646a",
         "keysight-edu36311a",
     }
 
