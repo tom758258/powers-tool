@@ -17,25 +17,6 @@ Vendor-specific Driver、Alias、手冊、SCPI 與支援資訊仍保留正確的
 確切範圍參閱 [支援型號](docs/core/supported-models.zh-TW.md)；規劃及預期型號防護參閱
 [CLI README](docs/cli/README.zh-TW.md#planning-identities-與-live-expected-model-guards)。
 
-## VISA 後端
-
- Python 安裝及 Windows Bundle 都包含 PyVISA、PyVISA-py，另有支援
-TCPIP 網路介面探索的 `psutil` 和 HiSLIP 探索的 `zeroconf`。System VISA 預設選用
-IVI (`@ivi`)，需另行安裝 Keysight IO Libraries Suite、NI-VISA 等執行環境；
-載入失敗不會回退到 `@py`，即使設定 `PYVISA_LIBRARY=@py` 也是如此。
-
-可透過 CLI
-`--backend @py` 或 WebUI「Device options（裝置選項）→ VISA Backend（VISA 後端）」明確選擇 PyVISA-py；CLI 也保留
-受政策限制的自訂 VISA Library 路徑與 Backend 選項。不隨附選用的 USB／Serial 函式庫。
-
-E36312A 和 EDU36311A 的 **TCPIP + PyVISA-py (`@py`)** 已有經驗證的 Product-open
-精確支援範圍；USB + `@py` 及其他型號／Backend 組合不得據此推論為支援，Sequence
-與 Trigger 子功能亦受個別限制。
-
-Backend 可載入、儀器可辨識，或已安裝 VISA Runtime，
-均不代表已取得 Product 支援。dry-run、Simulator 和一般無硬體測試不需要實體儀器或
-廠商 VISA Runtime；實機限制詳見 [支援型號](docs/core/supported-models.zh-TW.md)。
-
 ## 功能特性
 
 - 透過 VISA 使用 USB、LAN 或明確設定的 RS-232/ASRL 控制支援的直流電源供應器
@@ -47,6 +28,23 @@ Backend 可載入、儀器可辨識，或已安裝 VISA Runtime，
 - 透過共用 Core 執行 Ramp、Ramp-list、Sequence、Trigger、Snapshot、Restore 與 Protection 工作流程
 - 輸出 JSON／JSONL，供自動化、Agent 和 Orchestrator 使用
 - 實機輸出必須明確 Opt-in；預設測試及模擬流程不啟用儀器輸出
+
+## VISA 後端
+
+Python 安裝及 Windows Bundle 都包含 PyVISA、PyVISA-py，另有支援 TCPIP
+網路介面探索的 `psutil` 和 HiSLIP 探索的 `zeroconf`。System VISA 預設選用
+IVI (`@ivi`)，需另行安裝 Keysight IO Libraries Suite、NI-VISA 等執行環境；
+載入失敗不會回退到 PyVISA-py，即使設定 `PYVISA_LIBRARY=@py` 也是如此。可透過
+CLI `--backend @py` 或 WebUI「裝置選項（Device options）→ VISA 後端（VISA
+Backend）」明確選擇 PyVISA-py；CLI 也保留受政策限制的自訂 VISA Library 路徑與
+Backend 選項，不隨附選用的 USB／Serial 函式庫。
+
+E36312A 和 EDU36311A 的 **TCPIP + PyVISA-py (`@py`)** 已有經驗證的 Product-open
+精確支援範圍；USB + `@py` 及其他型號／Backend 組合仍不支援，Sequence 與
+Trigger 子功能亦受個別限制。Backend 可載入、儀器可辨識，或已安裝 VISA
+Runtime，均不代表已取得 Product 支援。dry-run、Simulator 和一般無硬體測試
+不需要實體儀器或廠商 VISA Runtime；實機限制詳見
+[支援型號](docs/core/supported-models.zh-TW.md)。
 
 ## 專案結構
 
@@ -67,6 +65,7 @@ src/
   powers_tool_cli/
   powers_tool_webui/
 desktop/
+  assets/
   package.json
   package-lock.json
   main.cjs
@@ -119,9 +118,6 @@ cd path\to\powers-tool
 
 ```powershell
 py -m pip install --user uv
-```
-
-```powershell
 uv --version
 ```
 
@@ -129,9 +125,6 @@ uv --version
 
 ```powershell
 uv venv .venv
-```
-
-```powershell
 uv sync --all-extras --link-mode=copy
 ```
 
@@ -155,7 +148,8 @@ uv venv .venv --python 3.12
 uv sync --all-extras --link-mode=copy --reinstall-package powers-tool
 ```
 
-一般安裝只需 `uv sync`；更多無硬體操作參閱
+一般安裝只需上面的 `uv sync --all-extras --link-mode=copy`；不要改跑 plain
+`uv sync`，它會移除 WebUI 與開發 Extras。更多無硬體操作參閱
 [CLI Quick Start](docs/cli/README.zh-TW.md#快速開始) 和
 [WebUI 使用者指南](docs/webui/USER_GUIDE.zh-TW.md)。
 
@@ -183,7 +177,9 @@ npm ci
 npm start
 ```
 
-詳細指令與介面操作請參閱 [CLI README](docs/cli/README.zh-TW.md) 及
+會啟用輸出的實機範例（例如 CLI README 的 `apply`）在成功完成後輸出仍保持
+開啟；使用完畢請以 `output-off` 或 `safe-off` 明確關閉。詳細指令與介面操作
+請參閱 [CLI README](docs/cli/README.zh-TW.md) 及
 [WebUI 使用者指南](docs/webui/USER_GUIDE.zh-TW.md)。
 
 ## 建置
@@ -203,8 +199,10 @@ dist\powers_tool-<version>-py3-none-any.whl
 dist\powers_tool-<version>.tar.gz
 ```
 
-Distribution Inspector 會檢查 Wheel／Sdist，排除 Validation Scripts、Private Fixtures、
-Candidate Evidence 及 Internal Tests。Windows Bundle 另以 PyInstaller Onedir 建立。
+`python -m build` 本身不做內容檢查。Wheel／Sdist 內容由正式 Release
+Acceptance 與 CI Packaging Smoke 的 Distribution Inspector 檢查，排除
+Validation Scripts、Private Fixtures、Candidate Evidence 及 Internal Tests。
+Windows Bundle 另以 PyInstaller Onedir 建立。
 
 ### Windows Bundle
 
@@ -241,15 +239,8 @@ Bundle 的 Launcher 與安裝後的 `powers-tool-webui-launcher` 都使用
 
 ### Desktop 開發
 
-開發 Desktop 時，可在 `desktop/` 啟動重用 WebUI 的 Electron Shell：
-
-```powershell
-Set-Location .\desktop
-npm ci
-npm start
-```
-
-Desktop 使用私有 WebUI Host，視窗會依顯示器工作區調整，並支援 System／Light／Dark
+開發 Desktop 時，以[快速開始](#快速開始)的指令啟動重用 WebUI 的 Electron
+Shell。Desktop 使用私有 WebUI Host，視窗會依顯示器工作區調整，並支援 System／Light／Dark
 主題；外觀詳見 [WebUI README](docs/webui/README.zh-TW.md)。允許多個 Instance 控制
 **不同**的儀器，但不得由不同 Client 同時操作同一個實體儀器 Resource。
 
@@ -259,7 +250,18 @@ Desktop 使用私有 WebUI Host，視窗會依顯示器工作區調整，並支�
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_desktop.ps1
 ```
 
-產生 `Powers Tool.exe`、三個 Python 執行檔、Electron Runtime，以及共用
+產物：
+
+```text
+dist\desktop\win-unpacked\
+  Powers Tool.exe
+  powers-tool.exe
+  powers-tool-webui-launcher.exe
+  powers-tool-webui-host.exe
+  _internal\
+```
+
+其中包含 `Powers Tool.exe`、三個 Python 執行檔、Electron Runtime，以及共用
 `_internal`；正式版以相同目錄製作 Windows ZIP。
 
 使用封裝的 CLI 進行無硬體 Smoke：
@@ -305,7 +307,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\release-accept
 Windows x64 工具與所有版本宣告，包含：
 
 - 完整執行一次無硬體測試，再從已驗收 Commit 的來源快照只建置一次 Release，
-  中間產物留在本次驗收目錄內。
+  建置中間產物留在本次驗收目錄內（Preflight 與 PlanOnly 產物寫入
+  `.tmp_tests/cli_preflight/` 與 `.tmp_tests/live_cli_check/`）。
 - 檢查 Wheel、Sdist、Desktop ZIP Layout、Metadata、授權，以及四個 Release
   檔案的 SHA-256。
 - 以鎖定相依版本分別在乾淨環境安裝最終 Wheel 與 Sdist，確認兩者的套件、
@@ -325,8 +328,9 @@ Windows x64 工具與所有版本宣告，包含：
 手動 GitHub Actions **Build Windows** 提供 `bundle`、`desktop`、`release` 與
 `release-acceptance`；前三者僅供下載 Build Artifacts。只有從 `main` 使用
 `release-acceptance` 並明確設定 `create_draft=true`，在報告、Commit、版本及
-Checksums 驗證成功後，才能由已驗收的原始產物及對應 CHANGELOG 建立 Draft Release；
-正式發布仍需人工審查。
+Checksums 驗證成功後，才能由已驗收的原始產物及對應 CHANGELOG 建立 Draft Release。
+建立 Draft 前，Workflow 會檢查 Version Tag 與既有 Release 未被占用，並以
+已驗收的 Commit 為目標；正式發布仍需人工審查。
 
 此驗收不做 VISA 探索、開啟 Resource、送出 SCPI，
 不會自動發布；HEAD 或工作樹改變時驗收失敗。
@@ -336,7 +340,8 @@ Checksums 驗證成功後，才能由已驗收的原始產物及對應 CHANGELOG
 Pytest 預設使用已忽略的專案內 `.tmp_pytest/`；從根目錄執行。若單次測試需獨立
 暫存位置，使用 `--basetemp .tmp_tests/<purpose>`，不得寫入私人 `Local/`。
 
-開發時先執行各元件的 Focused Tests：
+開發時先執行各元件的 Focused Tests（WebUI 測試包含 Node.js Runtime
+測試，需先安裝 Node.js）：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests\core -q -p no:cacheprovider
@@ -350,7 +355,10 @@ Pytest 預設使用已忽略的專案內 `.tmp_pytest/`；從根目錄執行。�
 .\.venv\Scripts\python.exe -m ruff check src tests scripts\release_tool.py scripts\release_builders.py scripts\release_artifacts.py scripts\desktop_bundle_smoke.py scripts\ci_packaging_smoke.py
 ```
 
-執行快速無硬體測試（排除指定 Windows Wrapper 和 Release Acceptance Contract Tests）：
+執行快速無硬體測試。此指令只排除 Windows Wrapper 與 Release Acceptance
+Contract 兩個測試檔，仍包含 Live Validation 的 Windows PowerShell Contract
+測試與 WebUI Node.js Runtime 測試，因此需先安裝 Node.js；其涵蓋範圍比 CI
+主套件（排除 `windows_powershell` 與 `frontend_node` Marker）更廣：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider --ignore=tests\cli\test_cli_wrappers.py --ignore=tests\packaging\test_release_acceptance.py
@@ -363,7 +371,7 @@ Packaging Smoke 依變更路徑條件執行。
 完整 Release Acceptance 不屬一般 PR CI。
 詳見 [測試指南](docs/testing-guidelines.md)。
 
-腳本化與實機驗證請參閱 [CLI README](docs/cli/README.zh-TW.md#scripted-validation)。
+腳本化與實機驗證請參閱 [CLI README](docs/cli/README.zh-TW.md#腳本驗證)。
 實機測試必須由使用者明確選擇並提供 VISA Resource，絕不由一般測試自動啟動。
 
 ## 文件
@@ -386,10 +394,9 @@ Packaging Smoke 依變更路徑條件執行。
 
 ## 貢獻
 
-貢獻、開發 ownership、no-hardware 測試期望、contributor validation-artifact
-workflow 與變更規則請參閱 [CONTRIBUTING](docs/CONTRIBUTING.md)。變更 live
-model、command、transport 或 backend 支援時，適用情況下需要可審閱的真機
-evidence。
+開發權責、無硬體測試期望、貢獻者驗證產物流程與變更規則請參閱
+[貢獻指南](docs/CONTRIBUTING.md)。變更實機型號、指令、傳輸或後端支援時，
+適用情況下需要可審閱的實機證據。
 
 ## 授權條款與免責聲明
 

@@ -37,7 +37,8 @@ The three import packages have distinct responsibilities:
 - `powers_tool_webui` is the browser and HTTP adapter.
 
 The dependency direction is `CLI -> Core` and `WebUI -> Core`. Core must not
-import either adapter. Frontend enabled/disabled state is UX only; Core is the
+import either adapter, and CLI and WebUI are peer adapters that must not import
+each other. Frontend enabled/disabled state is UX only; Core is the
 final safety and exact-scope authority.
 
 Keep the Core architecture vendor-neutral. New vendor or model support still
@@ -51,10 +52,11 @@ dry-run coverage for the changed behavior. Run relevant Core, CLI, WebUI, and
 documentation/ownership tests, followed by the full no-hardware suite when
 practical.
 
-The packaging identity tests scan every tracked UTF-8 text file for the frozen
-legacy framework-name inventory. Retained historical, negative-test, and
-deferred localized references require an exact file/token/count allowlist with
-a documented reason; a new occurrence or allowlist-count drift fails the gate.
+The packaging identity tests scan the active packaging and runtime paths
+(`pyproject.toml`, `src`, `.github/workflows`, `scripts`, and the two
+distribution inspectors) for legacy identity tokens in `.py`, `.ps1`, `.toml`,
+`.yml`, and `.yaml` files. Negative-regression exemptions are an exact
+file/token set in the test; any other occurrence fails the gate.
 
 Real-instrument evidence is required before proposing a new model, command,
 workflow, SCPI behavior, VISA/backend behavior, transport scope, output setup,
@@ -175,6 +177,10 @@ case is reusable.
 
 ## Artifact requirements
 
+Never upload or manually copy files from `private/`.
+
+### Default (minimal)
+
 Preflight and Live/PlanOnly validation default to `minimal` artifacts.
 Small CLI JSON/stdout/stderr outputs are captured and checked in memory.
 Files required for CSV/JSONL, snapshot, sequence, trigger, or other assertions
@@ -182,10 +188,7 @@ are temporary until all necessary checks complete. Each successful or ordinarily
 failed run retains redacted `shareable/report.json` and
 `shareable/summary.md` (per target for Preflight `-Target all`); these are
 sufficient formal review attachments when they contain the exact-scope
-assertions and observed results. Use `-DebugArtifacts` to retain private raw
-and detailed redacted shareable diagnostics when needed. Never upload or
-manually copy files from `private/`. Shareable report generation failure is
-itself a failed run, retaining only redacted `private/error-summary.md`.
+assertions and observed results.
 
 The minimal report must retain commit SHA, package version, expected and
 detected manufacturer/model identity, firmware, redacted serial, transport,
@@ -194,6 +197,14 @@ exit codes, actual assertions, failures and partial results, output state,
 instrument error queue, trigger and workflow evidence, and cleanup outcome.
 References to discarded files must be absent or null. Passing validation
 does not self-authorize or expand Core Product support.
+
+### Debug (`-DebugArtifacts`)
+
+Use `-DebugArtifacts` to retain private raw and detailed redacted shareable
+diagnostics when needed. Shareable report generation failure is itself a
+failed run, retaining only redacted `private/error-summary.md`.
+
+### Failure and promotion
 
 Failed validation is still useful evidence and must not be discarded. Passing
 artifacts for pending or new exact scopes are candidate evidence; regression

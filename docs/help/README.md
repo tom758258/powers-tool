@@ -24,7 +24,9 @@ guide pages, Supported Models pages, and shared Help CSS under
 `src/powers_tool_webui/static/help/`.
 
 Editing or saving a canonical Markdown source does not by itself update the
-tracked runtime Help assets. After changing maintained Help content, run the
+tracked runtime Help assets. Prepare the environment first with
+`uv sync --all-extras --locked --link-mode=copy` (the generator and the checks
+below need the `dev` extra). After changing maintained Help content, run the
 generator explicitly into a temporary directory:
 
 ```powershell
@@ -43,10 +45,15 @@ are:
 | `docs/cli/USER_GUIDE.zh-TW.md` | `cli.zh-TW.html` | `src/powers_tool_cli/help/cli.zh-TW.html` |
 | `docs/webui/USER_GUIDE.md` | `webui.html` | `src/powers_tool_webui/static/help/webui.html` |
 | `docs/webui/USER_GUIDE.zh-TW.md` | `webui.zh-TW.html` | `src/powers_tool_webui/static/help/webui.zh-TW.html` |
+| `docs/core/supported-models.md` | `supported-models.html` | `src/powers_tool_cli/help/supported-models.html` |
+| `docs/core/supported-models.md` | `supported-models.html` | `src/powers_tool_webui/static/help/supported-models.html` |
+| `docs/core/supported-models.zh-TW.md` | `supported-models.zh-TW.html` | `src/powers_tool_cli/help/supported-models.zh-TW.html` |
+| `docs/core/supported-models.zh-TW.md` | `supported-models.zh-TW.html` | `src/powers_tool_webui/static/help/supported-models.zh-TW.html` |
+| `docs/help/help.css` | `help.css` | `src/powers_tool_cli/help/help.css` |
+| `docs/help/help.css` | `help.css` | `src/powers_tool_webui/static/help/help.css` |
 
-If Supported Models Markdown or shared Help presentation sources change,
-synchronize the corresponding generated Supported Models pages and/or shared
-CSS for each affected runtime owner as well.
+Synchronize the rows for each affected runtime owner; a Supported Models or
+shared CSS change affects both runtimes.
 
 Never manually edit generated Help HTML as a second documentation source.
 

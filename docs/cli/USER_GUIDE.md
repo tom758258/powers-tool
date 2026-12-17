@@ -5,8 +5,10 @@ already-installed `powers-tool` command to control supported DC power
 supplies. The framework is vendor-neutral, while the currently supported
 hardware is the exact Product scope in [Supported Models](../core/supported-models.md).
 It focuses on normal product operation, important limits, and safe behavior.
-For command-specific options and usage, run
-`powers-tool <command> --help`.
+Model support authority is [Supported Models](../core/supported-models.md);
+this guide covers the common workflow and the model differences an operator
+needs, without reproducing the full support matrix. For command-specific
+options and usage, run `powers-tool <command> --help`.
 
 ## Choose Your Interface
 
@@ -47,16 +49,20 @@ powers-tool --version
 
 ### VISA backend
 
-Normal Product use leaves `--backend` unset and explicitly uses System VISA
-through IVI (`@ivi`). A missing IVI runtime fails without fallback, regardless
-of `PYVISA_LIBRARY`. Use `--backend @py` to explicitly select the included
-PyVISA-py backend. Loading it does not itself grant Product support. Only E36312A and EDU36311A
-over TCPIP + PyVISA-py (`@py`) have Product-open scopes,
-with individually validated Sequence and Trigger subfeatures.
+- Normal Product use leaves `--backend` unset and explicitly uses System VISA
+  through IVI (`@ivi`). A missing IVI runtime fails without fallback,
+  regardless of `PYVISA_LIBRARY`.
+- Use `--backend @py` to explicitly select the included PyVISA-py backend.
+  Loading it does not itself grant Product support.
+- Only E36312A and EDU36311A over TCPIP + PyVISA-py (`@py`) have Product-open
+  scopes, and only for individually accepted sub-features: `sequence` allows
+  only the `set`, `output-off`, `output-on`, `output-state`, and `readback`
+  actions there, and E36312A `trigger-step`/`trigger-list` allow the BUS
+  source while `immediate` remains closed on that backend.
+- USB + `@py` remains closed. Specifying another backend does not unlock
+  Product support; unsupported model, command, transport, backend, or feature
+  combinations still fail closed.
 
-USB + `@py`
-remains closed. Specifying another backend does not unlock Product support; unsupported
-model, command, transport, backend, or feature combinations still fail closed.
 For command-specific options, run `powers-tool <command> --help`.
 
 ## Built-in Help
@@ -140,11 +146,12 @@ resources after a device is disconnected or unavailable. `--live-only` opens
 each discovered resource, queries `*IDN?`, and prints only resources that
 answered.
 
-Use `--verify` when diagnosing stale entries because it reports both live and
-failed resources:
+To diagnose stale entries, compare the plain list with `--live-only`:
+resources in the plain list but missing from `--live-only` did not answer.
+Add `--log-scpi` to see the verification query for each live check:
 
 ```powershell
-.\powers-tool.exe list-resources --verify
+.\powers-tool.exe list-resources --live-only --log-scpi
 ```
 
 Add `--json` when copying results into automation:
@@ -168,46 +175,6 @@ Please note:
   model-specific notes below distinguish E3646A from PSM-2010.
 * These are documentation convenience variables, not hidden CLI defaults.
 * Live commands still require an explicit `--resource` argument.
-
-## Finite Workflow Loops
-
-### Channel selection
-
-Ramp accepts either `--channel N` or `--channels N,N`, but not both. Multi-channel Ramp applies the same current and voltage path to every selected channel in model channel order.
-
-Progress and completion pulses count logical voltage steps, after all selected channels finish; the existing single-channel command remains compatible.
-
-### Loop count
-
-Ramp, Ramp List, and Sequence accept `--loop-count N`, the total number of complete executions.
-
-| Value | Behavior |
-| --- | --- |
-| 1 | Normal single run |
-| 2 | Restarts once |
-| 10,000 | Maximum total executions |
-
-Values outside the strict integer range 1 through 10,000 are rejected. For Ramp List and Sequence files, the precedence is:
-
-1. Explicit CLI value.
-2. File value.
-3. 1 for older supported file versions.
-
-### Ramp List document format
-
-Ramp List v5 is the current file format. Each Segment uses `channels` and may select a different channel combination. Selected channels share that Segment's current and voltage path and advance in lockstep.
-
-v2/v3/v4 files with one `channel` per Segment remain supported.
-
-### Completion pulses
-
-| Workflow | Timing |
-| --- | --- |
-| Ramp | Every logical step, each complete Ramp iteration, or once after all loops |
-| Ramp List | Every logical step, each Segment, or once after all loops |
-| Sequence | Existing per-Step `trigger-pulse` action; no top-level completion pulse |
-
-Loop-complete pulse timing requires at least two total executions.
 
 ## E3646A RS-232 / ASRL
 
@@ -240,14 +207,14 @@ $env:POWERS_TOOL_ASRL_RESOURCE = "ASRL1::INSTR"
 Plain `list-resources` normally does not need serial settings:
 
 ```powershell
-powers-tool list-resources
+.\powers-tool.exe list-resources
 ```
 
 If Keysight IO Libraries Suite / Connection Expert already has the ASRL
 resource configured, try a read-only check without overriding those settings:
 
 ```powershell
-powers-tool verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE"
+.\powers-tool.exe verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE"
 ```
 
 To explicitly apply serial settings for one command, pass only the fields you
@@ -256,7 +223,7 @@ parity, 2 stop bits, and DTR/DSR handshake, but the instrument front-panel
 settings may have been changed:
 
 ```powershell
-powers-tool verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --serial-baud-rate 9600 --serial-data-bits 8 --serial-parity none --serial-stop-bits 2 --serial-flow-control dtr_dsr --serial-remote --serial-local-on-close
+.\powers-tool.exe verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --serial-baud-rate 9600 --serial-data-bits 8 --serial-parity none --serial-stop-bits 2 --serial-flow-control dtr_dsr --serial-remote --serial-local-on-close
 ```
 
 `--serial-remote` sends `SYST:REM`. `--serial-local-on-close` best-effort
@@ -268,10 +235,10 @@ only when explicitly requested.
 Useful read/status examples:
 
 ```powershell
-powers-tool identify --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --serial-remote --serial-local-on-close
-powers-tool readback --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --serial-remote --serial-local-on-close
-powers-tool measure --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 2 --serial-remote --serial-local-on-close
-powers-tool output-state --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --serial-remote --serial-local-on-close
+.\powers-tool.exe identify --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --serial-remote --serial-local-on-close
+.\powers-tool.exe readback --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --serial-remote --serial-local-on-close
+.\powers-tool.exe measure --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 2 --serial-remote --serial-local-on-close
+.\powers-tool.exe output-state --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --serial-remote --serial-local-on-close
 ```
 
 For serial read/write termination in PowerShell, use aliases when possible:
@@ -282,13 +249,35 @@ not override the VISA setting.
 
 PSM-2010 Product LIVE operation is also limited to its documented ASRL / RS-232
 + system VISA scope. It uses CH1 and global output control, and Live Data can
-report its current LOW/HIGH operating range.
+report its current LOW/HIGH operating range. Unlike E3646A, its accepted
+commands include protection status/configuration, snapshot/restore, and
+`validate-readonly`, in addition to read-only, setpoint/output, ramp, and
+software-sequence workflows; Powers Trigger commands and OCP-delay
+configuration are not supported. Its snapshot records the LOW/HIGH range.
 
 Do not assume the E3646A factory serial example applies to PSM-2010. This guide
 does not define a PSM-2010 factory serial profile; use the actual instrument and
 VISA configuration, and apply explicit serial overrides only when the setup
-requires them. See [Supported Models](../core/supported-models.md) for the
-current PSM-2010 command scope.
+requires them:
+
+```powershell
+.\powers-tool.exe verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE"
+.\powers-tool.exe readback --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --json --log-scpi
+.\powers-tool.exe validate-readonly --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --json --log-scpi
+.\powers-tool.exe output-off --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --json --log-scpi
+```
+
+See [Supported Models](../core/supported-models.md) for the current PSM-2010
+command scope.
+
+## EDU36311A Notes
+
+EDU36311A follows the E36312A USB/TCPIP workflow above with three channels,
+including read-only, output, and protection commands. The differences an
+operator needs are: native Trigger/LIST, `snapshot`, and
+`restore-from-snapshot` are not available for EDU36311A, and its
+`protection_features` values are the same as E36312A. See
+[Supported Models](../core/supported-models.md) for the exact scope.
 
 ## Read-Only Workflow
 
@@ -301,8 +290,10 @@ Use read-only commands first when validating an instrument:
 .\powers-tool.exe validate-readonly --resource "$env:POWERS_TOOL_RESOURCE" --json --log-scpi
 ```
 
-These commands query identity, programmed setpoints, measured values, status,
-or protection state. They do not intentionally enable outputs.
+These commands query identity, programmed setpoints (`readback`; use
+`measure` for measured values), status, or protection state. They do not
+intentionally enable outputs. `validate-readonly` is available for E36312A,
+EDU36311A, and PSM-2010, not E3646A.
 
 ## Telemetry Logging
 
@@ -313,11 +304,13 @@ caller:
 .\powers-tool.exe log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv telemetry.csv --jsonl telemetry.jsonl
 ```
 
-The following CSV illustrates one telemetry row, not a real measurement or the complete output of the `--channel all` example:
+The following CSV illustrates the first simulator telemetry row (serial and
+programmed values match the simulator defaults; the timestamp will differ),
+not a real measurement or the complete output of the `--channel all` example:
 
 ```csv
 timestamp,resource,resource_alias,model,serial,channel,programmed_voltage,programmed_current,measured_voltage,measured_current,output_enabled,errors
-2026-01-01T00:00:00+00:00,USB0::SIM::E36312A::INSTR,,E36312A,,1,0.0,0.0,0.0,0.0,False,
+2026-01-01T00:00:00+00:00,USB0::SIM::E36312A::INSTR,,E36312A,SIM000003,1,1.0,0.05,0.0,0.0,False,
 ```
 
 Check the timestamp, channel, programmed values, measured values, output state, and errors. A successful `--channel all` run can write multiple channel rows per sample cycle.
@@ -368,6 +361,12 @@ current limit, output state, and DUT conditions are understood.
 `protection-set` changes protection configuration. `clear-protection` clears
 protection state and should be used only after the cause of the trip is
 understood. Preview supported protection changes with dry-run when practical.
+Live `protection-set`, `clear-protection`, and `restore-from-snapshot` always
+require `--confirm`. Output-enabling commands (`apply` without `--no-output`,
+`output-on`, `cycle-output`, `smoke-output`, and output-enabling
+ramp/ramp-list) require `--confirm` when the setpoints exceed the configured
+safety thresholds. For automation, exit code 0 means success, 2 means the command or
+arguments were rejected, and 3 means a runtime or connection failure.
 
 `snapshot` captures instrument state without intentionally enabling output.
 `snapshot-diff` compares saved state. `restore-from-snapshot` can reapply
@@ -389,7 +388,51 @@ required setpoint before enabling output. **Safety:** Normal completion leaves o
 the workflow enabled ON; turn them off explicitly when the test is finished.
 Omitting output enabling preserves the prior output state.
 
+## Finite Workflow Loops
+
+### Channel selection
+
+Ramp accepts either `--channel N` or `--channels N,N`, but not both. Multi-channel Ramp applies the same current and voltage path to every selected channel in model channel order.
+
+Progress and completion pulses count logical voltage steps, after all selected channels finish; the existing single-channel command remains compatible.
+
+### Loop count
+
+Ramp, Ramp List, and Sequence accept `--loop-count N`, the total number of complete executions.
+
+| Value | Behavior |
+| --- | --- |
+| 1 | Normal single run |
+| 2 | Restarts once |
+| 10,000 | Maximum total executions |
+
+Values outside the strict integer range 1 through 10,000 are rejected. For Ramp List and Sequence files, the precedence is:
+
+1. Explicit CLI value.
+2. File value.
+3. 1 for older supported file versions.
+
+### Ramp List document format
+
+Ramp List v5 is the current file format. Each Segment uses `channels` and may select a different channel combination. Selected channels share that Segment's current and voltage path and advance in lockstep.
+
+v2/v3/v4 files with one `channel` per Segment remain supported.
+
+### Completion pulses
+
+| Workflow | Timing |
+| --- | --- |
+| Ramp | Every logical step, each complete Ramp iteration, or once after all loops |
+| Ramp List | Every logical step, each Segment, or once after all loops |
+| Sequence | Existing per-Step `trigger-pulse` action; no top-level completion pulse |
+
+Loop-complete pulse timing requires at least two total executions.
+
 ## Common Commands
+
+This table lists common commands only; it is not the complete command set.
+The full set and each command's options are in
+`powers-tool <command> --help`.
 
 | Command | Typical use |
 | --- | --- |
@@ -398,7 +441,7 @@ Omitting output enabling preserves the prior output state.
 | `identify` | Read the model identity. |
 | `measure` | Read voltage/current for one channel. |
 | `read-status` | Read output status. |
-| `readback` | Read programmed setpoints and measured values. |
+| `readback` | Read programmed setpoints (use `measure` for measured values). |
 | `protection-status` | Read protection state. |
 | `validate-readonly` | Run a read-only diagnostic pass. |
 | `log` | Collect bounded read-only telemetry into CLI-owned CSV/JSONL files. |
@@ -441,7 +484,8 @@ configuration support with the same fields for every model:
 }
 ```
 
-The values above are for E36312A. PSM-2010 reports `ovp_voltage` and `ocp` as
+The values above are for E36312A; EDU36311A reports the same values.
+PSM-2010 reports `ovp_voltage` and `ocp` as
 `true`, but `ocp_delay` as `false` and `ocp_delay_triggers` as `[]`.
 E3646A reports all three flags as `false` and an empty trigger list.
 
@@ -490,7 +534,8 @@ writers may also change instrument state underneath each other. Stop the other
 client or choose an exclusive validation window before retrying.
 
 If plain `list-resources` shows old entries, rerun with `--live-only` for the
-normal operator path or `--verify` to diagnose stale VISA cache entries.
+normal operator path; entries present in the plain list but absent from
+`--live-only` are the stale or unresponsive ones.
 
 If a command refuses to run, read the validation message before retrying. The
 CLI intentionally rejects unsupported models, channels, unsafe setpoints, and

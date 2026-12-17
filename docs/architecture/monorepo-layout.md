@@ -6,6 +6,7 @@ src/
   powers_tool_cli/
   powers_tool_webui/
 desktop/
+  assets/
   package.json
   package-lock.json
   main.cjs
@@ -55,9 +56,12 @@ hardware-facing behavior. `CLI` and `WebUI` are separate adapters that depend
 on Core; Core must not import either adapter, and CLI and WebUI do not depend
 on each other.
 
-`desktop/` contains the Electron Desktop shell and npm packaging sources. It
-is not a fourth Python import package and presents the existing WebUI. The
-formal Windows application includes `Powers Tool.exe`; packaged Desktop uses
+`desktop/` contains the Electron Desktop shell and npm packaging sources
+(including `assets/` application icons). It is not a fourth Python import
+package and presents the existing WebUI. The versions in
+`desktop/package.json` and `desktop/package-lock.json` must stay in sync with
+`[project].version` in the root `pyproject.toml`; the release tooling checks
+this and fails the build on a mismatch. The formal Windows application includes `Powers Tool.exe`; packaged Desktop uses
 the private `powers-tool-webui-host.exe`, while source mode launches the same
 host implementation through `powers_tool_webui._desktop_host`. The private
 host is not a public Python console entry point.

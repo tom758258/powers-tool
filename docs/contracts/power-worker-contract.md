@@ -142,7 +142,8 @@ request must not be reported as accepted.
 
 `job_id` is the optional orchestrator ID from the request. It is echoed in
 responses and runtime status but is not written into request/result artifacts
-or measurement metadata. `worker_job_id` identifies the Worker artifact
+or measurement metadata. An empty string `job_id` is currently accepted and
+echoed as-is; clients should still send a non-empty unique ID. `worker_job_id` identifies the Worker artifact
 directory and is the Worker job identity.
 
 Power Worker job states are:
@@ -168,7 +169,8 @@ integer `queue_size`, plus `active_job`, `last_job`, and `fatal_error` objects
 or `null`. Worker status is one of `ready`, `busy`, `stopping`, or `error`.
 
 Common `worker_state` is `running` for Power `ready`/`busy`, `stopping`
-for Worker shutdown, and `failed` for a fatal Worker failure. `failed` requires
+for Worker shutdown, and `failed` for a fatal Worker failure. Powers never
+reports `starting`; `running`, `stopping`, and `failed` are the only values. `failed` requires
 a non-null Common `fatal_error`; ordinary job failure does not fail the Worker.
 A status handler failure instead returns HTTP `500` with `schema_version: 3`,
 `run_id`, `status: "error"`, and a Worker-category Common Error.
@@ -335,7 +337,7 @@ The following fields are rejected inside `arguments`:
 
 Common `arguments` keys:
 
-- `confirm_output`: optional boolean, default `false`. Required with Worker config `settings.allow_output_writes: true` for live output-affecting commands.
+- `confirm_output`: optional boolean, default `false`. Required with Worker config `settings.allow_output_writes: true` for live output-affecting commands (defined in Safety below).
 
 `log` requires exactly one of `channel` or `channels`, exactly one of `samples`
 or `duration_sec`, and a positive `interval_sec`. `channel` is a positive
@@ -465,10 +467,23 @@ before artifact creation or queue mutation.
 
 ## Safety
 
+Output-affecting Worker commands are exactly the Output/setpoint category
+(`set`, `apply`, `output-on`, `output-off`, `safe-off`, `cycle-output`,
+`ramp`, `ramp-list`, `smoke-output`) and the Protection/restore/sequencing
+category (`protection-set`, `clear-protection`, `restore-from-snapshot`,
+`sequence`) from Commands above. The gate applies by command name, regardless
+of the steps a `sequence` document contains.
+
 For live output-affecting Worker commands, both conditions are required before enqueueing:
 
 - Worker config `settings.allow_output_writes: true`.
 - Request `arguments.confirm_output: true`.
+
+The Trigger category (`trigger-pulse`, `trigger-status`, `trigger-step`,
+`trigger-list`, `trigger-fire`, `trigger-abort`) is not covered by this dual
+gate and does not require `confirm_output`. Live trigger commands remain
+subject to Core exact-scope policy and their command-specific validation.
+Read-only/status commands are likewise not gated.
 
 Rejected commands do not open VISA, enqueue work, write artifacts, or issue partial SCPI.
 

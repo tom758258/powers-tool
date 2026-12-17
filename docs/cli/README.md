@@ -46,7 +46,7 @@ documentation source.
 
 This package provides the `powers-tool` console script, command argument
 parsing, JSON envelope handling, SCPI logging, command adapters over
-`powers_tool_core`, and the local Power Worker daemon used by
+`powers_tool_core`, and the local Power Worker service used by
 orchestrators/agents.
 
 Hardware-affecting commands remain explicit and opt-in; the default package
@@ -100,8 +100,10 @@ place.
   command handlers (`list-resources`, `verify`, `clear`, `error`, `measure`).
 - `powers_tool_cli.commands.readonly`: read-only, protection, snapshot artifact,
   hardware-report, and logging command handlers.
-- `powers_tool_cli.commands.inspection`: `doctor`, `capabilities`, and
-  `safety inspect` command handlers.
+- `powers_tool_cli.commands.inspection`: `doctor`, `capabilities`,
+  `safety inspect`, and `worker` command handlers.
+- `powers_tool_cli.cli_parser`: shared argparse construction helpers and
+  subcommand registration used by the command-family modules.
 - `powers_tool_cli.commands.manifest`: static `manifest` tool-identity and
   Worker-protocol introspection.
 - `powers_tool_cli.commands.output_run`: output command execution, dry-run
@@ -160,9 +162,17 @@ transport, or backend.
 | Python | Use the minimum version declared by `pyproject.toml`: `>=3.10`. | The same Python requirement applies. |
 | Core/CLI runtime | Install the current `powers-tool` distribution. | Install the current `powers-tool` distribution. |
 | No-hardware | Simulator, dry-run, CLI help, and ordinary tests do not require a physical instrument or vendor VISA runtime. | Not applicable. |
-| Live hardware | Not applicable. | Requires a supported physical instrument, an external VISA implementation/runtime that PyVISA can load, and an applicable accepted connection/backend scope. Resource-specific live commands require an explicit operator-selected VISA resource; discovery commands can enumerate resources without a pre-supplied resource. |
-| Product support | No-hardware availability does not imply live support. | Model-aware live commands follow the exact `model + command + transport + backend + required feature` scope in [Supported Models](../core/supported-models.md). Diagnostic exemptions remain limited to their documented diagnostic purpose. |
+| Live hardware | Not applicable. | Supported instrument, loadable external VISA runtime, and an accepted connection/backend scope. |
+| Product support | No-hardware availability does not imply live support. | Exact scope in [Supported Models](../core/supported-models.md). |
 | Safety | Preview and simulator paths do not enable real output. | Output-affecting commands remain subject to the existing confirmation gates and safety limits. |
+
+Live-operation notes:
+
+- Resource-specific live commands require an explicit operator-selected VISA
+  resource; discovery commands can enumerate resources without one.
+- Model-aware live commands follow the exact `model + command + transport +
+  backend + required feature` scope. Diagnostic exemptions remain limited to
+  their documented diagnostic purpose.
 
 Omitting `--backend` explicitly selects System VISA through
 `pyvisa.ResourceManager("@ivi")`. IVI must load successfully; there is no fallback
@@ -228,15 +238,32 @@ To use the local browser interface, see the
 [WebUI User Guide](../webui/USER_GUIDE.md). Exact live model and connection
 coverage is documented in [Supported Models](../core/supported-models.md).
 
+`uv run powers-tool manifest --json` provides static tool introspection so an
+orchestrator can confirm the tool itself without touching an instrument:
+
+```powershell
+uv run powers-tool manifest --json
+```
+
+On success it prints a single JSON object reporting `tool_id`, the package
+version (`tool_version`), and Common Worker Protocol schema compatibility. It
+does not enumerate or open a VISA resource, query `*IDN?`, start a Worker or
+HTTP server, or create files or directories. See the
+[Power CLI JSON / JSONL Contract](../contracts/power-cli-jsonl-contract.md) for
+field semantics.
+
 ## Command Family Index
 
-This is a quick orientation index, not a replacement for
-`powers-tool --help` or the detailed examples below.
+This is a quick orientation index listing representative commands only; it is
+not the complete command set and not a replacement for the detailed examples
+below. The complete option set, defaults, and required arguments for each
+command are authoritative in `powers-tool <command> --help`; machine-readable
+field semantics are in the linked contracts.
 
 | Family | Purpose | Representative commands | Details |
 | --- | --- | --- | --- |
-| Setup and diagnostics | Installation, discovery, identity, error, and safety checks. | `powers-tool --version`, `doctor`, `manifest`, `list-resources`, `verify`, `identify`, `error`, `clear` | [Resource Discovery And Live Resource Setup](#resource-discovery-and-live-resource-setup); [Power CLI JSON / JSONL Contract](../contracts/power-cli-jsonl-contract.md); `powers-tool --help` |
-| Read-only and state | Measurements, readback, output state, capabilities, instrument status, and bounded telemetry. | `measure`, `measure-all`, `read-status`, `readback`, `output-state`, `capabilities`, `log` | [Read-Only Command Examples](#read-only-command-examples); `read-status` is the instrument command. |
+| Setup and diagnostics | Installation, discovery, identity, error, and safety checks. | `powers-tool --version`, `doctor`, `manifest`, `list-resources`, `verify`, `identify`, `error`, `clear`, `safety inspect`, `user-guide` | [Resource Discovery And Live Resource Setup](#resource-discovery-and-live-resource-setup); [Power CLI JSON / JSONL Contract](../contracts/power-cli-jsonl-contract.md); `powers-tool --help` |
+| Read-only and state | Measurements, readback, output state, capabilities, instrument status, and bounded telemetry. | `measure`, `measure-all`, `read-status`, `readback`, `output-state`, `capabilities`, `validate-readonly`, `log` | [Read-Only Command Examples](#read-only-command-examples); `read-status` is the instrument command. |
 | Setpoint and output control | Setpoints, output transitions, safe-off, and guarded output actions. | `set`, `apply`, `output-on`, `output-off`, `safe-off`, `cycle-output`, `smoke-output` | [Output-Affecting Examples](#output-affecting-examples); [Safety Defaults](#safety-defaults) |
 | Output workflows | Ramps, ramp lists, and software sequences. | `ramp`, `ramp-list`, `sequence` | [Ramp And Sequence Examples](#ramp-and-sequence-examples); [Safety Defaults](#safety-defaults) |
 | Protection | Protection status, configuration, and clearing. | `protection-status`, `protection-set`, `clear-protection` | [Protection And Trigger Examples](#protection-and-trigger-examples); `powers-tool --help` |
@@ -291,6 +318,16 @@ Product support. See
 | `scripts\live-cli-check.ps1` | Plan-only or explicit live hardware | Runs a selected model-aware CLI validation suite. |
 | `scripts\release-acceptance.ps1` | No hardware plus build checks | Runs the release validation workflow. |
 | `scripts\batch-validation.ps1` | Selected by switches | Runs selected simulated or live validation tasks. |
+
+Parameter summary for the two scripts without a dedicated section below:
+
+- `scripts\batch-validation.ps1`: `-E36312AUsbResource` and
+  `-EDU36311AUsbResource` supply the explicit resources, `-Backend` selects an
+  optional PyVISA backend, and the switches `-RunE36312AOutput`,
+  `-RunEDUReadOnly`, and `-RunIntegrationPytest` select which tasks run; tasks
+  whose switch or resource is missing are recorded as skipped.
+- `scripts\release-acceptance.ps1`: `-OutputRoot` sets the acceptance output
+  directory (default `.tmp_tests\release_acceptance`).
 
 Real-instrument validation with `scripts\live-cli-check.ps1` assumes single-client
 access to the target physical instrument. Before live execution, confirm that no
@@ -464,6 +501,8 @@ Supported parameters:
 - `-Restore`: default `$true`. When `$false`, live runs may complete without
   cleanup verification; `-Restore:$false` is not allowed with `snapshot` or
   `trigger-list` live suites.
+- `-DebugArtifacts`: retain the private raw artifacts and detailed redacted
+  shareable diagnostics instead of only the minimal shareable report pair.
 
 Per-target suite availability follows the current validation metadata:
 
@@ -532,6 +571,25 @@ a shareable artifact set under `shareable\`, and prints the shareable
 `report.json` and `summary.md` paths when it finishes. The validation report
 records the target, connection, backend scope, suite, package version, Git
 HEAD, no-hardware plans, executed cases, cleanup evidence, and result status.
+
+#### Maintainer hardware report (`hardware-report`)
+
+`hardware-report` is a maintainer offline validation tool, not an operator
+workflow: it summarizes previously saved command JSON artifacts into a report
+JSON and a Markdown summary without opening VISA. All six options
+`--input-dir`, `--target`, `--connection`, `--resource`, `--report-json`, and
+`--summary-md` are required; `--before-json` and `--after-json` optionally add
+a snapshot comparison, and `--json` prints the usual schema-2 envelope.
+
+```powershell
+uv run powers-tool hardware-report --input-dir logs\validation --target keysight-e36312a --connection usb --resource "$env:POWERS_TOOL_RESOURCE" --report-json logs\hardware-report.json --summary-md logs\hardware-report.md
+```
+
+The report records `kind: "hardware_report"`, `result` (`passed` or
+`failed`), `artifact_count`, `failure_count`, the per-artifact entries and
+failures, and `snapshot_diff` (null unless both snapshot options are given).
+A completed report exits `0` even when `result` is `failed`, so automation
+must check the `result` field rather than the exit code alone.
 
 #### Build entry points
 
@@ -676,6 +734,11 @@ step-limited software `sequence`; those workflows are not native LIST support
 and reject unsupported protection, trigger, snapshot, restore, native LIST,
 and completion-pulse sequence steps.
 
+PSM-2010 supports ASRL / RS-232 read-only, output, protection,
+snapshot/restore, ramp, and software-sequence workflows on CH1 with global
+output control; Powers Trigger commands and OCP-delay configuration are not
+supported. See [PSM-2010 RS-232 / ASRL Scope](#psm-2010-rs-232--asrl-scope).
+
 E36103B and E36232A are not active
 supported models and are rejected as planning models and live expected-model
 guards. If live `*IDN?` reports either model, model-aware commands reject the
@@ -685,7 +748,8 @@ instrument instead of falling back to `GenericScpiPowerSupply`; `verify` and
 Real CLI measurement keeps generic instruments on channel 1. E36312A and
 EDU36311A channels 2 and 3 use IDN-selected channel-list measurement queries.
 Real CLI `set` is supported for E36312A and EDU36311A channels 1, 2, and 3,
-and for E3646A RS-232 / ASRL channels 1 and 2. It accepts
+for E3646A RS-232 / ASRL channels 1 and 2, and for PSM-2010 RS-232 / ASRL
+channel 1. It accepts
 `--voltage`, `--current`, or both.
 
 Omitted setpoints are left unchanged; when
@@ -695,8 +759,8 @@ enable output.
 For all active models, `--voltage` is the output voltage setpoint and
 `--current` is the output current limit/current setting. Core publishes
 official programming-range metadata from the model manuals: E36312A and
-EDU36311A use fixed channel ranges, while E3646A has LOW/P8V and HIGH/P20V
-range-dependent voltage/current-limit ranges.
+EDU36311A use fixed channel ranges, while E3646A and PSM-2010 each have
+distinct LOW/P8V and HIGH/P20V range-dependent voltage/current-limit ranges.
 
 This metadata does not add a new
 CLI range selector, does not silently round or truncate setpoints, and does
@@ -709,6 +773,14 @@ Product LIVE support is command-exact, not feature-family-wide. See the
 The `output-on`, `measure-all`, `trigger-pulse`, `trigger-fire`, `log`,
 resource-backed `doctor`, and `restore-from-snapshot` scopes are Product-open
 only for the exact model/transport/backend combinations in that matrix.
+
+A Product-open command does not open every sub-feature: on the E36312A and
+EDU36311A TCPIP + PyVISA-py (`@py`) scopes, `sequence` allows only the `set`,
+`output-off`, `output-on`, `output-state`, and `readback` actions (other
+implemented actions remain `feature_pending`), and for E36312A
+`trigger-step`/`trigger-list` the BUS source is Product-open while the
+`immediate` source remains `feature_pending` on that backend. See
+[Feature-Aware Exact Scopes](../core/supported-models.md#feature-aware-exact-scopes).
 
 Other combinations remain fail-closed. Accepted commands
 such as `set`, `output-off`, `safe-off`, `apply`, `ramp`, and model-appropriate
@@ -754,7 +826,11 @@ restored. CLI `--channel 1` is parsed to an integer before Core validation,
 while raw Core/JSON numeric strings are rejected; exact `--channel all`
 remains available only for commands that support all-channel selection.
 
-`snapshot --compare PATH` compares the current E36312A snapshot with a
+PSM-2010 snapshots additionally carry an `output_ranges` record for CH1
+(`LOW` or `HIGH`); that field is accepted only for PSM-2010 snapshots.
+
+`snapshot --compare PATH` compares the current snapshot of a supported model
+(E36312A or PSM-2010) with a
 schema-2 snapshot document (directly or as saved CLI envelope data). It ignores `resource` and
 `read_count`, uses default tolerances of 0.001 V/A for programmed setpoints,
 0.05 V measured voltage, and 0.01 A measured current, and exits `3` when
@@ -806,13 +882,12 @@ total execution count and a strict integer from 1 through 10,000. An explicit
 CLI value overrides a document value; otherwise the document value is used,
 then 1. Ramp List v2/v3 and Sequence v1 imply 1.
 
-Ramp List version 2 remains accepted with `enable_output: false` and one
-iteration. Version 3 requires `enable_output` and implies one iteration.
-Version 4 requires exact `enable_output` and `loop_count` fields and may
-contain a global `completion_pulse` object. These versions use one `channel` per
-Segment. Version 5 is the latest format and requires `channels`,
-`enable_output`, and `loop_count`; `channels` is a non-empty list of unique
-positive integers.
+| Version | Segment channels | Required fields | Iterations |
+| --- | --- | --- | --- |
+| 2 | one `channel` | `enable_output: false` | one |
+| 3 | one `channel` | `enable_output` | one |
+| 4 | one `channel` | exact `enable_output` and `loop_count`; optional global `completion_pulse` | `loop_count` |
+| 5 (latest) | `channels`, a non-empty list of unique positive integers | `channels`, `enable_output`, and `loop_count` | `loop_count` |
 
 Version 1, malformed values, unknown fields, and future
 versions are rejected without fallback. Inline `--segment CHANNEL ...` syntax
@@ -833,8 +908,8 @@ and CLI pulse overrides are rejected.
 
 ```powershell
 $env:POWERS_TOOL_RESOURCE = "USB0::...::INSTR"
-uv run powers-tool ramp-list --lint --json --file example.ramp-list.json
-uv run powers-tool ramp-list --dry-run --json --model keysight-e36312a --file example.ramp-list.json
+uv run powers-tool ramp-list --lint --json --file examples\ramp-list.json
+uv run powers-tool ramp-list --dry-run --json --model keysight-e36312a --file examples\ramp-list.json
 uv run powers-tool ramp-list --json --resource "$env:POWERS_TOOL_RESOURCE" --segment 1 0.1 0 1 0.1 100 0 --segment 2 0.05 0 2 0.2 50 500
 ```
 
@@ -881,6 +956,28 @@ Start the worker in simulation mode on a dynamic port:
 ```powershell
 uv run powers-tool worker --id power_1 --mode simulate --control-port 0
 ```
+
+### Worker lifecycle client commands
+
+The `ready` event reports the dynamically assigned control port; pass it to
+the lifecycle client commands with `--port` (or a full `--url`). Each accepts
+`--host` (default `127.0.0.1`), `--timeout-ms` (default 3000), and
+`--format text|json` / `--json`:
+
+```powershell
+uv run powers-tool wait-ready --port $WorkerPort --wait-timeout-ms 30000 --poll-ms 200
+uv run powers-tool status --port $WorkerPort --json
+uv run powers-tool send-command --port $WorkerPort --command measure --arguments-json '{"resource":"USB0::SIM::E36312A::INSTR","channel":1}' --context-json '{"mode":"simulate","planning_model_id":"keysight-e36312a"}' --json
+uv run powers-tool stop --port $WorkerPort --reason "manual stop" --json
+```
+
+`send-command` requires `--command` and `--context-json`; `--arguments-json`
+defaults to `{}` and `--job-id` is an optional correlation ID. `status`,
+`send-command`, and `wait-ready` also accept `--dry-run` to validate and print
+the request without HTTP. A `202` acceptance only means the job was accepted;
+observe the terminal result as described in the Worker contract. `stop`
+requests cooperative shutdown; confirm completion from the Worker's summary,
+EOF, and exit rather than from the stop acknowledgement alone.
 
 ### Worker request context
 
@@ -1080,15 +1177,22 @@ Supported output examples:
 ```powershell
 uv run powers-tool set @Base @Remote --channel 1 --voltage 1 --current 0.05 --json --log-scpi
 uv run powers-tool apply @Base @Remote --channel 1 --voltage 1 --current 0.05 --no-output --json --log-scpi
+uv run powers-tool output-on @Base @Remote --channel 1 --confirm --json --log-scpi
 uv run powers-tool output-off @Base @Remote --channel 1 --json --log-scpi
 uv run powers-tool safe-off @Base @Remote --channel 1 --json --log-scpi
 uv run powers-tool ramp @Base @Remote --channel 1 --start-voltage 0 --stop-voltage 1 --step-voltage 0.25 --current 0.05 --delay-ms 100 --json --log-scpi
+uv run powers-tool ramp @Base @Remote --channels 1,2 --start-voltage 0 --stop-voltage 1 --step-voltage 0.25 --current 0.05 --delay-ms 100 --json --log-scpi
 ```
 
-`cycle-output`, `smoke-output`, and `apply` without `--no-output`
-require `--confirm` when the selected setpoints exceed the configured
-confirmation threshold. `set`, `output-off`, `safe-off`, `ramp`, and
-`ramp-list` do not require `--confirm`.
+`apply` without `--no-output`, `output-on`, `cycle-output`, and
+`smoke-output`, and `ramp`/`ramp-list` when output enabling is selected
+(`--enable-output` / `enable_output: true`), require `--confirm` when the
+selected setpoints exceed the safety-config `confirm_above_voltage` /
+`confirm_above_current` thresholds; when no threshold is configured, this
+confirmation is not triggered. `set`, `output-off`, and `safe-off` do not
+require `--confirm`. Separately, live `protection-set`, `clear-protection`,
+and `restore-from-snapshot` always require `--confirm`, regardless of
+thresholds.
 
 For serial terminations, prefer aliases in PowerShell:
 
@@ -1109,7 +1213,19 @@ model-aware scope includes the 23 commands in the Core Product matrix,
 including setpoint/output, protection, snapshot/restore, ramp, and software
 sequence workflows. Powers Trigger commands and OCP delay
 configuration/readback/trigger remain unsupported. USB, TCPIP, GPIB,
-pyvisa-py, pyvisa-bt, and custom VISA scopes remain closed.
+pyvisa-py, pyvisa-bt, and custom VISA scopes remain closed. Output control is
+global for CH1, and the LOW/HIGH operating range is part of the snapshot
+state. Do not apply the E3646A factory serial example to PSM-2010; use the
+actual instrument and VISA configuration and pass serial overrides only when
+the setup requires them:
+
+```powershell
+uv run powers-tool verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE"
+uv run powers-tool readback --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --json --log-scpi
+uv run powers-tool validate-readonly --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --json --log-scpi
+uv run powers-tool set --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --voltage 1 --current 0.05 --json --log-scpi
+uv run powers-tool output-off --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --json --log-scpi
+```
 
 ### Read-Only Command Examples
 
@@ -1128,13 +1244,15 @@ uv run powers-tool measure-all --simulate --json --resource USB0::SIM::E36312A::
 uv run powers-tool read-status --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
 ```
 
-Run a full read-only validation pass on E36312A or EDU36311A:
+Run a full read-only validation pass on E36312A, EDU36311A, or PSM-2010
+(not E3646A):
 
 ```powershell
 uv run powers-tool validate-readonly --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi --save-json logs\validate-readonly.json
 ```
 
-Read programmed E36312A setpoints and protection state:
+Read programmed setpoints and protection state (E36312A, EDU36311A, and
+PSM-2010; protection state is not Product-open for E3646A):
 
 ```powershell
 uv run powers-tool readback --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
@@ -1145,9 +1263,27 @@ For E36312A and EDU36311A, `protection-status` reads OVP/OCP trip flags per
 channel. The existing aggregate flags remain available and are calculated as
 the OR of the selected channel results.
 
+### Telemetry Log Examples
+
+CLI `log` collects bounded read-only telemetry. Exactly one of `--channel` /
+`--channels`, plus `--interval-sec` and `--csv`, are required, and exactly one
+of `--samples` / `--duration-sec` must be given; `--jsonl` and `--append` are
+optional:
+
+```powershell
+uv run powers-tool log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv logs\telemetry.csv --jsonl logs\telemetry.jsonl
+```
+
+Each CSV row and JSONL `sample` event carries `timestamp`, `resource`,
+`resource_alias`, `model`, `serial`, `channel`, `programmed_voltage`,
+`programmed_current`, `measured_voltage`, `measured_current`,
+`output_enabled`, and `errors`; the JSONL file ends with a `summary` event.
+`--append` appends to existing files instead of replacing them.
+
 ### Snapshot And Restore Examples
 
-Capture a raw E36312A snapshot that restore can consume, then compare it:
+Capture a raw snapshot (E36312A or PSM-2010) that restore can consume,
+then compare it:
 
 ```powershell
 uv run powers-tool identify --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
@@ -1203,12 +1339,18 @@ uv run powers-tool trigger-fire --dry-run --json --model keysight-e36312a --chan
 uv run powers-tool trigger-abort --json --resource "$env:POWERS_TOOL_RESOURCE" --channel all
 ```
 
-For native BUS triggers, `trigger-step` and `trigger-list` only arm by default;
-add `--fire` to send `*TRG` in the same command. BUS `--wait-complete` requires
-`--fire`. Immediate source starts when `INIT` is sent and rejects `--fire`.
-Arm-only LIST requires `--leave-trigger-configured`; a LIST that starts without
-`--wait-complete` also requires `--leave-trigger-configured`, otherwise restore
-would abort it.
+Native trigger rules:
+
+- BUS `trigger-step` and `trigger-list` only arm by default; add `--fire` to
+  send `*TRG` in the same command.
+- BUS `--wait-complete` requires `--fire`.
+- Immediate source starts when `INIT` is sent and rejects `--fire`. On
+  TCPIP + PyVISA-py (`@py`) the `immediate` source remains `feature_pending`
+  (only BUS is Product-open there), so the immediate example above requires
+  a system-VISA scope.
+- Arm-only LIST requires `--leave-trigger-configured`; a LIST that starts
+  without `--wait-complete` also requires it, otherwise restore would abort
+  it.
 
 Trigger Step keeps its existing non-wait behavior. For
 `trigger-fire`, `--channel N` is required only with `--wait-complete`; it
@@ -1226,7 +1368,8 @@ wait restores the pre-run Trigger settings and LIST table unless
 
 ### Output-Affecting Examples
 
-Set low E36312A, E3646A, or EDU36311A setpoints without enabling output:
+Set low E36312A, EDU36311A, E3646A, or PSM-2010 (CH1) setpoints without
+enabling output:
 
 ```powershell
 uv run powers-tool set --model keysight-e36312a --resource "$env:POWER_USB_RESOURCE" --channel 1 --voltage 1 --current 0.05
@@ -1237,10 +1380,10 @@ uv run powers-tool set --json --resource "$env:POWERS_TOOL_RESOURCE" --channel 1
 The first example uses `--model keysight-e36312a` as a live expected-model guard: it
 requires the connected `*IDN?` model to be E36312A before any setup/write SCPI.
 
-Real `set` first confirms the selected resource is an E36312A, E3646A, or
-EDU36311A with `*IDN?`, then writes only the requested setpoint fields. E3646A
-uses channels 1 and 2 with `INST:NSEL` preselection; E36312A and EDU36311A use
-channels 1, 2, and 3.
+Real `set` first confirms the selected resource is an E36312A, EDU36311A,
+E3646A, or PSM-2010 with `*IDN?`, then writes only the requested setpoint
+fields. E3646A uses channels 1 and 2 with `INST:NSEL` preselection; E36312A
+and EDU36311A use channels 1, 2, and 3; PSM-2010 uses channel 1.
 
 Preview `output-on` without real hardware:
 
@@ -1250,9 +1393,11 @@ uv run powers-tool output-on --simulate --json --resource USB0::SIM::E36312A::IN
 ```
 
 `output-on` is Product-open for E36312A and EDU36311A USB/TCPIP + system
-VISA, those two models over TCPIP + pyvisa-py (`@py`), and E3646A ASRL + system VISA. Other scopes fail closed. E3646A uses one
-global output switch after programming both channels; it is not an independent
-per-channel output relay.
+VISA, those two models over TCPIP + pyvisa-py (`@py`), and E3646A and
+PSM-2010 ASRL + system VISA. Other scopes fail closed. E3646A uses one
+global output switch after programming both channels, and PSM-2010 output
+control is likewise global for CH1; neither is an independent per-channel
+output relay.
 
 Read back and cycle output state:
 
@@ -1266,6 +1411,15 @@ For `cycle-output --channel all`, the CLI enables channels 1, 2, and 3 in
 order, waits once for `--duration-ms`, then disables channels 1, 2, and 3 in
 order.
 
+Run a guarded single-channel smoke check (setpoints are applied, output is
+enabled for `--duration-ms`, then disabled again). Preview it first; a live
+run above the configured confirmation threshold requires `--confirm`:
+
+```powershell
+uv run powers-tool smoke-output --dry-run --json --model keysight-e36312a --channel 1 --voltage 1 --current 0.05 --duration-ms 500
+uv run powers-tool smoke-output --simulate --json --resource USB0::SIM::E36312A::INSTR --channel 1 --voltage 1 --current 0.05 --duration-ms 500
+```
+
 Apply low setpoints and enable output:
 
 ```powershell
@@ -1274,12 +1428,18 @@ uv run powers-tool apply --json --resource "$env:POWERS_TOOL_RESOURCE" --channel
 uv run powers-tool apply --json --resource "$env:POWERS_TOOL_RESOURCE" --channel all --voltage 1 --current 0.05 --no-output --log-scpi
 ```
 
+The first two examples leave the output enabled. When you are done, turn it
+off explicitly with `output-off` (or `safe-off` for all channels); do not
+assume the output turns off when the command exits.
+
 Add an explicit safety config to apply local global limits to output plans:
 
 ```toml
 [safety]
 max_voltage = 5.0
 max_current = 0.5
+confirm_above_voltage = 3.3
+confirm_above_current = 0.25
 allowed_channels = [1, 2, 3]
 
 [[resources]]
@@ -1290,7 +1450,10 @@ max_current = 0.1
 allowed_channels = [1]
 ```
 
-Resource-specific fields override global `[safety]` fields one by one. A raw
+The `confirm_above_*` fields set the `--confirm` thresholds described under
+[E3646A RS-232 / ASRL Examples](#e3646a-rs-232--asrl-examples); omit them and
+threshold confirmation is not triggered. Resource-specific fields override
+global `[safety]` fields one by one. A raw
 `--resource` that matches a `[[resources]].resource` entry also receives that
 entry's resource-specific limits; otherwise the global `[safety]` limits apply.
 
@@ -1347,10 +1510,14 @@ Measure voltage and current on a simulated resource:
 uv run powers-tool measure --simulate --json --resource "USB0::SIM::E36312A::INSTR" --channel 2
 ```
 
-Capture a raw snapshot on a simulated resource with redacted resource details:
+Capture a snapshot on a simulated resource with redacted resource details.
+A redacted snapshot is for sharing/inspection only and is intentionally not
+restorable: `restore-from-snapshot`, `snapshot-diff`, and
+`snapshot --compare` reject it, so keep it under a different filename and use
+an unredacted raw snapshot for restore/compare:
 
 ```powershell
-uv run powers-tool snapshot --simulate --redact-resource --resource "USB0::SIM::E36312A::INSTR" --snapshot-json logs\before.json
+uv run powers-tool snapshot --simulate --redact-resource --resource "USB0::SIM::E36312A::INSTR" --snapshot-json logs\before-redacted.json
 ```
 
 Preview output-affecting commands with no hardware writes:
@@ -1360,10 +1527,15 @@ uv run powers-tool set --dry-run --json --resource "USB0::SIM::E36312A::INSTR" -
 uv run powers-tool output-on --dry-run --json --model keysight-e3646a --channel all
 ```
 
-Run offline diagnostics, capabilities, and safety inspect checks:
+Run offline diagnostics, capabilities, and safety inspect checks. `doctor`
+without `--simulate` reports environment/backend diagnostics, and with
+`--resource` (optionally `--model` as an expected-model guard) also identifies
+that resource; `safety inspect` accepts `--resource` or `--resource-alias`,
+plus optional `--channel`, `--model`, and `--explain`:
 
 ```powershell
 uv run powers-tool doctor --simulate --json
+uv run powers-tool doctor --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
 uv run powers-tool capabilities --simulate --json --resource "USB0::SIM::EDU36311A::INSTR" --command protection-set
 uv run powers-tool safety inspect --json --explain --safety-config examples\safety-config.toml --resource-alias sim-e36312a --channel 1
 ```
@@ -1381,10 +1553,29 @@ query behavior:
 .\.venv\Scripts\python.exe examples\02_identify.py --resource "$env:POWERS_TOOL_RESOURCE"
 ```
 
-Add `--json` to supported CLI commands for the stable machine-readable v1
-contract. Diagnostic logs such as `--log-scpi` remain on stderr so JSON stdout
-stays parseable. Every JSON success and error envelope includes
-`metadata.duration_ms`.
+Add `--json` to supported CLI commands for the stable machine-readable
+schema-2 envelope. Diagnostic logs such as `--log-scpi` remain on stderr so
+JSON stdout stays parseable. General command envelopes include
+`metadata.duration_ms`; `manifest --json` and the Worker lifecycle client
+commands use their own formats (the lifecycle client reports `elapsed_ms`),
+as defined in the
+[Power CLI JSON / JSONL Contract](../contracts/power-cli-jsonl-contract.md).
+
+## Exit Codes
+
+| Code | Meaning | Typical cases |
+| --- | --- | --- |
+| 0 | Success | Completed command; `snapshot-diff` also exits 0 when differences are found (check `changed`), and a completed `hardware-report` exits 0 even when its `result` is `failed`. |
+| 1 | Connection, backend, or I/O failure | Backend load failure, JSON save failure, `user-guide` browser-open failure, trigger wait timeout. |
+| 2 | Argument, validation, confirmation, or unsupported-combination error | Unknown option, missing required option, `confirmation_required`, unsupported model/command/scope. |
+| 3 | Comparison/verification difference or lifecycle connection failure | `snapshot --compare` differences, `verification_failed`, Worker lifecycle connection failure, `wait-ready` timeout. |
+| 130 | Interrupted | Trigger operation interrupted. |
+
+In particular, `stop` (like `status` and `send-command`) against a port where
+no Worker is listening exits `3` with `connection_failed`; it does not report
+an already-stopped Worker as success. Judge whether a Worker has stopped from
+`status` becoming unreachable together with its summary/EOF, not from a
+`stop` exit code alone.
 
 ## Safety Defaults
 
@@ -1392,10 +1583,10 @@ stays parseable. Every JSON success and error envelope includes
 - Real product execution is limited to the exact commands and connections in
   the [Product LIVE exact-scope matrix](../core/supported-models.md#product-live-exact-scope-matrix).
   Feature-family, dry-run, simulator, or parser support does not widen it.
-- The documented `output-on`, `measure-all`, `trigger-pulse`, `trigger-fire`,
-  `log`, resource-backed `doctor`, and `restore-from-snapshot` commands are
-  Product-open only in their documented exact scopes; unsupported model,
-  connection, backend, or feature combinations fail closed.
+- Commands such as `output-on`, `measure-all`, `trigger-pulse`,
+  `trigger-fire`, `log`, resource-backed `doctor`, and
+  `restore-from-snapshot` are Product-open only in their documented exact
+  scopes (see [Exact live support](#exact-live-support)).
 - Real `clear`, `error`, and `measure` are safe I/O commands: `clear` sends
   `*CLS` and clears status/error state, while `error` and `measure` only query.
 - `--safety-config` is explicit only and applies local plan validation limits;

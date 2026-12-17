@@ -124,19 +124,12 @@ it. If the available work area is smaller, the window is clamped to that area;
 
 ### Help, Language, And Appearance
 
-Use the upper-right `Help` control when you need the built-in Help. Browser
-WebUI opens Help in a browser context. Desktop opens the local Help externally
-in the system default browser. Both use the same local built-in Help served by
-Powers Tool.
-
-Desktop uses the same WebUI `Language` control and localized interface as the
-browser WebUI. Choose `English` or `繁體中文` using that control; there is no
-separate Desktop language setting.
-
-Desktop also uses the same `System`, `Light`, and `Dark` appearance preference.
-The Electron window theme follows the selected WebUI preference, including the
-operating system choice when `System` is selected. There is no separate
-Desktop appearance setting.
+Desktop has no separate Help, language, or appearance settings. Help follows
+[Built-in Help](#built-in-help) above, except that Desktop opens it externally
+in the system default browser. The `Language` and Appearance controls behave
+as described in [Browser Language](#browser-language) below; the Electron
+window theme follows the selected WebUI appearance preference, including the
+operating system choice when `System` is selected.
 
 ### Multiple Desktop Instances
 
@@ -221,12 +214,15 @@ The page is an instrument control console.
 | UI area | Purpose |
 | --- | --- |
 | Execution mode | Page-local Real, Simulate, or Dry-run selection. The page always opens in Real mode. |
+| Device options | Gear-icon panel with execution mode, VISA backend, Expected model, real-write authorization, and serial overrides. |
+| Supported devices | Read-only Model / Connections list of Product-open connections for the backend being viewed. |
 | VISA resource | Explicit instrument address used by Real command jobs. |
 | Live resource | Resources discovered by Scan Device. |
 | Scan Device | Searches for live VISA resources and fills the selector. |
 | Live Data | Read-only channel cards and state indicators. |
 | Basic command | Per-channel Voltage, Current, Set, and output controls. |
 | Show more commands | Opens the advanced command rail and generated form. |
+| Workspace (Latest Successful Result) | Latest successful result for the selected command in the current execution context, inside the advanced workspace. |
 | Job Result | Recent submitted jobs and their state. |
 | Result Detail | Raw JSON details for the selected job. |
 
@@ -273,9 +269,9 @@ Device options includes execution mode and, in Real mode, Expected model.
 | Auto-detect | Recommended for normal live use. The connected instrument IDN determines the actual model. |
 | `Require <model>` | Frontend capability planning and expected-model guard. The connected `*IDN?` model must match before setup or write SCPI; the selection does not force that model's driver. |
 
-The Supported devices button to the left of the gear icon opens a read-only list of Product-open vendors, models, and connections for the selected VISA backend, with expandable command and feature details.
+The Supported devices button to the left of the gear icon opens a read-only two-column list (Model and Connections) of Product-open connections. It opens on the current Device options backend; its System VISA / PyVISA-py buttons switch only which backend you are viewing and do not change the Device options backend used for jobs. There is no vendor column and no expandable command or feature detail.
 
-The Device / Resource summary shows detected and expected models separately, for example `live E3646A / Auto-detect` or `live E3646A / Require E36312A`.
+The Device / Resource summary joins the execution mode, VISA resource, detected model, expected-model guard (`Auto-detect` or `Require <model>`), and the evaluated transport/backend scope with ` / ` separators; before evaluation the last segment reports that the scope is not evaluated.
 
 - The model dropdown uses Core Product-active metadata; see [Supported Models](../core/supported-models.md) for exact connections and backends.
 - Auto-detect may use available detected live model metadata, but frontend state never overrides the Core IDN-selected driver. Unsupported direct model submissions are rejected.
@@ -295,7 +291,7 @@ All Real commands, Scan Device, Identify, and Live Data use the same selection. 
 
 ### Changing the backend
 
-Switching is blocked while a job is unfinished. Live Data and Preview must stop and finish cleanup first.
+Switching is blocked while a job is unfinished. Live Data monitoring and the one-shot post-command Live Data refresh must stop and finish cleanup first; there is no separate Preview control to stop. (Preview restore plan is a different, read-only Snapshot action.)
 
 | After switching | Items |
 | --- | --- |
@@ -305,7 +301,7 @@ Switching is blocked while a job is unfinished. Live Data and Preview must stop 
 
 Real write authorization is revoked; enable it explicitly after checking the new connection.
 
-Backend loading, Scan, or Identify success does not grant Product support. Supported devices displays exact scopes for the selected backend rather than reusing the System VISA list. Each command and feature still requires exact support.
+Backend loading, Scan, or Identify success does not grant Product support. Supported devices shows Product-open Model / Connections rows for the backend being viewed rather than reusing the System VISA list, and viewing the other backend there does not switch the Device options backend. Each command and feature still requires exact support.
 
 ### Unresolved instruments and missing resources
 
@@ -414,6 +410,25 @@ Use Show more commands for the command rail and generated form.
 | Trigger | Trigger and LIST workflows. |
 | Snapshot | Capture, compare, and restore state. |
 | Advanced Diagnostics | Instrument identity, capabilities, and errors. |
+
+### Output, protection, and trigger commands
+
+The commands below are visible in the rail but are not covered by the Basic
+command panel or the workflow sections. Output-affecting commands require
+real-write authorization in Real mode, and exact model/connection support
+still applies.
+
+| Command | Purpose and precautions |
+| --- | --- |
+| Apply | Writes the Voltage and Current setpoints and enables output. Output stays ON after normal completion; turn it off explicitly when finished. |
+| Safe off | Disables the selected output, or every output for `all`, then reads back each output state. Setpoints and protection settings are not changed. |
+| Cycle output | Turns the selected output on, waits for Duration, then turns it off. An optional finished pulse is available on supported models. Confirm the DUT can tolerate the on-time. |
+| Smoke output | Guarded output diagnostic for one channel: writes the Current limit and Voltage, enables output for Duration, measures voltage and current, then turns output off and reads back its state. It really energizes the output, so use low, safe Voltage/Current values for the connected DUT and check the form values instead of assuming the defaults are safe. |
+| Set protection | Sets OVP voltage and, where supported, OCP on/off, delay, and delay trigger for the selected channel or `all`. It does not clear an existing protection latch; use Clear protection for that after the cause is understood. |
+| Trigger status | Read-only query of rear pins, trigger source, and STEP/LIST state. It does not modify instrument settings. |
+| Trigger pulse | Configures the selected rear pins as trigger outputs and emits a BUS trigger pulse (E36312A only). The global `*TRG` may also fire other armed BUS triggers; rear pins are not output channels. |
+| Trigger fire | Sends `*TRG` to already armed BUS triggers; see the Trigger And Pulse Workflows section for Wait complete rules. |
+| Trigger abort | Aborts Trigger/LIST execution for the selected channel or `all`. It does not turn outputs off. |
 
 ### Availability and required fields
 
@@ -536,6 +551,7 @@ Use the following controls for repeatable workflows.
 | Ramp List | Load Ramp List (v2–v5) | Save Ramp List (v5) |
 | Sequence | Load Sequence | Save Sequence (v2) |
 | Trigger List | Load Trigger List | Save Trigger List |
+| Snapshot | Load Snapshot | Save Snapshot |
 
 Ramp List and Sequence save explicit `loop_count` values, including 1.
 
@@ -546,8 +562,8 @@ Ramp List and Sequence save explicit `loop_count` values, including 1.
 Submitted commands appear in `Job Result`. Select a job to inspect its state
 and raw JSON in `Result Detail`.
 
-Typical job states include accepted, started, progress, finished, failed,
-cancel requested, and cancelled. A failed job should include a message in the
+Typical raw job states include `accepted`, `started`, `progress`, `finished`,
+`failed`, `cancel_requested`, and `cancelled`. A failed job should include a message in the
 result payload.
 
 ### Execution modes

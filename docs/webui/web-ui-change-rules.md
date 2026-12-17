@@ -46,11 +46,21 @@ coverage:
 - `tests/webui/_webui_*.py`
 - `tests/webui/conftest.py`
 
-Optional documentation updates:
+Optional documentation updates, when a stable UI contract or operator-visible
+behavior changes:
 
-- `docs/webui/README.md`
-- `docs/webui/USER_GUIDE.md`
+- `docs/webui/README.md` and `docs/webui/README.zh-TW.md` (keep the English and
+  Traditional Chinese versions semantically aligned and update both together)
+- `docs/webui/USER_GUIDE.md` and `docs/webui/USER_GUIDE.zh-TW.md` (same
+  bilingual rule)
+- `docs/webui/localization-contract.md` when labels, catalog namespaces,
+  terminology, or presentation surfaces change
 - `docs/webui/web-ui-change-rules.md`
+
+When a `USER_GUIDE` source changes, regenerate the bundled offline Help with
+the existing generator and synchronize the generated assets, following
+[`docs/help/README.md`](../help/README.md). Do not edit generated Help HTML by
+hand.
 
 Keep edits surgical. Do not touch unrelated files.
 
@@ -115,11 +125,49 @@ The WebUI is an instrument control dashboard:
 - No external CDN dependency.
 - No framework migration unless explicitly approved by the user.
 
+### Module ownership boundaries
+
+The per-module responsibility table is maintained in the
+[WebUI README](README.md#frontend-module-ownership); do not duplicate it here.
+The boundaries that table does not express, and that UI work must preserve:
+
+- Pure modules must not access the DOM, fetch, EventSource, or mutable
+  application state: `execution-context.js` (execution/workspace context and
+  workspace-result entry/lookup), `electrical.js` (electrical input-constraint
+  calculation), `ramp-list.js`, `trigger-list.js`, and `snapshot-restore.js`
+  (document materialization/validation), and `sequence.js` (document
+  normalization/serialization through explicit action-schema dependencies).
+- `command-catalog.js` owns command categories, category labels, and
+  catalog-key assembly for command names/descriptions; `command-params.js`
+  owns parameter descriptor definitions. Neither defines backend command
+  admission or Product policy.
+- `command-form.js` owns fixed Output and Trigger parameter descriptors,
+  shared command-form DOM primitives, guidance, accessibility help, parameter
+  notes, and payload assembly (`runtimePayload`); it receives command metadata
+  and guard functions explicitly from `app.js`.
+- `api.js` is the shared JSON HTTP boundary; `state.js` holds only initial
+  page-local state; `device-resource.js` owns Device/Resource and
+  execution-mode controls, including the Supported devices panel.
+- `dom_i18n.js` applies catalog translations to static DOM bindings; locale
+  selection and catalog lookup stay in `locale_ui.js` / `i18n.js` and the
+  `locale_en.js` / `locale_zh_tw.js` catalogs. `theme_ui.js` owns theme
+  preference validation/persistence and presentation, not locale selection.
+- `results.js`, `jobs.js`, `live-data.js`, `json-files.js`,
+  `basic-controls.js`, `command-support.js`, and `workflows.js` keep their
+  README-table responsibilities and receive state/callbacks explicitly;
+  Basic Job submission remains in `app.js`, and `workflows.js` must not create
+  Core requests or change workflow admission, safety, or cleanup semantics.
+- `app.js` owns the DOM/state adapters, workspace cache mutation, rendering,
+  and job lifecycle. `index.html` loads it as the sole native module bootstrap;
+  it imports helper modules through explicit relative module dependencies.
+
 ## API Contract To Preserve
 
 Do not rename, remove, or repurpose these endpoints:
 
 - `GET /`
+- `GET /help/` and `GET /help/*` (bundled Help pages and assets)
+- `GET /static/*` (bundled static assets)
 - `GET /api/health`
 - `GET /api/commands`
 - `POST /api/jobs`
@@ -130,25 +178,40 @@ Do not rename, remove, or repurpose these endpoints:
 - `POST /api/live/{job_id}/stop`
 - `GET /api/live/{job_id}/events`
 
-Do not change request payload names in `app.js` unless the backend, tests, and
-docs are intentionally changed together by a separate approved backend task.
+The FastAPI interactive documentation routes are intentionally not provided:
+`/docs`, `/redoc`, and `/openapi.json` return HTTP 404. Do not re-enable them
+as part of UI work.
 
-Important job payload fields currently sent by the UI include:
+Do not change request payload names unless the backend, tests, and docs are
+intentionally changed together by a separate approved backend task. The
+browser assembles job/live payloads in `runtimePayload` in
+`command-form.js`, not in `app.js`.
 
-- `command`
-- `runtime`
-- `parameters`
-- `artifacts`
-- `resource`
-- `simulate`
-- `dry_run`
-- `backend`
-- `confirm`
-- `channel`
-- `voltage`
-- `current`
-- `safety_config`
-- command-specific fields generated from `/api/commands`
+Important payload fields currently sent by the UI, by layer:
+
+- Top level (`POST /api/jobs`): `command`, `runtime`, `parameters`, and
+  optional `artifacts` (empty object or `null`).
+- `runtime`: `resource`, `resource_alias`, `safety_config`, `simulate`,
+  `dry_run`, `backend`, `timeout_ms` (default `5000`; the browser Real payload
+  sends `5000` and `safety_config: null` explicitly), `log_scpi`, `confirm`
+  (the page-local real-write authorization state), `serial_options`,
+  `serial_remote`, `serial_local_on_close`, `planning_model_id`,
+  `expected_model_id`, and `planning_profile_id`.
+- `runtime.serial_options`: `baud_rate`, `data_bits`, `parity`, `stop_bits`,
+  `flow_control`, `read_termination`, and `write_termination`; blank browser
+  fields are omitted, and `serial_remote` / `serial_local_on_close` are sent
+  only when checked.
+- `parameters`: command-specific fields generated from `/api/commands`
+  metadata and the parameter descriptors, such as `channel`, `voltage`,
+  `current`, and workflow documents. There is no top-level `channel`,
+  `voltage`, or `current` field.
+- `POST /api/live`: `{ "runtime": { ... }, "parameters": { "interval_ms": ...
+  } }`. The backend default interval is `1000` ms; the browser sends `5000`
+  for Start Monitor polling and `1000` for the one-shot post-command refresh.
+
+Simulate and Dry-run runtime payloads contain only the mode flags,
+`confirm: false`, and the planning identity; they omit resource, backend,
+timeout, serial settings, and the expected-model guard.
 
 The UI must continue to use `/api/commands` as the source of truth for command
 metadata, confirmation requirements, supported models, disabled commands,
@@ -164,44 +227,48 @@ layout measurements, helper function names, local JavaScript variable names, or
 panel copy as a substitute for behavioral coverage. See the root
 [Testing Guidelines](../testing-guidelines.md).
 
-Important IDs and attributes include:
+Important IDs include, grouped by area. This is the current `index.html` ID
+set; renaming or removing any of them is a stable-contract change. There is no
+`confirm` control: real-write authorization is the `real-write-enabled`
+checkbox in Device options.
 
-- `resource`
-- `resource-select`
-- `scan`
-- `live-start`
-- `server-state`
-- `device-state`
-- `live-state`
-- `live-cards`
-- `basic-command`
-- `basic-output-all`
-- `advanced-command-toggle`
-- `basic-command-status`
-- `advanced-commands`
-- `command-filter`
-- `command-categories`
-- `command-list`
-- `selected-command`
-- `command-description`
-- `run`
-- `confirm`
-- `command-form`
-- `workspace-summary-content`
-- `job-result-panel`
-- `job-history`
-- `job-result-clear`
-- `job-result-toggle`
-- `result-panel`
-- `result-toggle`
-- `result`
-- `data-basic-channel`
-- `data-basic-output`
-- `data-basic-all-output`
-- `data-basic-set`
-- `data-basic-voltage`
-- `data-basic-current`
-- `data-channel-card`
+- Header: `theme-toggle`, `theme-toggle-label`, `locale-toggle`,
+  `locale-toggle-label`, `help-link`
+- Device / Resource: `device-resource-title`, `execution-mode-badge`,
+  `device-resource-summary`, `supported-devices-toggle`,
+  `supported-devices-panel`, `supported-devices-title`,
+  `supported-devices-body`, `device-options-toggle`, `device-options-panel`,
+  `execution-mode-control`, `execution-mode-help`, `visa-backend`,
+  `identity-model-label`, `expected-model-id`, `identity-model-help`,
+  `real-write-authorization`, `real-write-enabled`, `serial-baud-rate`,
+  `serial-data-bits`, `serial-parity`, `serial-stop-bits`,
+  `serial-flow-control`, `serial-read-termination`, `serial-write-termination`,
+  `serial-remote`, `serial-local-on-close`, `toggle-device-resource`,
+  `device-resource-body`, `resource`, `resource-select`, `scan`
+- Live Data: `live-start`, `server-state`, `device-state`, `live-state`,
+  `live-cards`
+- Basic command: `basic-command`, `basic-output-all-header-slot`,
+  `basic-output-all`, `advanced-command-toggle`, `basic-command-status`,
+  `basic-output-capability-status`, `e3646a-global-output-description`,
+  `basic-voltage-1`, `basic-current-1`, `basic-voltage-2`, `basic-current-2`,
+  `basic-voltage-3`, `basic-current-3`
+- Advanced commands and workspace: `advanced-commands`, `command-filter`,
+  `command-categories`, `command-list`, `selected-command`,
+  `command-description`, `run`, `command-guidance`, `command-form`,
+  `workspace-summary-content`
+- Job Result and Result Detail: `job-result-panel`, `job-result-clear`,
+  `job-result-toggle`, `job-history`, `result-panel`, `result-toggle`, `result`
+
+Important `data-*` attributes include `data-basic-channel`, `data-basic-output`,
+`data-basic-all-output`, `data-basic-set`, `data-basic-voltage`,
+`data-basic-current`, `data-basic-output-status`, `data-basic-output-info`,
+`data-channel-card`, `data-support-backend`, and
+`data-clear-protection-channel`. The localization binding attributes
+`data-i18n`, `data-i18n-aria-label`, `data-i18n-placeholder`, and
+`data-i18n-title` (plus the dynamic `data-i18n-param`, `data-i18n-option`,
+`data-i18n-loop`, and `data-workflow-i18n` bindings generated by the form and
+workflow editors) are part of the localization contract and must not be
+renamed without updating the catalog binding code and tests together.
 
 Hidden controls must not submit stale values. Disabled and unavailable states
 must stay visible enough for operators to understand why an action is blocked.
@@ -247,6 +314,36 @@ The UI may look different, but these behaviors must remain true:
   option rules aligned with Core command metadata.
 - Rear digital pulse controls remain separate from output channels and
   E36312A-only where applicable.
+- Execution mode is page-local, always reloads in Real, and is locked while a
+  job or real submission is unfinished; mode, identity, and write
+  authorization are never persisted in browser storage.
+- Write authorization is page-local and context-scoped: a non-blank Real
+  resource enables it by default for that resource/expected-model/detected
+  context, unchecking disables it for that unchanged context, a new context
+  re-enables it by default, and a backend switch revokes it until the operator
+  enables it again. There is no per-command confirmation dialog; the browser
+  sends the authorization state as `runtime.confirm`.
+- Backend switching is blocked until active jobs, Live Data monitoring, and
+  the one-shot post-command refresh finish; a successful switch clears
+  detected identity, exact support, scans, live samples, and Workspace
+  results, preserves resource/expected model/serial settings/drafts/Job
+  History, and starts a read-only identity evaluation. Earlier backend
+  generation callbacks must not update the current connection.
+- The Supported devices panel is a read-only Model / Connections list that
+  opens on the Device options backend; switching its System VISA / PyVISA-py
+  view must not change the Device options backend or any job payload.
+- Language switching is presentation-only and state-preserving (no reload, no
+  HTTP request, no Job, no EventSource change); the Help link target follows
+  the selected locale, and the Appearance control cycles System / Light /
+  Dark with the stored preference shared with the Desktop shell.
+- Simulate results may carry `result.simulation_panel`, presented as simulator
+  state for the current backend `runtime_id` only; it must not be shown as
+  confirmed physical state, and simulator readback from an earlier runtime
+  must not be reused.
+- Ramp, Ramp List, and Sequence Run is a state machine (`Run`, `Starting...`,
+  red `Stop`, `Stopping...`, then `Run` only after the terminal SSE event);
+  Stop means stop the workflow and safely turn all outputs off, and command
+  switching and Live Data hardware access stay blocked during cleanup.
 
 ## Visual Design Boundaries
 
@@ -312,58 +409,9 @@ git ls-files 'src/powers_tool_webui/static/*.js' |
     }
 ```
 
-`execution-context.js` owns only pure execution/workspace context and workspace-result
-entry/lookup helpers. It must not access the DOM, fetch, EventSource, or mutable
-application state. Direct behavior coverage for those helpers belongs in
-`tests/webui/test_webui_static_context.py`.
-`electrical.js` owns only pure electrical input-constraint calculation. It
-must not access the DOM, fetch, EventSource, or mutable application state.
-`command-form.js` owns fixed Output and Trigger parameter descriptors,
-shared command-form DOM primitives, guidance, accessibility help, and
-parameter notes. It receives command metadata and guard functions explicitly
-from `app.js`.
-`command-params.js` owns command parameter descriptor definitions used to
-construct forms; it does not define backend command admission or Product policy.
-`dom_i18n.js` owns applying catalog translations to static DOM bindings; locale
-selection and catalog lookup remain owned by the localization modules.
-`theme_ui.js` owns theme preference validation/persistence, effective-theme
-calculation, and theme-control presentation; it does not own locale selection.
-`results.js` owns job-result and status summary text plus Workspace Result DOM
-presentation. It receives
-the current execution context and support-label helpers explicitly from `app.js`.
-`jobs.js` owns Job HTTP submission, SSE transport, Job History state mutation,
-and Job History DOM presentation. It receives status labels and the
-execution-mode refresh callback explicitly. `live-data.js` owns Live Data
-sample normalization, channel merge helpers, state text, channel-card rendering,
-and its Start/Stop/one-shot lifecycle through explicit dependencies.
-`json-files.js` owns browser-native JSON file selection, download fallback,
-and AbortError handling shared by artifact and workflow editors.
-`ramp-list.js` owns only pure Ramp List document materialization
-and validation. It must not access the DOM, fetch, EventSource, or mutable
-application state.
-`trigger-list.js` owns only pure Trigger List workspace document
-materialization and validation. It must not access the DOM, fetch, EventSource,
-or mutable application state.
-`sequence.js` owns only pure Sequence document normalization and
-editor serialization. It receives the existing action schema and canonical
-step validator explicitly, and must not access the DOM, fetch, EventSource, or
-mutable application state.
-`snapshot-restore.js` owns pure Snapshot filename/schema validation and Restore
-payload materialization. It must not access the DOM, fetch, EventSource, or
-mutable application state.
-`basic-controls.js` owns Basic control action-state, Live-readback, and
-E3646A output presentation. It receives the current state and explicit
-application callbacks; Basic Job submission remains in `app.js`.
-`command-support.js` owns presentation of Core-derived command support,
-exact live scope, and channel capability metadata. It must not admit commands
-or introduce Product policy outside the metadata returned by the backend.
-`workflows.js` owns the Ramp List, Trigger List, Sequence, Snapshot, and
-Restore editor DOM plus their JSON Load/Save orchestration. It receives state,
-document helpers, and application callbacks explicitly; it must not create
-Core requests or change workflow admission, safety, or cleanup semantics.
-`app.js` owns the DOM/state adapters, workspace cache mutation, rendering, and
-job lifecycle. `index.html` loads it as the sole native module bootstrap; it
-imports helper modules through explicit relative module dependencies.
+Module ownership boundaries are stated under
+[Current WebUI Shape](#current-webui-shape) above and in the WebUI README
+module table; they are reference material, not a check step.
 
 When practical, run broader no-hardware checks:
 
@@ -384,7 +432,22 @@ If you can run the app locally, verify:
   cleanly.
 - Selecting a live resource fills the VISA resource input.
 - Basic Voltage/Current blank fields are omitted from setpoint payloads.
-- Output-affecting real commands require confirmation.
+- Basic output buttons show the next action (`Turn on` / `Turn off`, ALL:
+  `Turn all on` / `Turn all off`); unknown state shows `UNKNOWN` and is not
+  presented as confirmed OFF.
+- Real-write authorization: with a non-blank resource it is enabled by
+  default, unchecking it in Device options blocks output-affecting real
+  commands for that context, and there is no per-command confirmation dialog.
+- Execution mode reloads in Real; Simulate and Dry-run disable resource,
+  scan, serial, and Live Data controls.
+- Backend switching is blocked while work is unfinished; after a switch,
+  write authorization is locked until re-enabled, and the Supported devices
+  panel view switch does not change the Device options backend.
+- Supported devices shows only Model / Connections rows for the viewed
+  backend, with no vendor column or expandable details.
+- Language switching updates labels and the Help target without reloading or
+  losing form/workflow state; Appearance cycles System / Light / Dark.
+- Help opens the current locale (`/help/` or `/help/webui.zh-TW.html`).
 - Command categories and filtering still expose supported WebUI commands.
 - Generated forms show required, optional, and disabled fields clearly.
 - Sequence, Ramp List, and Trigger List editors preserve Load/Save behavior.

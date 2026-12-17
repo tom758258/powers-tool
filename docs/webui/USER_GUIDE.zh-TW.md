@@ -15,7 +15,7 @@ Windows Release 提供三種操作入口。Browser WebUI 與 Desktop 顯示相�
 | `powers-tool-webui-launcher.exe` | 在本機瀏覽器使用 WebUI。 |
 | `Powers Tool.exe` | 以桌面視窗使用相同的 WebUI。 |
 
-本指南介紹 Browser WebUI 與 Desktop。若要使用命令列，請啟動 `powers-tool.exe`，並使用其內建 `user-guide` 命令開啟說明。`powers-tool-webui-host.exe` 是 Desktop 內部 Host，並非另一種操作入口。
+本指南介紹 Browser WebUI 與 Desktop。若要使用指令列，請啟動 `powers-tool.exe`，並使用其內建 `user-guide` 指令開啟說明。`powers-tool-webui-host.exe` 是 Desktop 內部 Host，並非另一種操作入口。
 
 ## 啟動 WebUI
 
@@ -101,7 +101,7 @@ Release 中包含幾個相關的 executable：
 
 ### Desktop 與 WebUI
 
-Desktop 顯示相同的 Powers Tool WebUI。一般畫面、命令、工作流程、語言行為、
+Desktop 顯示相同的 Powers Tool WebUI。一般畫面、指令、工作流程、語言行為、
 安全規則、live 支援行為與儀器限制都相同。Desktop 啟動後，請使用本指南後面的
 共用 WebUI 說明，例如「首次使用」、「資源掃描」、「即時資料」與「基本指令」。
 
@@ -110,21 +110,15 @@ Desktop 視窗會在 primary display work area 足夠時以 1920x1080 為目標�
 
 ### 說明（Help）、語言（Language）與外觀（Appearance）
 
-需要內建說明時，請使用右上角的說明（Help）控制項。瀏覽器 WebUI 會在瀏覽器中
-開啟說明；Desktop 會將本機說明交由系統預設瀏覽器開啟。兩者使用的都是
-Powers Tool 提供的同一套本機內建說明。
-
-Desktop 使用與瀏覽器 WebUI 相同的語言（Language）控制項與本地化介面。
-請使用該控制項選擇 `English` 或 `繁體中文`；Desktop 沒有獨立的語言設定。
-
-Desktop 也使用相同的系統（System）、淺色（Light）與深色（Dark）外觀偏好。Electron 視窗主題
-會遵循所選的 WebUI 偏好；選擇系統（System）時則遵循作業系統的外觀設定。Desktop
-沒有獨立的外觀設定。
+Desktop 沒有獨立的說明、語言或外觀設定。說明遵循上方「內建說明（Help）」，
+差別僅在 Desktop 會交由系統預設瀏覽器開啟。語言（Language）與外觀控制項的
+行為見下方「瀏覽器語言（Language）」；Electron 視窗主題會遵循所選的 WebUI
+外觀偏好，選擇系統（System）時則遵循作業系統設定。
 
 ### 多個 Desktop instance
 
 可以使用多個 Desktop instance 操作不同的實體儀器。不同 client 或 instance
-不得同時操作同一個 physical instrument resource。執行命令前，請確認所選資源
+不得同時操作同一個 physical instrument resource。執行指令前，請確認所選資源
 屬於預期的儀器，且沒有被其他 client 使用。
 
 ### 關閉 Desktop 應用程式
@@ -157,7 +151,7 @@ directory 中仍持續發生，請將顯示的訊息提供給支援窗口。
 
 - 執行模式（Execution mode）；
 - 資源與身分選擇；
-- 命令表單；
+- 指令表單；
 - 工作流程編輯器；
 - 作業歷程（Job History）與作業結果（Job Result）；
 - 結果詳細資料（Result Detail）；
@@ -176,7 +170,7 @@ Electron Desktop 視窗也會遵循相同偏好。選定的主題會套用至主
 
 ### 語言與機器識別值
 
-以下機器識別值保持原值且不翻譯：命令 ID（command IDs）、型號 ID（model IDs）、VISA
+以下機器識別值保持原值且不翻譯：指令 ID（command IDs）、型號 ID（model IDs）、VISA
 資源、API payload/schema、SCPI、原始診斷資料與原始錯誤內容。
 
 英文是來源及備用語言。語言偏好會保留在相同瀏覽器中；如果瀏覽器儲存空間不可用，
@@ -189,12 +183,15 @@ WebUI 會安全地使用備用語言，不影響正常操作。
 | UI 區域 | 用途 |
 | --- | --- |
 | 執行模式（Execution mode） | 選擇實機（Real）、模擬（Simulate）或規劃（Dry-run）；重新載入頁面時一律回到實機模式。 |
-| VISA 資源（VISA resource） | 實機命令使用的明確儀器位址。 |
+| 裝置選項（Device options） | 齒輪圖示面板，含執行模式、VISA 後端、預期型號、實機寫入授權與序列埠覆寫設定。 |
+| 支援裝置（Supported devices） | 唯讀的型號／連線方式清單，顯示檢視中後端正式開放的連線方式。 |
+| VISA 資源（VISA resource） | 實機指令使用的明確儀器位址。 |
 | 即時資源（Live resource） | 掃描裝置所找到的資源。 |
 | 掃描裝置（Scan Device） | 搜尋目前可回應的 VISA 資源並填入選擇器。 |
 | 即時資料（Live Data） | 唯讀通道卡片與狀態指示。 |
 | 基本指令（Basic command） | 各通道的電壓、電流、設定及輸出控制。 |
-| 顯示更多指令（Show more commands） | 開啟進階命令列與自動生成表單。 |
+| 顯示更多指令（Show more commands） | 開啟進階指令列與自動生成表單。 |
+| 工作區（最新成功結果，Latest Successful Result） | 進階工作區內，所選指令在目前執行 context 的最新成功結果。 |
 | 作業結果（Job Result） | 最近提交的工作及其狀態。 |
 | 結果詳細資料（Result Detail） | 所選工作的原始 JSON 詳細資料。 |
 
@@ -212,8 +209,8 @@ WebUI 會安全地使用備用語言，不影響正常操作。
 3. 點擊掃描裝置（Scan Device）。
 4. 選擇目標實機資源或將其複製到 VISA 資源（VISA resource）。
 5. 點擊開始監看（Start Monitor），透過即時資料（Live Data）確認唯讀通訊與通道狀態。
-6. 在執行任何影響輸出的命令前，請先檢閱型號身分、輸出狀態、程式設定點以及保護狀態。
-7. 只有在目標通道與設定點確認安全後，才使用基本指令（Basic command）或進階命令列。
+6. 在執行任何影響輸出的指令前，請先檢閱型號身分、輸出狀態、程式設定點以及保護狀態。
+7. 只有在目標通道與設定點確認安全後，才使用基本指令（Basic command）或進階指令列。
 
 當可能連接多台儀器時，請勿用猜測的方式選擇資源。
 
@@ -238,14 +235,14 @@ WebUI 會安全地使用備用語言，不影響正常操作。
 | 自動偵測（Auto-detect） | 一般實機操作的建議選項，由連線儀器的 `*IDN?` 決定實際型號。 |
 | 例如要求 E36312A（Require E36312A） | 用於前端能力規劃及預期型號防護。實際 IDN 型號必須相符才會進行 setup 或 write SCPI，不會強制選用指定型號的 driver。 |
 
-齒輪圖示左側的支援裝置（Supported devices）會開啟唯讀清單，顯示所選 VISA 後端目前正式開放的廠商、型號、連線方式，以及可展開的命令和功能範圍。
+齒輪圖示左側的支援裝置（Supported devices）會開啟唯讀的兩欄清單（型號與連線方式），顯示正式開放的連線方式。開啟時以目前裝置選項（Device options）的後端為初始檢視；面板內的 System VISA／PyVISA-py 按鈕只切換檢視的後端，不改變裝置選項中實際用於工作的後端。清單沒有廠商欄，也沒有可展開的指令或功能細節。
 
-裝置／資源（Device / Resource）摘要將偵測到的型號與預期型號分開顯示，例如 `live E3646A / Auto-detect` 或 `live E3646A / Require E36312A`。
+裝置／資源（Device / Resource）摘要以 ` / ` 連接執行模式、VISA 資源、偵測到的型號、預期型號防護（自動偵測（Auto-detect）或要求某型號（Require <model>）），以及已評估的傳輸／後端範圍；尚未評估時最後一段會顯示尚未評估。
 
 - 型號選單來自 Core 的 Product-active metadata；精確連線與後端範圍以 [支援型號](../core/supported-models.zh-TW.md) 為準。
 - 自動偵測可使用已取得的型號資訊，但前端狀態不會覆寫 Core 依 IDN 選出的 driver。不支援的直接 model 提交仍會被拒絕。
-- 成功評估正式開放的連線範圍後，摘要會顯示偵測到的傳輸方式及後端，不含命令數統計。
-- 診斷可以顯示待驗證命令，但不會啟用它們。變更預期型號只更新規劃指引，不會改變偵測型號或連線範圍。WebUI 沒有 validation mode。
+- 成功評估正式開放的連線範圍後，摘要會顯示偵測到的傳輸方式及後端，不含指令數統計。
+- 診斷可以顯示待驗證指令，但不會啟用它們。變更預期型號只更新規劃指引，不會改變偵測型號或連線範圍。WebUI 沒有 validation mode。
 
 ### VISA 後端
 
@@ -256,26 +253,26 @@ WebUI 會安全地使用備用語言，不影響正常操作。
 | System VISA（預設） | 需要廠商／系統 VISA runtime，明確使用 IVI。載入失敗不會自動改用 PyVISA-py，即使設定了 `PYVISA_LIBRARY`。 |
 | PyVISA-py | 已內附；僅 E36312A、EDU36311A 的 TCPIP + `@py` 具有正式開放的精確範圍。USB + `@py` 及未驗證功能仍關閉。 |
 
-所有實機（Real）命令、掃描裝置（Scan Device）、讀取裝置資訊（Read device information）及即時資料（Live Data）使用相同後端。模擬（Simulate）和規劃（Dry-run）不使用實機後端。
+所有實機（Real）指令、掃描裝置（Scan Device）、讀取裝置資訊（Read device information）及即時資料（Live Data）使用相同後端。模擬（Simulate）和規劃（Dry-run）不使用實機後端。
 
 ### 切換後端
 
-工作未結束時不能切換；即時資料（Live Data）／預覽（Preview）必須先停止並完成清理。
+工作未結束時不能切換；即時資料（Live Data）監看與指令後的一次性即時資料刷新必須先停止並完成清理，沒有獨立的預覽（Preview）控制項需要停止。（預覽還原計畫（Preview restore plan）是不同的唯讀快照動作。）
 
 | 切換後 | 項目 |
 | --- | --- |
 | 清除 | 舊掃描、偵測身分、即時資料、精確支援範圍、目前工作區（Workspace）結果。 |
-| 保留 | VISA 資源、預期型號、序列埠設定、命令草稿、作業歷程（Job History）。 |
+| 保留 | VISA 資源、預期型號、序列埠設定、指令草稿、作業歷程（Job History）。 |
 | 重新執行 | 唯讀身分評估。 |
 
 實機寫入授權會撤銷；確認新連線後，請再次明確勾選允許寫入。
 
-後端可載入、掃描或身分識別成功，不代表已取得實機支援。支援裝置清單會依目前後端顯示精確支援範圍，不沿用 System VISA 的清單；每個命令與功能仍需符合支援條件。
+後端可載入、掃描或身分識別成功，不代表已取得實機支援。支援裝置清單顯示檢視中後端正式開放的型號／連線方式，不沿用 System VISA 的清單；在面板檢視另一後端不會切換裝置選項的後端。每個指令與功能仍需符合支援條件。
 
 ### 無法解析型號或找不到資源
 
 - 未知或已移出範圍（de-scoped）的儀器即使身分評估成功，也會顯示無法解析出正式開放的實機範圍，而不是尚未評估。
-- 一般型號相關實機命令維持停用；預期型號不符時，診斷仍會失敗。
+- 一般型號相關實機指令維持停用；預期型號不符時，診斷仍會失敗。
 - 沒有即時資源時，請檢查儀器電源、纜線、VISA 驅動程式可見度，以及是否有其他程式佔用儀器。
 
 ## RS-232 / ASRL Serial 控制
@@ -296,9 +293,9 @@ E3646A 文件中的 factory 範例為 9600 baud、8 data bits、none parity、2 
 
 ## 即時資料（Live Data）
 
-即時資料是唯讀監控器。點擊開始監看（Start Monitor）啟動監看，點擊停止監看（Stop Monitor）停止。它會定期讀取所選資源，更新通道卡片，並顯示 WebUI、命令與即時監控狀態。
+即時資料是唯讀監控器。點擊開始監看（Start Monitor）啟動監看，點擊停止監看（Stop Monitor）停止。它會定期讀取所選資源，更新通道卡片，並顯示 WebUI、指令與即時監控狀態。
 
-在執行輸出命令前，請使用即時資料確認：
+在執行輸出指令前，請使用即時資料確認：
 
 - 預期的型號有回應；
 - 測量到的電壓/電流看起來合理；
@@ -308,7 +305,7 @@ E3646A 文件中的 factory 範例為 9600 baud、8 data bits、none parity、2 
 
 ### 更新及型號特殊資訊
 
-成功的實機硬體命令執行後，即時資料可能會更新一次。它維持唯讀屬性，應被視為所顯示儀器狀態的來源真相。
+成功的實機硬體指令執行後，即時資料可能會更新一次。它維持唯讀屬性，應被視為所顯示儀器狀態的來源真相。
 PSM-2010 的 CH1 卡片會額外顯示目前實際 LOW/HIGH 輸出檔位的唯讀 badge。尚未知或尚未取得資料時顯示 `--`；其他型號不顯示此 badge。
 
 ## 基本指令（Basic command）
@@ -350,11 +347,11 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 3. 透過即時資料或讀回設定值（Readback）確認數值。
 4. 僅在連接的 DUT 能承受該要求時，才啟用輸出。
 
-## 進階命令（Advanced Commands）
+## 進階指令（Advanced Commands）
 
-使用顯示更多指令（Show more commands）開啟命令列與生成的命令表單。
+使用顯示更多指令（Show more commands）開啟指令列與生成的指令表單。
 
-| 命令分類 | 用途 |
+| 指令分類 | 用途 |
 | --- | --- |
 | 輸出（Output） | 設定值及輸出控制。 |
 | 輸出工作流程（Output Workflows） | 逐步輸出、序列等工作流程。 |
@@ -363,26 +360,43 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 | 快照（Snapshot） | 擷取、比較及還原狀態。 |
 | 進階診斷（Advanced Diagnostics） | 裝置身分、功能及錯誤等診斷。 |
 
+### 輸出、保護與觸發指令
+
+下列指令會出現在指令列，但不在基本指令面板或工作流程章節說明。影響輸出的
+指令在實機（Real）模式需要實機寫入授權，且仍受精確型號／連線支援管制。
+
+| 指令 | 用途與注意事項 |
+| --- | --- |
+| 套用並啟用輸出（Apply） | 寫入電壓與電流設定值並啟用輸出。正常完成後輸出保持 ON；結束後請明確關閉。 |
+| 安全關閉輸出（Safe off） | 停用所選輸出，或在 `all` 時停用所有輸出，再讀回各輸出狀態。不變更設定值與保護設定。 |
+| 短暫開啟輸出（Cycle output） | 開啟所選輸出、等待持續時間（Duration）後關閉。支援型號可選完成脈衝。請確認 DUT 能承受開啟時間。 |
+| 輸出測試（Smoke output） | 單一通道的受控輸出診斷：寫入電流限制與電壓、啟用輸出達持續時間（Duration）、量測電壓與電流，再關閉輸出並讀回狀態。它會實際使輸出通電，請依連接的 DUT 使用低且安全的電壓／電流值，並檢查表單數值，不要假設預設值安全。 |
+| 設定保護（Set protection） | 設定所選通道或 `all` 的 OVP 電壓，以及支援時的 OCP 開／關、延遲與延遲觸發。它不會清除既有保護鎖存；了解原因後請用清除保護（Clear protection）。 |
+| 觸發狀態（Trigger status） | 唯讀查詢後面板接腳、觸發來源與 STEP／LIST 狀態，不修改儀器設定。 |
+| 觸發脈衝（Trigger pulse） | 將所選後面板接腳設定為觸發輸出並送出 BUS 觸發脈衝（僅 E36312A）。全域 `*TRG` 可能同時觸發其他已準備的 BUS 觸發；後面板接腳不是輸出通道。 |
+| 送出觸發（Trigger fire） | 對已準備的 BUS 觸發送出 `*TRG`；等待完成（Wait complete）規則見「觸發（Trigger）與脈衝工作流程」。 |
+| 中止觸發（Trigger abort） | 中止所選通道或 `all` 的 Trigger／LIST 執行。它不會關閉輸出。 |
+
 ### 可用性與必填欄位
 
-表單由 WebUI 命令 metadata 生成。按下執行（Run）前，必須填寫必填欄位。
+表單由 WebUI 指令 metadata 生成。按下執行（Run）前，必須填寫必填欄位。
 
-- 停用命令或控制項表示目前型號、模式或 WebUI 範圍不支援。
-- 實機支援取決於偵測型號、命令、傳輸方式、後端及必要功能的精確組合；某個功能系列受支援，不代表其中所有命令皆已開放。
+- 停用指令或控制項表示目前型號、模式或 WebUI 範圍不支援。
+- 實機支援取決於偵測型號、指令、傳輸方式、後端及必要功能的精確組合；某個功能系列受支援，不代表其中所有指令皆已開放。
 - 序列（Sequence）動作、STEP 觸發（Trigger step）／LIST 觸發（Trigger list）的來源也有精確功能狀態。缺少或待驗證的功能仍保持關閉。
 - E3646A 的實機支援限 ASRL／RS-232 + System VISA；其 `ramp-list` 與受限步驟的 `sequence` 是軟體工作流程，不是 native LIST。
 
-### 了解命令停用原因
+### 了解指令停用原因
 
-命令列省略已可用命令的重複正向支援標籤，但會保留停用、待驗證、型號不支援、無法解析、缺少精確支援範圍，以及尚未評估連線支援範圍（Connection scope not evaluated）等原因。
+指令列省略已可用指令的重複正向支援標籤，但會保留停用、待驗證、型號不支援、無法解析、缺少精確支援範圍，以及尚未評估連線支援範圍（Connection scope not evaluated）等原因。
 
-待實機驗證表示儀器 profile 認得命令，但精確連線／後端尚未正式開放。這些命令維持停用。僅離線使用的工具不是身分／狀態診斷，也不會顯示為正式開放的實機命令。
+待實機驗證表示儀器 profile 認得指令，但精確連線／後端尚未正式開放。這些指令維持停用。僅離線使用的工具不是身分／狀態診斷，也不會顯示為正式開放的實機指令。
 
 這些畫面狀態僅供指引。Core 會重新檢查每個實機請求，包括直接或過期的 API 請求。WebUI 僅提供正常 Product 模式，不提供 validation override，也不能透過 raw job 開放待驗證範圍。
 
 ### 保護（Protection）與進階診斷（Advanced Diagnostics）
 
-| 命令 | 用途與注意事項 |
+| 指令 | 用途與注意事項 |
 | --- | --- |
 | 清除保護（Clear protection） | 作用於 OVP/OCP 保護狀態。僅在了解跳脫原因後使用。 |
 | 清除狀態／錯誤（Clear Status / Errors） | 清除儀器狀態及錯誤，但不清除 OVP/OCP protection latches。 |
@@ -404,13 +418,13 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 
 | 觸發條件 | 行為 |
 | --- | --- |
-| 立即（Immediate） | STEP 觸發（Trigger step）／LIST 觸發（Trigger list）在送出 `INIT` 時開始，因此不使用命令表單的立即觸發（Fire now）或 LIST 工作流程編輯器的觸發（Fire）。 |
-| BUS + 等待完成（Wait complete） | 必須在同一命令勾選相應控制項：命令表單的立即觸發（Fire now），或 LIST 工作流程編輯器的觸發（Fire）。 |
-| LIST 非同步持續執行 | 必須勾選目前工作區的控制項：命令表單的保留設定（Leave configured），或工作流程編輯器的保留觸發設定（Leave configured），避免執行中還原 Trigger/LIST 設定。 |
+| 立即（Immediate） | STEP 觸發（Trigger step）／LIST 觸發（Trigger list）在送出 `INIT` 時開始，因此不使用指令表單的立即觸發（Fire now）或 LIST 工作流程編輯器的觸發（Fire）。 |
+| BUS + 等待完成（Wait complete） | 必須在同一指令勾選相應控制項：指令表單的立即觸發（Fire now），或 LIST 工作流程編輯器的觸發（Fire）。 |
+| LIST 非同步持續執行 | 必須勾選目前工作區的控制項：指令表單的保留設定（Leave configured），或工作流程編輯器的保留觸發設定（Leave configured），避免執行中還原 Trigger/LIST 設定。 |
 
 #### 完成脈衝
 
-- 短暫開啟輸出（Cycle output）命令表單的完成時送出觸發脈衝（Trigger pulse when finished）核取方塊等完成脈衝控制，以及序列（Sequence）的觸發脈衝（Trigger pulse）動作，可能暫時改變觸發與後面板接腳設定。
+- 短暫開啟輸出（Cycle output）指令表單的完成時送出觸發脈衝（Trigger pulse when finished）核取方塊等完成脈衝控制，以及序列（Sequence）的觸發脈衝（Trigger pulse）動作，可能暫時改變觸發與後面板接腳設定。
 - 後面板接腳（Rear pins）不是輸出通道。
 - 目前支援的脈衝工作流程限 E36312A。
 
@@ -464,6 +478,7 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 | 多段逐步輸出（Ramp list） | 載入多段逐步輸出（Load Ramp List），v2～v5 | 儲存多段逐步輸出（Save Ramp List），v5 |
 | 序列（Sequence） | 載入序列（Load Sequence） | 儲存序列（Save Sequence），v2 |
 | LIST 觸發（Trigger list） | 載入觸發清單（Load Trigger List） | 儲存觸發清單（Save Trigger List） |
+| 快照（Snapshot） | 載入快照（Load Snapshot） | 儲存快照（Save Snapshot） |
 
 多段逐步輸出與序列儲存時皆明確寫入 `loop_count`，包含單次執行的 1。
 
@@ -471,9 +486,9 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 
 ## 作業結果（Job Result）
 
-送出的命令出現在作業結果區。選擇工作後，可在結果詳細資料（Result Detail）查看狀態及原始 JSON。
+送出的指令出現在作業結果區。選擇工作後，可在結果詳細資料（Result Detail）查看狀態及原始 JSON。
 
-典型的原始工作狀態包括已接受（`accepted`）、已開始（`started`）、進行中（`progress`）、已完成（`finished`）、失敗（`failed`）、已要求取消（`cancel requested`）及已取消（`cancelled`）。失敗工作應在結果 payload 中包含錯誤訊息。
+典型的原始工作狀態包括已接受（`accepted`）、已開始（`started`）、進行中（`progress`）、已完成（`finished`）、失敗（`failed`）、已要求取消（`cancel_requested`）及已取消（`cancelled`）。失敗工作應在結果 payload 中包含錯誤訊息。
 
 ### 執行模式
 
@@ -486,13 +501,13 @@ E3646A 不支援 CH1 和 CH2 各自切換輸出。兩個通道顯示由 ALL 控�
 
 兩者都會停用 VISA 資源、掃描、序列埠設定與即時資料，不開啟或鎖定真實硬體。
 
-模擬會執行支援的命令，並在同一 WebUI runtime 的不同工作間保留各型號的模擬設定與輸出狀態。支援的工作完成後，基本控制區顯示模擬讀回值。規劃模式僅規劃命令，不變更模擬狀態。重新啟動 WebUI backend 會重設模擬器。模擬量測使用簡化的固定負載模型，不代表實機量測。
+模擬會執行支援的指令，並在同一 WebUI runtime 的不同工作間保留各型號的模擬設定與輸出狀態。支援的工作完成後，基本控制區顯示模擬讀回值。規劃模式僅規劃指令，不變更模擬狀態。重新啟動 WebUI backend 會重設模擬器。模擬量測使用簡化的固定負載模型，不代表實機量測。
 
 ### 安全與結果驗證
 
 - 對實機 raw API jobs，選用的 `runtime.expected_model_id` 是 canonical 安全防護；在解析廠商及型號 IDN 後檢查，不符時於 setup 或 write SCPI 前失敗。
 - 瀏覽器從 scan/job IDN metadata 取得型號支援資訊。假的 resource 字串不代表任何型號。
-- 停用或隱藏畫面不是安全邊界；對不支援的型號、命令或模式，WebUI backend 與 Core 仍會拒絕直接提交的 `/api/jobs`。
+- 停用或隱藏畫面不是安全邊界；對不支援的型號、指令或模式，WebUI backend 與 Core 仍會拒絕直接提交的 `/api/jobs`。
 
 ### JSON 檔案與結果
 
@@ -545,24 +560,24 @@ port 落在本機保留或排除的 TCP port 範圍內。請改用其他 port，
 
 ### 執行（Run）被封鎖
 
-閱讀畫面上可見的驗證訊息與結果詳細資料（Result Detail）。常見原因為缺少資源、缺少必填命令欄位、不支援的型號或精確連線範圍、不安全的設定點，或實機影響輸出的命令缺少寫入授權／必要確認。
-選擇預期型號（Expected model）不會解鎖停用的命令；它只用於 no-hardware 規劃，或在實機模式檢查連線儀器的 `*IDN?` model。
+閱讀畫面上可見的驗證訊息與結果詳細資料（Result Detail）。常見原因為缺少資源、缺少必填指令欄位、不支援的型號或精確連線範圍、不安全的設定點，或實機影響輸出的指令缺少寫入授權／必要確認。
+選擇預期型號（Expected model）不會解鎖停用的指令；它只用於 no-hardware 規劃，或在實機模式檢查連線儀器的 `*IDN?` model。
 
 ### 輸出按鈕看起來不是最新狀態
 
 啟動或重新整理即時資料（Live Data）。WebUI 會避免將過時的輸出狀態當成最新的事實來顯示。
 
-### 命令顯示忙碌中
+### 指令顯示忙碌中
 
-真實硬體命令由 WebUI 的硬體鎖定進行序列化。請等待目前的命令與清理完成，或僅在這是操作員刻意要做的動作時才進行取消。
+真實硬體指令由 WebUI 的硬體鎖定進行序列化。請等待目前的指令與清理完成，或僅在這是操作員刻意要做的動作時才進行取消。
 
 ### 即時資料（Live Data）回報過時或錯誤狀態
 
-檢查資源、連線，以及是否有其他命令佔用了硬體 I/O。即時資料不會覆蓋真實的命令執行。
+檢查資源、連線，以及是否有其他指令佔用了硬體 I/O。即時資料不會覆蓋真實的指令執行。
 
 ## 操作員安全注意事項
 
-- 在執行影響輸出的命令前，請使用唯讀的即時資料（Live Data）。
+- 在執行影響輸出的指令前，請使用唯讀的即時資料（Live Data）。
 - 首次實機檢查應保持低電壓/電流，並明確指定通道。
 - 在啟用輸出前，確認電流限制。
 - 請將 `channel all` 視為刻意的多通道動作。

@@ -1,15 +1,5 @@
 # Powers Tool Core
 
-## Command Parameter Admission
-
-Core owns the fail-closed command parameter registry used by all public command
-adapters. Admission happens before hardware locks, VISA opens, SCPI I/O, or
-state changes. Each command accepts only its documented fields; known fields
-from another command are rejected as inapplicable. Raw values use exact JSON
-types (boolean, integer, and finite number), explicit null is rejected unless
-explicitly nullable, and aliases may not be supplied together. See the
-[command parameter contract](../contracts/commands-parameter-contract.md).
-
 Vendor-neutral Core library and driver layer for controlling supported DC
 power supplies safely. Product support is governed by documented exact scopes;
 unknown live hardware remains closed. For the current product-supported model
@@ -18,6 +8,17 @@ matrix, see [Supported Models](supported-models.md).
 Core ships inside the single `powers-tool` distribution while preserving
 the `powers_tool_core` import boundary. It owns hardware-facing behavior
 and is shared by the CLI and WebUI adapters.
+
+## Command Parameter Admission
+
+Core owns the fail-closed command parameter registry used by all public command
+adapters. Admission happens before hardware locks, VISA opens, SCPI I/O, or
+state changes. Each command accepts only its documented fields; known fields
+from another command are rejected as inapplicable. Raw values use exact JSON
+types (boolean, integer, and finite number); no field is currently nullable,
+so explicit null is always rejected, and aliases may not be supplied together.
+See the
+[command parameter contract](../contracts/commands-parameter-contract.md).
 
 ## Purpose
 
@@ -129,51 +130,37 @@ are never reported as Product-open exact live commands.
 
 ## Package Contents
 
-- `powers_tool_core.connection`: VISA backend selection, resource listing,
-  identity query, and connection helpers.
-- `powers_tool_core.factory`: IDN-based driver selection for generic SCPI,
-  E36312A, EDU36311A, E3646A, and PSM-2010 instruments.
-- `powers_tool_core.drivers`: model-specific driver implementations and
-  shared SCPI channel strategies.
-- `powers_tool_core.operations`: output and setpoint operations such as
-  `set`, `apply`, `output-on`, `output-off`, `safe-off`, `ramp`, `ramp-list`, and
-  readback/snapshot helpers.
-- `powers_tool_core.readonly`: read-only `status`, `readback`, `measure-all`,
-  and dry-run plans that do not open VISA.
-- `powers_tool_core.telemetry`: bounded top-level telemetry `log` acquisition,
-  complete-cycle cancellation, and adapter-owned row reporting. It is separate
-  from the host-only Sequence `log` note action and has no dry-run execution.
-- `powers_tool_core.trigger`: E36312A trigger, STEP, native LIST, fire, and
-  abort support.
-- `powers_tool_core.sequence`: parser-neutral sequence document loading,
-  linting, dry-run planning, and execution.
-- `powers_tool_core.ramp_list`: versioned JSON Ramp List loading, full
-  prevalidation, planning, and ordered software-setpoint execution.
-- `powers_tool_core.discovery`, `instrument_io`, `protection`, and
-  `snapshot`: adapter-neutral runners for discovery, safe instrument I/O,
-  protection, and snapshot commands shared by CLI and WebUI.
-- `powers_tool_core.command_runner`: shared router used by adapters that
-  submit parser-neutral core requests.
-- `powers_tool_core.cancellation` and `stop_cleanup`: cooperative
-  cancellation, interruptible waits, GPIB-only local release, and structured
-  stop cleanup results shared by Worker and WebUI.
-- `powers_tool_core.safety`: explicit local safety-config loading and plan
-  validation.
-- `powers_tool_core.electrical_ratings` and `setpoint_limits`: verified
-  independent-channel DC output ratings, optional range-dependent voltage/current
-  combinations, and effective safety limits.
-- `powers_tool_core.setpoint_ranges`: official output voltage setpoint and
-  output current limit programming-range metadata from model programming
-  manuals.
-- `powers_tool_core.capabilities`: command and model capability reporting.
-- `powers_tool_core.model_metadata` and `support_policy`: public physical-model
-  projections and exact live-support metadata.
-- `powers_tool_core.model_resolution`: centralized runtime identity validation
-  for dry-run/simulator planning and live expected-model guards.
-- `powers_tool_core.model_enablement`: consistency validation for model
-  metadata projections.
-- `powers_tool_core.testing`: no-hardware simulator used by tests and CLI
-  simulation mode.
+| Module | Contents |
+| --- | --- |
+| `powers_tool_core.core` | Parser-neutral request and runtime types (`RuntimeOptions`, `OperationRequest`) shared by adapters. |
+| `powers_tool_core.command_contract` | Fail-closed command parameter admission registry. |
+| `powers_tool_core.parameter_constraints` | Shared numeric parameter constraints for command adapters. |
+| `powers_tool_core.connection` | VISA backend selection, resource listing, identity query, and connection helpers. |
+| `powers_tool_core.factory` | IDN-based driver selection for generic SCPI, E36312A, EDU36311A, E3646A, and PSM-2010 instruments. |
+| `powers_tool_core.drivers` | Model-specific driver implementations and shared SCPI channel strategies. |
+| `powers_tool_core.identity` | Vendor-qualified physical-model identity resolution. |
+| `powers_tool_core.models` | IDN parsing and model metadata. |
+| `powers_tool_core.errors` | Project exception types. |
+| `powers_tool_core.operations` | Output and setpoint operations such as `set`, `apply`, `output-on`, `output-off`, `safe-off`, `ramp`, `ramp-list`, and readback/snapshot helpers. |
+| `powers_tool_core.readonly` | Read-only `read-status`, `readback`, `measure-all`, and dry-run plans that do not open VISA. |
+| `powers_tool_core.telemetry` | Bounded top-level telemetry `log` acquisition, complete-cycle cancellation, and adapter-owned row reporting. Separate from the host-only Sequence `log` note action; no dry-run execution. |
+| `powers_tool_core.trigger` | E36312A trigger, STEP, native LIST, fire, and abort support. |
+| `powers_tool_core.sequence` | Parser-neutral sequence document loading, linting, dry-run planning, and execution. |
+| `powers_tool_core.ramp_list` | Versioned JSON Ramp List loading, full prevalidation, planning, and ordered software-setpoint execution. |
+| `powers_tool_core.discovery`, `instrument_io`, `protection`, `snapshot` | Adapter-neutral runners for discovery, safe instrument I/O, protection, and snapshot commands shared by CLI and WebUI. |
+| `powers_tool_core.restore` | Adapter-neutral restore-from-snapshot command. |
+| `powers_tool_core.command_runner` | Shared router used by adapters that submit parser-neutral core requests. |
+| `powers_tool_core.cancellation`, `stop_cleanup` | Cooperative cancellation, interruptible waits, GPIB-only local release, and structured stop cleanup results shared by Worker and WebUI. |
+| `powers_tool_core.safety` | Explicit local safety-config loading and plan validation. |
+| `powers_tool_core.electrical_ratings`, `setpoint_limits` | Verified independent-channel DC output ratings, optional range-dependent voltage/current combinations, and effective safety limits. |
+| `powers_tool_core.setpoint_ranges` | Official output voltage setpoint and output current limit programming-range metadata from model programming manuals. |
+| `powers_tool_core.capabilities` | Command and model capability reporting. |
+| `powers_tool_core.model_metadata`, `support_policy` | Public physical-model projections and exact live-support metadata. |
+| `powers_tool_core.live_support` | Exact live-support scope enforcement for identified instruments. |
+| `powers_tool_core.model_resolution` | Centralized runtime identity validation for dry-run/simulator planning and live expected-model guards. |
+| `powers_tool_core.model_enablement` | Consistency validation for model metadata projections. |
+| `powers_tool_core.validation`, `workflow_validation` | Parser-neutral validation helpers shared by adapters and workflow execution. |
+| `powers_tool_core.testing` | No-hardware simulator used by tests and CLI simulation mode. |
 
 ## Install
 
@@ -225,12 +212,14 @@ any hardware validation.
 
 ## Docs
 
-- Core integration guide: `integration.md`
-- Supported models: `supported-models.md`
-- CLI JSON contract that consumes core envelopes: `../contracts/power-cli-jsonl-contract.md`
-- Root workspace README: `../../README.md`
-- Contributor validation workflow: `../CONTRIBUTING.md`
-- Commands parameter contract: `../contracts/commands-parameter-contract.md`
+- Core integration guide: [integration.md](integration.md)
+- Supported models: [supported-models.md](supported-models.md)
+- CLI JSON contract that consumes core envelopes:
+  [power-cli-jsonl-contract.md](../contracts/power-cli-jsonl-contract.md)
+- Root workspace README: [README.md](../../README.md)
+- Contributor validation workflow: [CONTRIBUTING.md](../CONTRIBUTING.md)
+- Commands parameter contract:
+  [commands-parameter-contract.md](../contracts/commands-parameter-contract.md)
 
 ## Runtime, Planning, And Safety Notes
 
@@ -272,7 +261,10 @@ wrap returned `data` in their own transport envelopes.
 Core also owns the narrow model-specific execution boundary used by the CLI,
 including `readonly.run_validate_readonly()`; adapters consume its result and
 errors without selecting, instantiating, or branching on concrete driver
-classes.
+classes. One current exception remains: the CLI compatibility modules
+`cli.py` and `cli_runtime.py` still import concrete driver types
+(E36312A/EDU36311A type tuple and `GenericScpiPowerSupply` annotations).
+Active adapter modules do not; converging this exception is separate work.
 
 A model that supports an existing command contract is integrated in
 Core rather than by adding a concrete-driver branch to the CLI.
@@ -328,8 +320,9 @@ only whole successful iterations, while `completed_segment_executions` and
 
 Core admits at most 1,000,000 logical execution units: Ramp counts voltage
 steps, Ramp List sums voltage steps across all Segments, and Sequence counts
-Steps, then multiplies that per-iteration work by `loop_count`. Adapters warn
-above 100,000 units. Runtime detail arrays retain at most the first 100 and
+Steps, then multiplies that per-iteration work by `loop_count`.
+
+Adapters warn above 100,000 units. Runtime detail arrays retain at most the first 100 and
 last 100 entries with additive total/retained/truncated metadata, while
 aggregate counters cover the complete execution. Long-running workflows report
 integer-percent progress using completed and total execution units.
@@ -368,7 +361,9 @@ restore, post-pulse error-queue, release, or close failure can occur after the
 physical pulse.
 
 Such failures fail the command without falsely changing the
-recorded fired state. `completed_loops` remains complete when only the
+recorded fired state.
+
+`completed_loops` remains complete when only the
 terminal Loop-complete pulse fails; a per-iteration Ramp-complete pulse is
 part of that iteration and must succeed before its loop is counted.
 
@@ -378,9 +373,9 @@ Ramp and Ramp List leave output state unchanged by default. Optional
 `enable_output: true` enables an output only after the current limit and first
 voltage setpoint are validated and written, then requires an ON readback.
 Normal completion leaves enabled outputs ON and reads their final state again.
-For E3646A Ramp List, Core first pre-stages the first setpoint of the first
-Segment using each workflow channel, then enables the model's global output
-once. Normal Segment writes still execute afterward.
+For E3646A Ramp List, Core first pre-stages, for each workflow channel, the
+first setpoint of the first Segment that uses that channel, then enables the
+model's global output once. Normal Segment writes still execute afterward.
 
 Ramp List version 2 keeps `kind: "powers-tool-ramp-list"` and remains accepted
 with fixed `enable_output: false` and `loop_count: 1` semantics. Version 3
@@ -410,7 +405,7 @@ Failed or
 cancelled item context contains a 1-based `loop_index` plus its normal Segment
 or Step index. Single-iteration successful item shapes remain compatible.
 
-Ramp, Ramp List, and Sequence cancellation is cooperative. After the current
+Cancellation is cooperative for Ramp, Ramp List, and Sequence. After the current
 VISA call returns, Core stops future workflow steps and pulses, uses the same
 session to request OFF on every supported channel, verifies every channel OFF,
 drains the error queue with a 20-read bound, and then lets the owning session

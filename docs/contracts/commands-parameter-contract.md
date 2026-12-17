@@ -8,8 +8,8 @@ Power Worker, and WebUI Commands. Adapter defaults are not limits.
 Core is the single authority for command parameter admission. Every raw Worker
 and WebUI command request is checked against its command-specific allowed
 fields before a hardware lock, VISA open, or SCPI I/O. Unknown fields and
-fields belonging to another command fail closed. Explicit JSON `null` is
-rejected unless a documented field is nullable.
+fields belonging to another command fail closed. No field is currently
+nullable, so explicit JSON `null` is always rejected.
 
 Raw booleans are exact JSON booleans, integers are exact JSON integers, and
 numeric values are finite JSON numbers; strings such as `"false"` and `"1"`,

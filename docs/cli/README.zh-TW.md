@@ -16,7 +16,6 @@ CLI 包含在單一 `powers-tool` distribution 中，保留 `powers_tool_cli` im
 boundary，並透過 `powers-tool` console command 將操作員命令轉接到共用
 `powers_tool_core` runtime。
 
-操作員工作流程請參閱 [CLI 使用者指南](USER_GUIDE.zh-TW.md)。
 
 ## 文件集
 
@@ -76,7 +75,9 @@ SCPI logging，以及供 orchestrator／agent 使用的本機 Power Worker daemo
 - `powers_tool_cli.commands.readonly`：read-only、protection、snapshot artifact、
   hardware-report 與 logging handler。
 - `powers_tool_cli.commands.inspection`：`doctor`、`capabilities`、
-  `safety inspect` handler。
+  `safety inspect` 與 `worker` handler。
+- `powers_tool_cli.cli_parser`：共用 argparse 建構 helper 與各 command family
+  module 使用的 subcommand registration。
 - `powers_tool_cli.commands.manifest`：static `manifest` tool introspection，
   回報工具身分、package version 與 Worker protocol 相容性；不接觸 VISA、
   Worker runtime 或 HTTP，也不建立 filesystem output。
@@ -133,9 +134,17 @@ support matrix；本節不會為其他 model、transport 或 backend 增加支�
 | Python | 使用 `pyproject.toml` 定義的最低版本：`>=3.10`。 | 相同的 Python 需求。 |
 | Core/CLI runtime | 安裝目前的 `powers-tool` distribution。 | 安裝目前的 `powers-tool` distribution。 |
 | No-hardware | simulator、dry-run、CLI help 與一般測試不需要實體儀器或 vendor VISA runtime。 | 不適用。 |
-| Live hardware | 不適用。 | 需要受支援的實體儀器、PyVISA 可載入的外部 VISA implementation/runtime，以及適用且已接受的 connection/backend scope。Resource-specific live commands 需要 operator 明確選定的 VISA resource；discovery commands 可在沒有預先提供 resource 時列舉 resources。 |
-| Product support | No-hardware 可用不代表 live 支援。 | Model-aware live commands 遵循 [Supported Models](../core/supported-models.zh-TW.md) 中 exact `model + command + transport + backend + required feature` scope。Diagnostic exemptions 僅限其文件化的 diagnostic purpose。 |
+| Live hardware | 不適用。 | 受支援的儀器、可載入的外部 VISA runtime，以及已接受的 connection/backend scope。 |
+| Product support | No-hardware 可用不代表 live 支援。 | [Supported Models](../core/supported-models.zh-TW.md) 的 exact scope。 |
 | Safety | Preview 與 simulator 路徑不會啟用真實輸出。 | 影響輸出的命令仍受既有 confirmation gate 與 safety limit 約束。 |
+
+Live operation 注意事項：
+
+- Resource-specific live commands 需要 operator 明確選定的 VISA resource；
+  discovery commands 可在沒有預先提供 resource 時列舉 resources。
+- Model-aware live commands 遵循 exact `model + command + transport +
+  backend + required feature` scope；diagnostic exemptions 僅限其文件化的
+  diagnostic purpose。
 
 省略 `--backend` 時，CLI 會透過 `pyvisa.ResourceManager("@ivi")` 明確選擇 System
 VISA。IVI 無法載入就會失敗，即使設定 `PYVISA_LIBRARY=@py` 也不會 fallback。
@@ -198,11 +207,11 @@ resource、不會送出 SCPI、不會修改實體儀器狀態，也不會啟用�
 介面請參閱 [WebUI 使用者指南](../webui/USER_GUIDE.zh-TW.md)。Exact live model
 與 connection coverage 請參閱 [Supported Models](../core/supported-models.zh-TW.md)。
 
-`powers-tool manifest --json` 提供純靜態的 tool introspection，供 orchestrator
-在不接觸儀器的情況下靜態確認工具本身：
+`uv run powers-tool manifest --json` 提供純靜態的 tool introspection，供
+orchestrator 在不接觸儀器的情況下靜態確認工具本身：
 
 ```powershell
-powers-tool manifest --json
+uv run powers-tool manifest --json
 ```
 
 成功時輸出單一 JSON object，回報 `tool_id`、package version（`tool_version`）
@@ -212,14 +221,16 @@ powers-tool manifest --json
 
 ## 命令系列索引
 
-以下是快速導覽，不取代 `powers-tool --help` 或下方詳細範例。
+以下是快速導覽，僅列代表性指令，不是完整指令集，也不取代下方詳細範例。
+各指令的完整選項、預設值與必填參數以 `powers-tool <command> --help` 為準；
+machine-readable 欄位語意以連結的契約文件為準。
 
 | Family | Purpose | Representative commands | Details |
 | --- | --- | --- | --- |
-| 安裝與診斷 | 安裝、探索、身分、錯誤與安全檢查。 | `powers-tool --version`、`doctor`、`manifest`、`list-resources`、`verify`、`identify`、`error`、`clear` | [資源搜尋與實機資源設定](#資源搜尋與實機資源設定)；[Power CLI JSON / JSONL 契約](../contracts/power-cli-jsonl-contract.md)；`powers-tool --help` |
-| 唯讀與狀態 | measurement、readback、output state、capabilities、儀器狀態與有界 telemetry。 | `measure`、`measure-all`、`read-status`、`readback`、`output-state`、`capabilities`、`log` | [唯讀指令範例](#唯讀指令範例)；`read-status` 是儀器命令。 |
-| Setpoint 與 output control | 設定點、輸出切換、safe-off 與受保護的輸出操作。 | `set`、`apply`、`output-on`、`output-off`、`safe-off`、`cycle-output`、`smoke-output` | [會影響輸出的範例](#會影響輸出的範例)；[Safety Defaults](#safety-defaults) |
-| Output workflows | ramp、ramp-list 與 software sequence。 | `ramp`、`ramp-list`、`sequence` | [Ramp、Sequence 與模擬器範例](#ramp-與-sequence-範例)；[Safety Defaults](#safety-defaults) |
+| 安裝與診斷 | 安裝、探索、身分、錯誤與安全檢查。 | `powers-tool --version`、`doctor`、`manifest`、`list-resources`、`verify`、`identify`、`error`、`clear`、`safety inspect`、`user-guide` | [資源搜尋與實機資源設定](#資源搜尋與實機資源設定)；[Power CLI JSON / JSONL 契約](../contracts/power-cli-jsonl-contract.md)；`powers-tool --help` |
+| 唯讀與狀態 | measurement、readback、output state、capabilities、儀器狀態與有界 telemetry。 | `measure`、`measure-all`、`read-status`、`readback`、`output-state`、`capabilities`、`validate-readonly`、`log` | [唯讀指令範例](#唯讀指令範例)；`read-status` 是儀器命令。 |
+| Setpoint 與 output control | 設定點、輸出切換、safe-off 與受保護的輸出操作。 | `set`、`apply`、`output-on`、`output-off`、`safe-off`、`cycle-output`、`smoke-output` | [會影響輸出的範例](#會影響輸出的範例)；[安全預設值](#安全預設值) |
+| Output workflows | ramp、ramp-list 與 software sequence。 | `ramp`、`ramp-list`、`sequence` | [Ramp、Sequence 與模擬器範例](#ramp-與-sequence-範例)；[安全預設值](#安全預設值) |
 | Protection | protection status、設定與清除。 | `protection-status`、`protection-set`、`clear-protection` | [Protection 與 Trigger 範例](#protection-與-trigger-範例)；`powers-tool --help` |
 | Trigger | trigger status、setup、fire、abort、pulse 與 LIST workflow。 | `trigger-status`、`trigger-step`、`trigger-list`、`trigger-fire`、`trigger-abort`、`trigger-pulse` | [Protection 與 Trigger 範例](#protection-與-trigger-範例)；仍受 exact feature scope 約束。 |
 | Snapshot 與 restore | 擷取、比較、報告與還原儲存的儀器狀態。 | `snapshot`、`snapshot-diff`、`hardware-report`、`restore-from-snapshot` | [Snapshot 與 Restore 範例](#snapshot-與-restore-範例)；[Power CLI JSON / JSONL 契約](../contracts/power-cli-jsonl-contract.md) |
@@ -227,16 +238,6 @@ powers-tool manifest --json
 
 實際 live availability 仍由 model、command、transport、backend 與 required feature
 的 exact Product scope 決定。
-Product-open command 不代表整個 feature family 開放；missing 或 pending feature
-scopes 仍會 fail closed。CLI model list 僅包含 Product-active models。
-
-GW Instek PSM-2010 的 Product LIVE scope 僅限 ASRL / RS-232 + system VISA，
-並開放 Core Product matrix 所列的 23 個 model-aware commands，包括
-setpoint／output、protection、snapshot／restore、ramp 與 software sequence
-workflows。
-
-Powers Trigger commands 與 OCP delay 設定、讀回及 trigger 仍不支援；
-USB、TCPIP、GPIB、pyvisa-py、pyvisa-bt 與 custom VISA scopes 仍會 fail closed。
 
 ## 測試
 
@@ -268,7 +269,7 @@ pytest 預設使用 repository-local、已忽略的 `.tmp_pytest`，因此不依
 Windows system temporary directory。請從 repository 根目錄執行 pytest；若需
 單次覆寫 basetemp，使用 `--basetemp .tmp_tests/<purpose>`，不要使用 `Local/`。
 
-### Scripted Validation
+### 腳本驗證
 
 以下是支援的 standalone validation entry points。請從 repository 根目錄在
 PowerShell 執行這些腳本。每個 validation result 僅涵蓋實際執行的 models、
@@ -283,6 +284,16 @@ support。
 | `scripts\live-cli-check.ps1` | Plan-only 或明確 live hardware | 執行選定的 model-aware CLI validation suite。 |
 | `scripts\release-acceptance.ps1` | No hardware 加上 build checks | 執行 release validation workflow。 |
 | `scripts\batch-validation.ps1` | 依 switches 選定 | 執行選定的 simulated 或 live validation tasks。 |
+
+以下兩支沒有專屬小節的腳本，參數摘要如下：
+
+- `scripts\batch-validation.ps1`：`-E36312AUsbResource` 與
+  `-EDU36311AUsbResource` 提供明確 resource，`-Backend` 選用 PyVISA
+  backend，switch `-RunE36312AOutput`、`-RunEDUReadOnly`、
+  `-RunIntegrationPytest` 決定執行哪些 task；缺少 switch 或 resource 的
+  task 會記錄為 skipped。
+- `scripts\release-acceptance.ps1`：`-OutputRoot` 設定 acceptance 輸出目錄
+  （預設 `.tmp_tests\release_acceptance`）。
 
 以 `scripts\live-cli-check.ps1` 進行實機 validation 時，假設目標 physical
 instrument 僅由單一 client 存取。live execution 前，請確認沒有其他 Powers
@@ -443,6 +454,8 @@ state-changing suite 使用有界低功率 cases（通常
 - `-SkipExternalPreflight`：僅在 `-PlanOnly` 時可跳過 separate preflight。
 - `-Restore`：預設 `$true`。設為 `$false` 時 live run 可能完成但不驗證 cleanup；
   `snapshot` 或 `trigger-list` live suite 不允許 `-Restore:$false`。
+- `-DebugArtifacts`：保留 private 原始 artifacts 與詳細遮蔽後的 shareable
+  diagnostics，而非只保留最小 shareable report pair。
 
 各 target 的 suite 可用性依目前 validation metadata：
 
@@ -481,9 +494,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\live-cli-check
   -PlanOnly
 ```
 
-若要在 exact registered pending scope 上以 PyVISA-py
-E36312A 與 EDU36311A 的 TCPIP/LAN + pyvisa-py (`@py`) 已依實機 full-suite 驗證開啟 Product scope。請明確指定 backend selector；
-USB + `@py` 仍未開啟：
+E36312A 與 EDU36311A 的 TCPIP/LAN + PyVISA-py（`@py`）在各自獨立接受的
+exact scope 內 Product-open。請明確指定 backend selector；USB + `@py` 仍未開啟：
 
 ```powershell
 $env:E36312A_LAN_RESOURCE = "TCPIP0::...::INSTR"
@@ -510,6 +522,24 @@ Live-validation output 寫在 `.tmp_tests\live_cli_check` 之下：
 validation report 會記錄 target、connection、backend scope、suite、package
 version、Git HEAD、no-hardware plans、executed cases、cleanup evidence 與 result
 status。
+
+#### 維護者硬體報告（`hardware-report`）
+
+`hardware-report` 是維護者的離線驗證工具，不是操作員工作流程：它將先前儲存的
+command JSON artifacts 彙整為 report JSON 與 Markdown summary，不開啟 VISA。
+`--input-dir`、`--target`、`--connection`、`--resource`、`--report-json`、
+`--summary-md` 六個選項皆必填；`--before-json` 與 `--after-json` 可選加
+snapshot 比較，`--json` 印出一般 schema-2 envelope。
+
+```powershell
+uv run powers-tool hardware-report --input-dir logs\validation --target keysight-e36312a --connection usb --resource "$env:POWERS_TOOL_RESOURCE" --report-json logs\hardware-report.json --summary-md logs\hardware-report.md
+```
+
+報告記錄 `kind: "hardware_report"`、`result`（`passed` 或 `failed`）、
+`artifact_count`、`failure_count`、逐 artifact 條目與 failures，以及
+`snapshot_diff`（未同時給兩個 snapshot 選項時為 null）。報告完成時即使
+`result` 為 `failed` 也以 exit `0` 結束，自動化必須檢查 `result` 欄位，
+不能只看 exit code。
 
 #### 建置入口 (Build entry points)
 
@@ -547,7 +577,7 @@ Sequence actions 與 Trigger Step/List sources 也是 exact feature-policy 要�
 Product-open command 不代表未註冊的 action 或 source 也開放。CLI model list
 僅包含 Product-active models。
 
-### Optional Hardware Pytest
+### 選用硬體 Pytest
 
 live smoke script 是操作員驗收時的正常硬體 OK gate。只有在需要更深的可重複硬體
 regression、變更的功能有對應的硬體測試，或要驗證 smoke script 之外的 SCPI、
@@ -651,6 +681,11 @@ E3646A 支援 RS-232 read-only/output workflows
 且會拒絕不受支援的 protection、trigger、snapshot、restore、native LIST 與
 completion-pulse sequence steps。
 
+PSM-2010 支援 ASRL / RS-232 的 read-only、output、protection、
+snapshot/restore、ramp 與 software-sequence workflows（CH1、全域輸出控制）；
+Powers Trigger commands 與 OCP-delay 設定不支援。見
+[PSM-2010 RS-232 / ASRL 範圍](#psm-2010-rs-232--asrl-範圍)。
+
 E36103B 與 E36232A 不是 active supported models，
 會被當作 planning models 與 live expected-model guards 拒絕。若 live `*IDN?` 回報
 其中之一，model-aware commands 會拒絕該儀器而不是 fallback 到
@@ -659,16 +694,16 @@ E36103B 與 E36232A 不是 active supported models，
 
 真實 CLI measurement 讓 generic instruments 固定使用 channel 1。E36312A 與
 EDU36311A 的 channel 2 與 3 使用由 IDN 選擇的 channel-list measurement queries。
-真實 CLI `set` 支援 E36312A 與 EDU36311A 的 channels 1、2、3，以及 E3646A
-RS-232 / ASRL 的 channels 1、2。
+真實 CLI `set` 支援 E36312A 與 EDU36311A 的 channels 1、2、3、E3646A
+RS-232 / ASRL 的 channels 1、2，以及 PSM-2010 RS-232 / ASRL 的 channel 1。
 
 它接受 `--voltage`、`--current` 或兩者。省略的
 設定點保持不變；同時提供兩者時，先寫 current limit 再寫 voltage。它不會啟用輸出。
 
 對所有 active models，`--voltage` 是輸出電壓設定點，`--current` 是輸出電流限制／
 電流設定值。Core 公布來自 model manuals 的官方 programming-range metadata：
-E36312A 與 EDU36311A 使用固定通道範圍，E3646A 則有 LOW/P8V 與 HIGH/P20V 的
-range-dependent voltage/current-limit ranges。
+E36312A 與 EDU36311A 使用固定通道範圍，E3646A 與 PSM-2010 則各有不同的
+LOW/P8V 與 HIGH/P20V range-dependent voltage/current-limit ranges。
 
 此 metadata 不會新增 CLI range
 selector，不會靜默 round 或 truncate setpoints，也不實作硬性小數位數拒絕。
@@ -681,6 +716,13 @@ Product LIVE support 以 command 為單位，不是整個 feature family。請�
 `output-on`、`measure-all`、`trigger-pulse`、`trigger-fire`、`log`、resource-backed
 `doctor` 與 `restore-from-snapshot` scopes 只在該 matrix 文件化的 exact
 model/transport/system-VISA 組合下 Product-open；其他組合維持 fail-closed。
+
+Product-open command 不代表所有子功能開放：在 E36312A 與 EDU36311A 的
+TCPIP + PyVISA-py（`@py`）scope，`sequence` 只允許 `set`、`output-off`、
+`output-on`、`output-state`、`readback` 動作（其他已實作動作仍為
+`feature_pending`）；E36312A `trigger-step`／`trigger-list` 在該 backend
+只有 BUS source Product-open，`immediate` source 仍為 `feature_pending`。
+見 [Feature-Aware 精確支援範圍](../core/supported-models.zh-TW.md#feature-aware-精確支援範圍)。
 
 `set`、`output-off`、`safe-off`、`apply`、`ramp` 等 accepted commands，以及
 model-appropriate 的 read/protection/trigger commands，仍需要 exact accepted 的
@@ -722,7 +764,10 @@ output 與 OCP 狀態必須是 JSON boolean、setpoints 必須是有限數值。
 Core validation 前解析為整數，而 raw Core/JSON 數字字串會被拒絕；exact `--channel all`
 仍僅供支援全通道選擇的命令使用。
 
-`snapshot --compare PATH` 會將目前 E36312A snapshot 與 schema-2 snapshot 文件（直接
+PSM-2010 snapshot 另含 CH1 的 `output_ranges` 記錄（`LOW` 或 `HIGH`）；
+該欄位只接受於 PSM-2010 snapshot。
+
+`snapshot --compare PATH` 會將目前支援型號（E36312A 或 PSM-2010）的 snapshot 與 schema-2 snapshot 文件（直接
 提供或作為已存 CLI envelope data）比較。它忽略 `resource` 與 `read_count`，對
 programmed setpoints 使用預設容差 0.001 V/A、measured voltage 0.05 V、measured
 current 0.01 A，並在有差異時以 exit code `3` 結束。
@@ -742,21 +787,7 @@ options。
 `--verify-after-write`；驗證失敗會回傳 JSON error code `verification_failed` 並以
 exit code `3` 結束。
 
-## Ramp 與 Ramp List 文件格式
-
-`ramp` 必須在 `channel` 與 `channels` 之間擇一；多通道選擇會依型號的
-canonical channel order 執行，所有所選通道共用相同的 current／voltage path，並以
-lockstep 完成 logical voltage step。通道數量不會增加 progress units 或 completion
-pulse 次數；每個 logical step 只發一次 pulse。
-
-Ramp List v5 的每個 Segment 使用非空且不重複的 `channels`，不同 Segment 可以選擇
-不同通道組合。v2/v3/v4 仍使用單一 `channel` 且可載入與執行；v5 不接受 legacy
-`channel`，舊版也不接受 `channels`。
-
-Segment pulse 使用該 Segment 第一個 canonical
-channel 作為內部 trigger anchor，loop pulse 使用最後一個 Segment 的第一個 canonical
-channel；anchor 不會暴露為使用者設定。`enable_output` 對 E3646A 仍遵守全域 output
-enable semantics；取消或清理時依既有安全流程處理已啟用的輸出通道。
+### Ramp List 文件格式
 
 `ramp-list` 會透過單一 VISA session 執行 1 到 10 個有序的軟體設定點 ramp segments。
 它會在第一次硬體寫入前驗證完整版本化 JSON 文件與所有產生的設定點。預設不啟用也不
@@ -780,12 +811,12 @@ current 與第一個 voltage。Ramp List 只在每個通道的第一個 segment 
 1 到 10,000 的 strict integer。明確的 CLI 值覆蓋文件值；否則使用文件值，再退化為 1。
 Ramp List v2/v3 與 Sequence v1 隱含 1。
 
-Ramp List version 2 以 `enable_output: false` 與單次 iteration 語意繼續被接受。
-Version 3 要求 `enable_output` 並隱含單次 iteration。Version 4 要求 exact 的
-`enable_output` 與 `loop_count` 欄位，且可包含 global `completion_pulse` 物件。
-
-這些版本的每個 Segment 使用一個 `channel`。Version 5 是最新格式，要求 `channels`、
-`enable_output` 與 `loop_count`；`channels` 是非空、由唯一正整數組成的清單。
+| 版本 | Segment 通道 | 必填欄位 | 執行次數 |
+| --- | --- | --- | --- |
+| 2 | 單一 `channel` | `enable_output: false` | 一次 |
+| 3 | 單一 `channel` | `enable_output` | 一次 |
+| 4 | 單一 `channel` | exact 的 `enable_output` 與 `loop_count`；選用 global `completion_pulse` | `loop_count` |
+| 5（最新） | `channels`，非空且不重複的正整數清單 | `channels`、`enable_output`、`loop_count` | `loop_count` |
 Version 1、格式錯誤值、未知欄位與未來版本都會被拒絕，沒有 fallback。
 
 Inline 的
@@ -806,8 +837,8 @@ Inline 用法接受
 
 ```powershell
 $env:POWERS_TOOL_RESOURCE = "USB0::...::INSTR"
-uv run powers-tool ramp-list --lint --json --file example.ramp-list.json
-uv run powers-tool ramp-list --dry-run --json --model keysight-e36312a --file example.ramp-list.json
+uv run powers-tool ramp-list --lint --json --file examples\ramp-list.json
+uv run powers-tool ramp-list --dry-run --json --model keysight-e36312a --file examples\ramp-list.json
 uv run powers-tool ramp-list --json --resource "$env:POWERS_TOOL_RESOURCE" --segment 1 0.1 0 1 0.1 100 0 --segment 2 0.05 0 2 0.2 50 500
 ```
 
@@ -862,6 +893,26 @@ files mode 的 request 已持久化，不代表 command 完成。
 ```powershell
 uv run powers-tool worker --id power_1 --mode simulate --control-port 0
 ```
+
+### Worker lifecycle client 指令
+
+`ready` event 會回報動態指派的 control port；以 `--port`（或完整 `--url`）
+傳給 lifecycle client 指令。各指令接受 `--host`（預設 `127.0.0.1`）、
+`--timeout-ms`（預設 3000）與 `--format text|json`／`--json`：
+
+```powershell
+uv run powers-tool wait-ready --port $WorkerPort --wait-timeout-ms 30000 --poll-ms 200
+uv run powers-tool status --port $WorkerPort --json
+uv run powers-tool send-command --port $WorkerPort --command measure --arguments-json '{"resource":"USB0::SIM::E36312A::INSTR","channel":1}' --context-json '{"mode":"simulate","planning_model_id":"keysight-e36312a"}' --json
+uv run powers-tool stop --port $WorkerPort --reason "manual stop" --json
+```
+
+`send-command` 必須提供 `--command` 與 `--context-json`；`--arguments-json`
+預設 `{}`，`--job-id` 是選用的 correlation ID。`status`、`send-command`、
+`wait-ready` 也接受 `--dry-run`，只驗證並印出 request、不發 HTTP。`202`
+acceptance 只代表 job 已接受；terminal result 依 Worker 契約觀察。`stop`
+要求 cooperative shutdown；完成與否以 Worker 的 summary、EOF 與 exit 確認，
+不要只看 stop acknowledgment。
 
 ### Worker 請求 context
 
@@ -957,7 +1008,7 @@ uv run powers-tool list-resources
 $env:POWERS_TOOL_RESOURCE = "USB0::...::INSTR"
 ```
 
-### Generic USB Live Examples
+### 通用 USB 實機範例
 
 驗證單一資源可被開啟並透過 `*IDN?` 查詢：
 
@@ -1060,14 +1111,26 @@ uv run powers-tool ramp @Base @Remote --channels 1,2 --start-voltage 0 --stop-vo
 canonical channel order 執行，所有通道共用相同電流與電壓參數；只有全部通道完成
 同一個電壓後，該 logical step 才算完成。既有單通道用法保持相容。
 
-`output-on`、`cycle-output`、`smoke-output`，以及未使用 `--no-output` 的 `apply`，在選定設定點超過確認門檻時需要 `--confirm`。`set`、`output-off`、`safe-off`、`ramp`、`ramp-list` 不要求 `--confirm`。
+未使用 `--no-output` 的 `apply`、`output-on`、`cycle-output`、
+`smoke-output`，以及啟用輸出的 `ramp`／`ramp-list`
+（`--enable-output`／`enable_output: true`），在選定設定點超過 safety config
+的 `confirm_above_voltage`／`confirm_above_current` 門檻時需要 `--confirm`；
+未設定門檻時不觸發此確認。`set`、`output-off`、`safe-off` 不要求
+`--confirm`。另外，實機 `protection-set`、`clear-protection`、
+`restore-from-snapshot` 一律需要 `--confirm`，與門檻無關。
 
-序列終止字元請優先使用別名 `CR`、`LF`、`CRLF` 或 `NONE`。`NONE` 表示不設定該
+序列終止字元請優先使用別名：
+
+```powershell
+uv run powers-tool verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --serial-read-termination CRLF --serial-write-termination LF
+```
+
+支援的別名為 `CR`、`LF`、`CRLF` 或 `NONE`。`NONE` 表示不設定該
 終止字元選項；省略或空白欄位也表示不覆寫 VISA 設定。自訂原始字串仍被接受，但
 PowerShell 可能把 `\r` 之類的值當成字面反斜線加 `r` 傳入；需要實際控制字元時請使用
 別名。
 
-### PSM-2010 RS-232 / ASRL Scope
+### PSM-2010 RS-232 / ASRL 範圍
 
 PSM-2010 的 Product LIVE support 僅限 ASRL/RS-232 + system VISA。其 exact
 model-aware scope 包含 Core Product matrix 所列的 23 個 commands，涵蓋
@@ -1075,7 +1138,18 @@ setpoint／output、protection、snapshot／restore、ramp 與 software sequence
 workflows。
 
 Powers Trigger commands 與 OCP delay 設定／讀回／trigger 仍不支援。
-USB、TCPIP、GPIB、pyvisa-py、pyvisa-bt 與 custom VISA scopes 維持關閉。
+USB、TCPIP、GPIB、pyvisa-py、pyvisa-bt 與 custom VISA scopes 維持關閉。CH1
+輸出控制為全域，LOW/HIGH operating range 是 snapshot 狀態的一部分。不要把
+E3646A 出廠 serial 範例套用到 PSM-2010；請依實際儀器與 VISA 設定，只有環境
+需要時才傳 serial overrides：
+
+```powershell
+uv run powers-tool verify --resource "$env:POWERS_TOOL_ASRL_RESOURCE"
+uv run powers-tool readback --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --json --log-scpi
+uv run powers-tool validate-readonly --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --json --log-scpi
+uv run powers-tool set --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --voltage 1 --current 0.05 --json --log-scpi
+uv run powers-tool output-off --resource "$env:POWERS_TOOL_ASRL_RESOURCE" --channel 1 --json --log-scpi
+```
 
 ### 唯讀指令範例
 
@@ -1093,13 +1167,13 @@ uv run powers-tool measure-all --simulate --json --resource USB0::SIM::E36312A::
 uv run powers-tool read-status --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
 ```
 
-對 E36312A 或 EDU36311A 執行完整 read-only validation：
+對 E36312A、EDU36311A 或 PSM-2010 執行完整 read-only validation（E3646A 不支援）：
 
 ```powershell
 uv run powers-tool validate-readonly --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi --save-json logs\validate-readonly.json
 ```
 
-讀取 E36312A 已程式化的設定點與保護狀態：
+讀取已程式化的設定點與保護狀態（E36312A、EDU36311A、PSM-2010；E3646A 的保護狀態未 Product-open）：
 
 ```powershell
 uv run powers-tool readback --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
@@ -1109,9 +1183,25 @@ uv run powers-tool protection-status --json --resource "$env:POWERS_TOOL_RESOURC
 E36312A 與 EDU36311A 的 `protection-status` 會逐通道讀取 OVP/OCP trip flags。既有
 aggregate flags 仍然可用，並以所選通道結果的 OR 計算。
 
+### 遙測記錄範例
+
+CLI `log` 收集有界的唯讀 telemetry。`--channel`／`--channels` 擇一，且
+`--interval-sec` 與 `--csv` 必填，`--samples`／`--duration-sec` 恰一；
+`--jsonl` 與 `--append` 為選用：
+
+```powershell
+uv run powers-tool log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv logs\telemetry.csv --jsonl logs\telemetry.jsonl
+```
+
+每列 CSV 與每個 JSONL `sample` event 含 `timestamp`、`resource`、
+`resource_alias`、`model`、`serial`、`channel`、`programmed_voltage`、
+`programmed_current`、`measured_voltage`、`measured_current`、
+`output_enabled`、`errors`；JSONL 檔以 `summary` event 結尾。`--append`
+改為附加到既有檔案而非取代。
+
 ### Snapshot 與 Restore 範例
 
-擷取 restore 可消費的原始 E36312A snapshot，接著進行比較：
+擷取 restore 可消費的原始 snapshot（E36312A 或 PSM-2010），接著進行比較：
 
 ```powershell
 uv run powers-tool identify --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
@@ -1151,7 +1241,7 @@ uv run powers-tool trigger-pulse --dry-run --json --model keysight-e36312a --pin
 
 最後的 `*TRG` 也可能觸發其他已
 armed 的 BUS-triggered 行為。`trigger-pulse` 只在文件記載的 exact scope 內（E36312A
-USB/TCPIP + system VISA）Product-open。accepted commands 的 live trigger 行為仍由
+USB/TCPIP + system VISA，以及 E36312A TCPIP + pyvisa-py（`@py`））Product-open。accepted commands 的 live trigger 行為仍由
 IDN 決定；live `--model` 只要求連線 IDN model 相符，永遠不會覆寫連線的硬體。
 
 原生 E36312A trigger/LIST commands：
@@ -1165,12 +1255,18 @@ uv run powers-tool trigger-fire --dry-run --json --model keysight-e36312a --chan
 uv run powers-tool trigger-abort --json --resource "$env:POWERS_TOOL_RESOURCE" --channel all
 ```
 
-原生 BUS triggers 的 `trigger-step` 與 `trigger-list` 預設只 arm；加上 `--fire` 才會
-在同一命令內送出 `*TRG`。BUS 的 `--wait-complete` 需要 `--fire`。Immediate source 在
-送出 `INIT` 時啟動，並拒絕 `--fire`。
+原生 trigger 規則：
 
-Arm-only LIST 需要 `--leave-trigger-configured`；
-沒有 `--wait-complete` 就啟動的 LIST 也需要它，否則 restore 會中止該 LIST。Trigger
+- BUS `trigger-step` 與 `trigger-list` 預設只 arm；加上 `--fire` 才在同一命令
+  內送出 `*TRG`。
+- BUS 的 `--wait-complete` 需要 `--fire`。
+- Immediate source 在送出 `INIT` 時啟動，並拒絕 `--fire`。在 TCPIP +
+  PyVISA-py（`@py`）上 `immediate` source 仍為 `feature_pending`（該 backend
+  只有 BUS Product-open），上方 immediate 範例需要 system-VISA scope。
+- Arm-only LIST 需要 `--leave-trigger-configured`；沒有 `--wait-complete`
+  就啟動的 LIST 也需要它，否則 restore 會中止該 LIST。
+
+Trigger
 Step 保留既有非等待行為。`trigger-fire` 只有搭配 `--wait-complete` 時才需要
 `--channel N`；它選擇全儀器完成等待逾時或被中斷時要 abort 的輸出通道，但不限制
 `*TRG` 或完成等待的範圍。
@@ -1187,7 +1283,7 @@ Canonical Trigger LIST files 與 flags 接受 per-step 的 `bost_list` 與 `eost
 
 ### 會影響輸出的範例
 
-在不啟用輸出下設定較低的 E36312A、E3646A 或 EDU36311A 設定點：
+在不啟用輸出下設定較低的 E36312A、EDU36311A、E3646A 或 PSM-2010（CH1）設定點：
 
 ```powershell
 uv run powers-tool set --model keysight-e36312a --resource "$env:POWER_USB_RESOURCE" --channel 1 --voltage 1 --current 0.05
@@ -1198,9 +1294,10 @@ uv run powers-tool set --json --resource "$env:POWERS_TOOL_RESOURCE" --channel 1
 第一個範例以 `--model keysight-e36312a` 作為 live expected-model guard：在任何
 setup/write SCPI 前，要求連線的 `*IDN?` model 必須是 E36312A。
 
-真實 `set` 會先以 `*IDN?` 確認所選 resource 是 E36312A、E3646A 或 EDU36311A，然後只寫入
-要求的設定點欄位。E3646A 使用 channels 1、2 搭配 `INST:NSEL` 預選；E36312A 與
-EDU36311A 使用 channels 1、2、3。
+真實 `set` 會先以 `*IDN?` 確認所選 resource 是 E36312A、EDU36311A、E3646A 或
+PSM-2010，然後只寫入要求的設定點欄位。E3646A 使用 channels 1、2 搭配
+`INST:NSEL` 預選；E36312A 與 EDU36311A 使用 channels 1、2、3；PSM-2010 使用
+channel 1。
 
 在沒有硬體的情況下預覽 `output-on`：
 
@@ -1210,10 +1307,11 @@ uv run powers-tool output-on --simulate --json --resource USB0::SIM::E36312A::IN
 ```
 
 `output-on` 在 E36312A 與 EDU36311A 的 USB/TCPIP + system VISA、
-這兩個型號的 TCPIP + pyvisa-py (`@py`)，以及 E3646A 的 ASRL + system VISA 下 Product-open。
+這兩個型號的 TCPIP + pyvisa-py (`@py`)，以及 E3646A 與 PSM-2010 的 ASRL +
+system VISA 下 Product-open。
 
-其他 scope fail closed。E3646A 在程式化兩個通道後
-使用一個全域輸出開關，不是獨立的 per-channel output relay。
+其他 scope fail closed。E3646A 在程式化兩個通道後使用一個全域輸出開關，
+PSM-2010 的 CH1 輸出控制同樣為全域；兩者都不是獨立的 per-channel output relay。
 
 讀回並循環輸出狀態：
 
@@ -1226,6 +1324,14 @@ uv run powers-tool cycle-output --json --resource "$env:POWERS_TOOL_RESOURCE" --
 `cycle-output --channel all` 會依序啟用 channels 1、2、3，等待一次 `--duration-ms`，
 再依序停用 channels 1、2、3。
 
+執行受保護的單通道 smoke 檢查（套用設定點、啟用輸出 `--duration-ms` 後再
+停用）。先預覽；實機超過已設定的確認門檻時需要 `--confirm`：
+
+```powershell
+uv run powers-tool smoke-output --dry-run --json --model keysight-e36312a --channel 1 --voltage 1 --current 0.05 --duration-ms 500
+uv run powers-tool smoke-output --simulate --json --resource USB0::SIM::E36312A::INSTR --channel 1 --voltage 1 --current 0.05 --duration-ms 500
+```
+
 套用低設定點並啟用輸出：
 
 ```powershell
@@ -1234,12 +1340,17 @@ uv run powers-tool apply --json --resource "$env:POWERS_TOOL_RESOURCE" --channel
 uv run powers-tool apply --json --resource "$env:POWERS_TOOL_RESOURCE" --channel all --voltage 1 --current 0.05 --no-output --log-scpi
 ```
 
+前兩個範例執行後輸出會保持開啟。使用完畢請以 `output-off` 明確關閉
+（全部通道可用 `safe-off`），不要假設指令結束時輸出會自動關閉。
+
 加入明確的 safety config，將本機全域限制套用到輸出 plans：
 
 ```toml
 [safety]
 max_voltage = 5.0
 max_current = 0.5
+confirm_above_voltage = 3.3
+confirm_above_current = 0.25
 allowed_channels = [1, 2, 3]
 
 [[resources]]
@@ -1250,7 +1361,9 @@ max_current = 0.1
 allowed_channels = [1]
 ```
 
-Resource-specific 欄位會逐項覆蓋 global `[safety]` 欄位。符合某個
+`confirm_above_*` 設定 [E3646A RS-232 / ASRL 範例](#e3646a-rs-232--asrl-範例)
+所述的 `--confirm` 門檻；省略時不觸發門檻確認。Resource-specific 欄位會逐項
+覆蓋 global `[safety]` 欄位。符合某個
 `[[resources]].resource` entry 的原始 `--resource` 也會取得該 entry 的
 resource-specific limits；否則適用 global `[safety]` limits。
 
@@ -1292,7 +1405,7 @@ uv run powers-tool ramp-list --dry-run --json --model keysight-e3646a --file exa
 uv run powers-tool ramp-list --json --resource "$env:POWERS_TOOL_RESOURCE" --segment 1 0.1 0 1 0.1 100 0 --segment 2 0.05 0 2 0.2 50 500
 ```
 
-### Simulator Examples
+### 模擬器範例
 
 在模擬資源上清除儀器狀態與 error queue：
 
@@ -1306,10 +1419,13 @@ uv run powers-tool clear --dry-run --json --resource "USB0::SIM::E36312A::INSTR"
 uv run powers-tool measure --simulate --json --resource "USB0::SIM::E36312A::INSTR" --channel 2
 ```
 
-在模擬資源上擷取 resource 資訊已遮蔽的原始 snapshot：
+在模擬資源上擷取 resource 資訊已遮蔽的 snapshot。遮蔽後的 snapshot 僅供
+分享／檢視，刻意不可還原：`restore-from-snapshot`、`snapshot-diff`、
+`snapshot --compare` 都會拒絕它，請使用不同檔名，還原／比較請用未遮蔽的
+原始 snapshot：
 
 ```powershell
-uv run powers-tool snapshot --simulate --redact-resource --resource "USB0::SIM::E36312A::INSTR" --snapshot-json logs\before.json
+uv run powers-tool snapshot --simulate --redact-resource --resource "USB0::SIM::E36312A::INSTR" --snapshot-json logs\before-redacted.json
 ```
 
 以 no-hardware writes 預覽影響輸出的命令：
@@ -1319,10 +1435,15 @@ uv run powers-tool set --dry-run --json --resource "USB0::SIM::E36312A::INSTR" -
 uv run powers-tool output-on --dry-run --json --model keysight-e3646a --channel all
 ```
 
-執行 offline diagnostics、capabilities 與 safety inspect 檢查：
+執行 offline diagnostics、capabilities 與 safety inspect 檢查。`doctor`
+不加 `--simulate` 時回報環境／backend diagnostics，加 `--resource`（可選
+`--model` 作為 expected-model guard）時也辨識該 resource；`safety inspect`
+接受 `--resource` 或 `--resource-alias`，以及選用的 `--channel`、`--model`、
+`--explain`：
 
 ```powershell
 uv run powers-tool doctor --simulate --json
+uv run powers-tool doctor --json --resource "$env:POWERS_TOOL_RESOURCE" --log-scpi
 uv run powers-tool capabilities --simulate --json --resource "USB0::SIM::EDU36311A::INSTR" --command protection-set
 uv run powers-tool safety inspect --json --explain --safety-config examples\safety-config.toml --resource-alias sim-e36312a --channel 1
 ```
@@ -1339,21 +1460,38 @@ Product 型號 metadata。頂層 `data.protection_features` 固定包含
 .\.venv\Scripts\python.exe examples\02_identify.py --resource "$env:POWERS_TOOL_RESOURCE"
 ```
 
-受支援的 CLI 命令加上 `--json` 可得到穩定的 machine-readable contract。諸如
-`--log-scpi` 的 diagnostic logs 維持輸出到 stderr，因此 JSON stdout 保持可解析。每個
-JSON success 與 error envelope 都包含 `metadata.duration_ms`。
+受支援的 CLI 命令加上 `--json` 可得到穩定的 machine-readable schema-2
+envelope。諸如 `--log-scpi` 的 diagnostic logs 維持輸出到 stderr，因此 JSON
+stdout 保持可解析。一般指令 envelope 包含 `metadata.duration_ms`；
+`manifest --json` 與 Worker lifecycle client 指令使用各自格式（lifecycle
+client 回報 `elapsed_ms`），定義見
+[Power CLI JSON / JSONL 契約](../contracts/power-cli-jsonl-contract.md)。
 
-## Safety Defaults
+## 結束代碼
+
+| 代碼 | 意義 | 典型情境 |
+| --- | --- | --- |
+| 0 | 成功 | 指令完成；`snapshot-diff` 有差異也 exit 0（檢查 `changed`），完成的 `hardware-report` 即使 `result` 為 `failed` 也 exit 0。 |
+| 1 | 連線、backend 或 I/O 失敗 | backend 載入失敗、JSON 存檔失敗、`user-guide` 開啟瀏覽器失敗、trigger wait timeout。 |
+| 2 | 參數、驗證、確認或不支援組合錯誤 | 未知選項、缺必填選項、`confirmation_required`、不支援的 model／command／scope。 |
+| 3 | 比較／驗證差異或 lifecycle 連線失敗 | `snapshot --compare` 有差異、`verification_failed`、Worker lifecycle 連線失敗、`wait-ready` 逾時。 |
+| 130 | 中斷 | Trigger 操作被中斷。 |
+
+特別注意：對沒有 Worker 監聽的連接埠執行 `stop`（`status`、`send-command`
+亦同）會以 exit `3`、`connection_failed` 結束，不會把已停止的 Worker 回報為
+成功。判斷 Worker 是否已停止，應以 `status` 無法連線加上其 summary／EOF
+為準，不要只看 `stop` 的 exit code。
+
+## 安全預設值
 
 - 影響輸出的行為必須明確要求。
 - 真實 product execution 僅限
   [Product LIVE exact-scope matrix](../core/supported-models.zh-TW.md#product-live-exact-scope-matrix)
   中明確記載的 commands 與 connections。Feature family、dry-run、simulator 或 parser
   支援都不會擴大它。
-- 文件記載的 `output-on`、`measure-all`、`trigger-pulse`、`trigger-fire`、`log`、
-  resource-backed `doctor` 與 `restore-from-snapshot` commands 只在其文件化的 exact
-  scopes 內 Product-open；不支援的 model、connection、backend 或 feature 組合會
-  fail closed。
+- `output-on`、`measure-all`、`trigger-pulse`、`trigger-fire`、`log`、
+  resource-backed `doctor`、`restore-from-snapshot` 等 commands 只在其文件化的
+  exact scopes 內 Product-open（見[精確實機支援](#精確實機支援)）。
 - 真實的 `clear`、`error` 與 `measure` 是安全的 I/O commands：`clear` 送出 `*CLS` 並
   清除狀態／錯誤狀態，而 `error` 與 `measure` 只做查詢。
 - `--safety-config` 只會套用本機 plan validation 限制；它不會自動啟用硬體輸出。
