@@ -84,7 +84,7 @@ def test_api_restore_from_snapshot_dry_run(client: TestClient):
                 "channel": 3,
                 "setpoints": {
                     "voltage": 12.0,
-                    "current": 2.0
+                    "current": 1.0
                 }
             }
         ],
@@ -122,6 +122,10 @@ def test_api_restore_from_snapshot_dry_run(client: TestClient):
         }
     }
 
+    ch3 = snapshot_doc["readback"][2]["setpoints"]
+    ch3["current"] = 2.0
+    assert client.post("/api/jobs", json=payload).status_code == 400
+    ch3["current"] = 1.0
     response = client.post("/api/jobs", json=payload)
     assert response.status_code == 200
     job_id = response.json()["job_id"]

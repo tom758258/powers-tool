@@ -118,6 +118,7 @@ def _run_restore_admitted(
                     f"{capabilities.unsupported_command_message('restore-from-snapshot', model, 'live')}\n"
                     f"Found {type(power_supply).__name__} from *IDN? response."
                 )
+            _validate_restore_setpoints(power_supply, plan)
             _execute_restore_plan(power_supply, plan, stop_requested=stop_requested)
             _raise_on_instrument_errors(power_supply)
     except CoreValidationError:
@@ -244,6 +245,9 @@ def prepare_restore_request(
             ),
         )
         request = replace(request, runtime=resolve_no_hardware_runtime(request.runtime))
+    if not request.runtime.dry_run and not request.runtime.safety_config:
+        # Execution checks the identified instrument's ratings before the first write.
+        return request, snapshot
     selected = _restore_channels(request, snapshot)
     ratings = ratings_for_model_id(snapshot_model_id)
     if ratings is None:
@@ -530,6 +534,31 @@ def _execute_restore_plan(
             power_supply.output_on(channel=channel)
         else:
             raise CoreValidationError(f"unsupported restore action: {action}")
+
+
+def _validate_restore_setpoints(
+    power_supply: E36312APowerSupply | PSM2010PowerSupply,
+    plan: dict[str, Any],
+) -> None:
+    pending: dict[int, dict[str, float]] = {}
+    for step in plan["steps"]:
+        parameters = step["parameters"]
+        channel = parameters.get("channel")
+        if not isinstance(channel, int):
+            continue
+        values = pending.setdefault(channel, {})
+        if step["action"] == "set_current_limit":
+            values["current"] = float(parameters["current"])
+        elif step["action"] == "set_voltage":
+            values["voltage"] = float(parameters["voltage"])
+    for channel, values in pending.items():
+        validate_effective_setpoint(
+            model=power_supply.capabilities.electrical_ratings.model,
+            channel=channel,
+            electrical_ratings=power_supply.capabilities.electrical_ratings,
+            voltage=values.get("voltage"),
+            current=values.get("current"),
+        )
 
 
 def _validate_restore_identity(idn: Any, snapshot: dict[str, Any]) -> Any:
