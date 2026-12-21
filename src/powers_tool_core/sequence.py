@@ -10,7 +10,9 @@ from typing import Any, Callable
 
 from powers_tool_core.cancellation import interruptible_sleep, raise_if_cancelled
 from powers_tool_core.connection import open_resource
-from powers_tool_core.core import CommandCancelled, CoreExecutionError, CoreIoError, CoreValidationError, SequenceRequest
+from powers_tool_core.core import (
+    CommandCancelled, CoreExecutionError, CoreIoError, CoreValidationError, SequenceRequest, StopCleanupError,
+)
 from powers_tool_core.drivers.e36312a import E36312APowerSupply
 from powers_tool_core.drivers.edu36311a import EDU36311APowerSupply
 from powers_tool_core.drivers.e3646a import E3646APowerSupply
@@ -29,7 +31,7 @@ from powers_tool_core.operations import (
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.safety import SafetyConfigError, SafetyLimits, SafetyValidationError, resolve_safety_config, validate_channel, validate_setpoint
 from powers_tool_core.setpoint_limits import request_safety_limits, validate_effective_setpoint
-from powers_tool_core.stop_cleanup import CleanupReporter, cancel_workflow_with_safe_off
+from powers_tool_core.stop_cleanup import CleanupReporter, StopCleanupResult, cancel_workflow_with_safe_off
 from powers_tool_core.support_features import (
     SEQUENCE_ACTIONS,
     sequence_feature_requirements,
@@ -497,6 +499,8 @@ def execute_sequence(
                             cleanup["skipped_reason"] = "Communication lost during step. No further commands sent."
                         if isinstance(exc, (CoreIoError, CoreExecutionError)) and exc.data:
                             failed_step["partial_result"] = exc.data
+                            if step["action"] == "cycle-output" and exc.data.get("original_reason") == "user_cancelled":
+                                failed_step["code"] = "interrupted"
                         if isinstance(exc, CoreExecutionError) and exc.trigger is not None:
                             failed_step["trigger"] = exc.trigger
                         break
@@ -550,6 +554,14 @@ def execute_sequence(
                 "stopped": stopped,
                 "cleanup": cleanup,
             }
+            if failed_step and failed_step["code"] == "interrupted":
+                # Cycle already attempted OFF. Preserve its failure without repeating I/O.
+                failure = StopCleanupResult("output_off", "failed", failed_step["message"])
+                if cleanup_reporter is not None:
+                    cleanup_reporter(failure)
+                error = StopCleanupError(failure.message, results=(failure.to_dict(),))
+                error.data["partial_result"] = outcome
+                raise error
     except (VisaConnectionError, OSError, CoreIoError) as exc:
         if outcome is None:
             if isinstance(exc, CoreIoError):

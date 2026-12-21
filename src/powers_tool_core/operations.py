@@ -504,7 +504,14 @@ def _output_session(context: Any, off_evidence: dict[str, Any]) -> Iterator[Any]
                 primary = exc
                 raise
     except Exception as close_error:
-        if close_error is primary or isinstance(close_error, StopCleanupError):
+        if close_error is primary:
+            raise
+        if isinstance(close_error, StopCleanupError):
+            evidence = getattr(primary, "data", None) or off_evidence
+            if "output_off_confirmed" in evidence:
+                close_error.data.update(evidence)
+                if primary is not None:
+                    close_error.data["original_error"] = str(primary)
             raise
         if primary is None and not off_evidence:
             raise
@@ -546,6 +553,8 @@ def _cycle_outputs(
             _close_outputs(power_supply, enabled)
         except (CoreIoError, CoreExecutionError) as cleanup:
             message = f"{primary}; cycle OFF cleanup failed: {cleanup}"
+            if isinstance(primary, (CommandCancelled, KeyboardInterrupt)) and isinstance(request, SequenceRequest):
+                cleanup.data = {**(cleanup.data or {}), "original_reason": "user_cancelled"}
             if isinstance(cleanup, CoreIoError):
                 raise CoreIoError(message, opened=True, data=cleanup.data) from cleanup
             raise CoreExecutionError(message, data=cleanup.data) from cleanup

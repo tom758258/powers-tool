@@ -1,12 +1,17 @@
 import json
+import signal
+
+import pytest
 
 import powers_tool_cli.cli as cli
 import powers_tool_cli.cli_runtime as cli_runtime
+from powers_tool_core.errors import VisaConnectionError
 
 from tests.cli.cli_test_helpers import (
     FakeSession,
     SERIAL_TERMINATION_ARGS,
 )
+
 def test_sequence_dry_run_does_not_open_resource(monkeypatch, capsys) -> None:
     def fail_open_resource(*args, **kwargs):
         raise AssertionError("VISA resource should not be opened for sequence dry-run")
@@ -153,8 +158,6 @@ def test_sequence_threshold_requires_explicit_confirmation_after_readback(tmp_pa
 
 
 def test_sequence_cycle_disconnect_reports_failed_without_more_io(monkeypatch, tmp_path, capsys):
-    from powers_tool_core.errors import VisaConnectionError
-
     class Session(FakeSession):
         def write(self, command):
             super().write(command)
@@ -179,4 +182,51 @@ def test_sequence_cycle_disconnect_reports_failed_without_more_io(monkeypatch, t
     assert result["data"]["cleanup"]["skipped_reason"]
     assert result["data"]["failed_step"]["partial_result"]["output_off_confirmed"] is None
     assert session.events[-1] == "write:OUTP ON,(@3)"
+    assert session.closed
+
+
+@pytest.mark.parametrize("failure,close_failed", [
+    (None, False), (ValueError, False), (VisaConnectionError, False), (VisaConnectionError, True),
+])
+def test_sequence_cancel_during_cycle_preserves_off_result(monkeypatch, tmp_path, capsys, failure, close_failed):
+    class Session(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if command == "OUTP ON,(@3)":
+                signal.raise_signal(signal.SIGINT)
+            if failure and command == "OUTP OFF,(@2)" and self.writes.count(command) == 1:
+                raise failure("CH2 OFF failed")
+
+        def __exit__(self, *args):
+            super().__exit__(*args)
+            if close_failed:
+                raise VisaConnectionError("close lost")
+
+    session = Session(query_responses={
+        f"{field}? (@{channel})": value
+        for channel in (1, 2, 3) for field, value in (("VOLT", "1"), ("CURR", "0.1"), ("OUTP", "0"))
+    })
+    monkeypatch.setattr(cli_runtime, "open_resource", lambda *args, **kwargs: session)
+    document = tmp_path / "cycle.json"
+    document.write_text(json.dumps({"version": 1, "steps": [
+        {"action": "log", "message": "start"},
+        {"action": "cycle-output", "channel": "all", "duration_ms": 100},
+    ]}))
+    code = cli.main(["sequence", "--json", "--file", str(document),
+                     "--resource", "USB0::FAKE::E36312A::INSTR", "--confirm"])
+    result = json.loads(capsys.readouterr().out)
+    assert code == 3 and result["ok"] is False and result["status"] == "error"
+    assert result["error"]["code"] == ("cleanup_failed" if failure else "cancelled")
+    data = result["data"]
+    assert data["original_reason"] == "user_cancelled"
+    partial = data["partial_result"]
+    assert partial["completed_steps"] == 1 and partial["results"][0]["action"] == "log"
+    assert partial["failed_step"]["code"] == "interrupted"
+    if failure:
+        assert "CH2 OFF failed" in partial["failed_step"]["message"]
+        assert partial["failed_step"]["partial_result"]["output_off_confirmed"] is None
+    if failure is VisaConnectionError:
+        assert session.events[-1] == "write:OUTP OFF,(@2)"
+    if close_failed:
+        assert any("close lost" in item["message"] for item in data["cleanup"])
     assert session.closed

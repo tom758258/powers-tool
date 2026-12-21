@@ -724,12 +724,16 @@ class FakeWorkerLiveSession:
 
 
 @pytest.mark.parametrize("command", ["safe-off", "output-off"])
-@pytest.mark.parametrize("failure", ["queue", "queue-close", "readback-close", "close", "diagnostic-close"])
+@pytest.mark.parametrize("failure", [
+    "queue", "queue-close", "readback-close", "close", "diagnostic-close",
+    "stop-close", "stop-on-close", "stop-diagnostic-close",
+])
 def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypatch, command, failure):
     diagnostic = '-100,"Command error"'
 
     class QueueFailureSession(FakeWorkerLiveSession):
-        pending_error = failure == "diagnostic-close"
+        pending_error = failure.endswith("diagnostic-close")
+        stopping = failure.startswith("stop-")
 
         def __exit__(self, *args):
             super().__exit__(*args)
@@ -737,6 +741,9 @@ def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypa
                 raise VisaConnectionError("close lost")
 
         def query(self, command: str) -> str:
+            if self.stopping and command == "OUTP? (@2)":
+                state.stop_event.set()
+                return "1" if failure == "stop-on-close" else "0"
             if failure == "readback-close" and command == "OUTP? (@2)":
                 raise VisaConnectionError("readback lost")
             if command.startswith("OUTP? "):
@@ -766,19 +773,31 @@ def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypa
     terminal = state.last_job
     assert terminal["state"] == "failed"
     assert terminal["result"]["execution"]["hardware_touched"] is True
-    assert terminal["error"]["details"]["domain_error"]["code"] == "io_failed"
+    assert terminal["error"]["details"]["domain_error"]["code"] == (
+        "cleanup_failed" if session.stopping else "io_failed"
+    )
     partial = terminal["error"]["details"]["partial_result"]
     message = terminal["error"]["details"]["domain_error"]["message"]
+    still_on = failure == "stop-on-close"
+    if session.stopping:
+        assert partial["original_reason"] == "user_cancelled"
+        assert any(item["operation"] == "close_session" and item["status"] == "failed"
+                   and "close lost" in item["message"] for item in partial["cleanup"])
+        if still_on or (failure == "stop-diagnostic-close" and command == "output-off"):
+            assert partial["original_error"]
     read_failed = failure == "readback-close"
     if read_failed:
         assert "readback lost" in message
     if failure.startswith("queue"):
         assert "Error Queue unavailable" in message
-    assert ("close lost" in message) == failure.endswith("close")
-    assert partial["output_off_confirmed"] is (None if read_failed else True)
+    if not session.stopping:
+        assert ("close lost" in message) == failure.endswith("close")
+    assert partial["output_off_confirmed"] is (None if read_failed else not still_on)
     channels = (1,) if read_failed else (1, 2, 3)
-    assert partial["outputs"] == [{"channel": channel, "enabled": False} for channel in channels]
-    expected = {"close": [], "diagnostic-close": [diagnostic]}.get(failure)
+    assert partial["outputs"] == [{"channel": channel, "enabled": still_on and channel == 2} for channel in channels]
+    expected = {"close": [], "diagnostic-close": [diagnostic]}.get(failure.removeprefix("stop-"))
+    if still_on and command == "safe-off":
+        expected = []
     assert partial["instrument_errors"] == expected
     assert session.closed
 
