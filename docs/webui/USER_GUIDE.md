@@ -591,6 +591,8 @@ Use the workspace Load/Save controls for repeatable workflows. JSON values must 
 
 ## Stop And Cancel
 
+After a refresh in the same tab, you can track or stop the original Real or Simulate Ramp, Ramp List, or Sequence if session storage is available and the server has not restarted. The page defaults to Real without restoring write authorization, resubmitting the job, or starting monitoring.
+
 Use Stop for Ramp, Ramp List, or Sequence. When Stopping... is displayed, allow cleanup to finish.
 
 If a job has not started, cancel can finish quickly. If a real hardware job is

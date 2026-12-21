@@ -744,3 +744,13 @@ def test_restore_request_rejects_coercible_channels_before_open(channel: object)
         )
 
     assert opened is False
+
+
+def test_snapshot_ovp_uses_protection_limit_instead_of_output_rating():
+    doc = _snapshot()
+    protection = doc["protection_settings"][0]["protection"]
+    protection["ovp_voltage"] = 6.6
+    validate_snapshot_document(doc)
+    protection["ovp_voltage"] = 6.601
+    with pytest.raises(CoreValidationError, match="OVP"):
+        validate_snapshot_document(doc)

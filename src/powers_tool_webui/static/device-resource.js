@@ -20,7 +20,7 @@ export function planningIdentitySummary({ executionMode, planningProfiles, physi
 export function liveResourceSummary(resourceDisplayModels, resource, scanState, translate = t) {
   const detected = resourceDisplayModels[resource] || null;
   if (detected) return translate("resource.status.live_model", { model: detected });
-  if (scanState?.status === "failed") return translate("resource.status.failed", undefined, scanState.detail);
+  if (scanState?.status === "failed") return [translate("resource.status.failed"), scanState.detail].filter(Boolean).join(" – ");
   if (scanState?.status === "results") {
     return scanState.resources.includes(resource)
       ? translate("resource.status.live_selected")
@@ -693,7 +693,7 @@ function refreshHealthPresentation() {
     t(ready ? (idle ? "health.status.ready" : "health.status.busy") : "health.status.unknown"),
     ready ? (idle ? "state-ok" : "state-warning") : "state-idle",
     idle
-      ? t("health.device.idle")
+      ? t(isNoHardwareMode() ? (state.executionMode === "simulate" ? "execution_mode.help.simulate" : "execution_mode.help.dry_run") : "health.device.idle")
       : ready
         ? t("health.device.busy", { job: health.activeJob || t("health.status.unknown") })
         : t(failed ? "health.device.unreachable" : "health.device.unavailable")

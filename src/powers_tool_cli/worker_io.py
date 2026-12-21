@@ -11,7 +11,7 @@ import threading
 from typing import Any
 import uuid
 
-from powers_tool_cli.worker_protocol import WORKER_SCHEMA_VERSION
+from powers_tool_cli.worker_protocol import WORKER_SCHEMA_VERSION, common_error
 
 _event_lock = threading.Lock()
 _sequence_counter = 1
@@ -45,7 +45,21 @@ def emit_event(
         _sequence_counter += 1
 
         encoded = json.dumps(payload, sort_keys=True)
-        print(encoded, flush=True)
+        failure = None
+        if not config.get("_stdout_failed"):
+            try:
+                print(encoded, flush=True)
+            except (OSError, ValueError) as exc:
+                from powers_tool_cli.cli_io import silence_broken_stdout
+
+                config["_stdout_failed"] = True
+                silence_broken_stdout()
+                failure = common_error("worker", {
+                    "code": "runtime_failed", "message": f"Worker stdout failed: {exc}",
+                })
+                if event_name == "summary":
+                    payload.update(ok=False, exit_code=3, fatal_error=payload.get("fatal_error") or failure)
+                    encoded = json.dumps(payload, sort_keys=True)
 
         events_file = config.get("events_jsonl")
         if events_file:
@@ -56,6 +70,10 @@ def emit_event(
                     f.write(encoded + "\n")
             except Exception as exc:
                 print(f"worker event log write failed: {exc}", file=sys.stderr, flush=True)
+
+    # HTTP handlers may already own the state lock. Never acquire it under _event_lock.
+    if failure is not None:
+        config["_on_stdout_failure"](failure)
 
 
 def _write_json_artifact_atomic(path: Path, payload: dict[str, Any]) -> None:

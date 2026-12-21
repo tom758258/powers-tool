@@ -2801,7 +2801,7 @@ def test_worker_simulated_state_across_jobs_and_dry_run(running_worker):
     measured = execute("measure", {"channel": 1})
     assert measured["measurements"] == {"voltage": 4.0, "current": 0.4}
     result = execute("safe-off", {"channel": 1})
-    assert result["output_off_confirmed"] is True
+    assert result["output_off_confirmed"] is None
     assert execute("measure", {"channel": 1})["measurements"] == {"voltage": 0.0, "current": 0.0}
 
     execute("protection-set", {"channel": 1, "ovp_voltage": 5.0})

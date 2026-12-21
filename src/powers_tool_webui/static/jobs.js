@@ -3,6 +3,24 @@ const JOB_EVENT_TYPES = [
   "finished", "failed", "cancelled", "error"
 ];
 
+const workflowKey = "powers-tool.workflow";
+
+export function savedWorkflow() {
+  try {
+    return JSON.parse(sessionStorage.getItem(workflowKey));
+  } catch {
+    saveWorkflow(null);
+    return null;
+  }
+}
+
+export function saveWorkflow(record) {
+  try {
+    if (record) sessionStorage.setItem(workflowKey, JSON.stringify({ runtimeId: record.runtimeId, jobId: record.jobId }));
+    else sessionStorage.removeItem(workflowKey);
+  } catch { /* Storage can be disabled. The current subscription still works. */ }
+}
+
 export function submitJob(fetchJson, payload) {
   return fetchJson("/api/jobs", { method: "POST", body: JSON.stringify(payload) });
 }
@@ -120,18 +138,16 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
       && (subscription === null || activeSubscription === subscription);
     const ownsNoHardwareJob = () => Boolean(subscription?.submitted)
       && generation === state.backendGeneration && noHardwareJobs.get(jobId) === subscription;
-    // Duplicate no-hardware events must not regress a settled job's history.
-    if (subscription?.submitted && subscription.terminal) return;
-    // Preserve the old job's history without applying its effects to the current context.
-    updateHistory(jobId, event.type);
-    if ((!isCurrent() && !ownsNoHardwareJob()) || subscription?.terminal) {
-      if (subscription?.submitted && generation !== state.backendGeneration) {
+    // Only the foreground job and still-owned simulations may update history.
+    if (subscription?.terminal || (!isCurrent() && !ownsNoHardwareJob())) {
+      if (subscription?.submitted && generation !== state.backendGeneration && !subscription.terminal) {
         subscription.terminal = true;
         closeSubscription(subscription);
         forgetNoHardwareJob(jobId, subscription);
       }
       return;
     }
+    updateHistory(jobId, event.type);
     if (state.workflowControl.jobId === jobId) {
       if (event.type === "cancel_requested") { setWorkflowControl("stopping", { jobId, command: state.workflowControl.command }); updateJobResult(jobId, "cancel_requested", { key: "job.summary.waiting_cleanup" }); }
       else if (["started", "progress"].includes(event.type) && state.workflowControl.phase !== "stopping") setWorkflowControl("active", { jobId, command: state.workflowControl.command });
@@ -182,17 +198,18 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     }
     if (subscription) subscription.terminal = true;
     closeEventSource("events");
+    const recovered = state.workflowControl.jobId === jobId && state.workflowControl.recoveredMode;
     const job = await renderJobDetail(jobId, event, generation, subscription?.submitted, isCurrent);
     if (!isCurrent()) return;
-    if (state.workflowControl.jobId === jobId && job && ["finished", "failed", "cancelled"].includes(job.status)) {
-      if (job.status === "failed" && job.error_code === "cleanup_failed") updateJobResult(jobId, "failed", { key: "job.summary.cleanup_failed" });
-      else if (job.status === "cancelled") updateJobResult(jobId, "cancelled", { key: "job.summary.cancelled" });
+    if (state.workflowControl.jobId === jobId && terminalTypes.includes(job?.status ?? event.type)) {
+      if (job?.status === "failed" && job.error_code === "cleanup_failed") updateJobResult(jobId, "failed", { key: "job.summary.cleanup_failed" });
+      else if (job?.status === "cancelled") updateJobResult(jobId, "cancelled", { key: "job.summary.cancelled" });
       setWorkflowControl("idle");
     }
     let healthState = null;
     if (event.type === "finished" && jobCommand(jobId) === "list-resources") await populateResourceSelect(event.data?.result?.resources || []);
-    if (event.type === "failed" && jobCommand(jobId) === "list-resources") captureResourceScanFailure?.(event.data?.error || event.data?.detail || "Resource scan failed");
-    else if (shouldRefreshLiveAfterCommand(event, job)) {
+    if (event.type === "failed" && jobCommand(jobId) === "list-resources") captureResourceScanFailure?.(job?.error || event.data?.error || event.data?.detail || job?.error_code || "Resource scan failed");
+    else if (!recovered && shouldRefreshLiveAfterCommand(event, job)) {
       healthState = await refreshHealth();
       if (isCurrent() && shouldRefreshLiveAfterCommand(event, job)) startLivePreviewSnapshot(healthState, job.runtime.resource);
     }
@@ -251,7 +268,8 @@ export function renderHistory(state, helpers) {
     const item = document.createElement("div");
     item.className = "history-item";
     const label = document.createElement("strong");
-    label.textContent = helpers.commandDisplayName(job.command);
+    label.textContent = /^[a-z][a-z0-9-]*$/.test(job.command || "")
+      ? helpers.commandDisplayName(job.command) : String(job.label || job.command || "");
     const badge = document.createElement("span");
     badge.className = `result-status ${helpers.statusClass(job.status)}`;
     badge.textContent = helpers.statusLabel(job.status);

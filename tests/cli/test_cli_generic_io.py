@@ -821,7 +821,7 @@ def test_safe_io_connection_failures_use_stable_error_codes(
     assert payload["execution"] == {
         "mode": "real",
         "dry_run": False,
-        "hardware_touched": True,
+        "hardware_touched": False,
     }
     assert payload["error"]["type"] == "connection"
     assert payload["error"]["code"] == expected_code

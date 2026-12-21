@@ -50,6 +50,7 @@ def register_commands(
     runtime._add_output_resource_arguments(sequence_parser)
     sequence_parser.add_argument("--file", required=True, help="YAML or JSON sequence file.")
     sequence_parser.add_argument("--loop-count", type=runtime._loop_count, help="Total sequence iterations (1 to 10,000).")
+    sequence_parser.add_argument("--confirm", action="store_true", help="Confirm output above configured safety thresholds.")
     runtime._add_json_argument(sequence_parser)
     runtime._add_simulate_argument(sequence_parser)
     runtime._add_dry_run_argument(sequence_parser)
@@ -99,6 +100,7 @@ def core_request_for_args(args: argparse.Namespace) -> SequenceRequest:
             safety_config=getattr(args, "safety_config", None),
             simulate=getattr(args, "simulate", False),
             dry_run=getattr(args, "dry_run", False),
+            confirm=getattr(args, "confirm", False),
             **runtime_identity_for_args(args),
             backend=getattr(args, "backend", None),
             timeout_ms=getattr(args, "timeout_ms", DEFAULT_TIMEOUT_MS),

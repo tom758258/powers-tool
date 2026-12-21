@@ -295,6 +295,10 @@ def _run_measure_all(args: argparse.Namespace) -> int:
             retryable=False,
         )
 
+    if not (args.resource or "").strip() and not (args.simulate or args.dry_run):
+        return _emit_cli_error(args, request=request, error_type="validation", code="argument_error",
+                               message="measure-all requires --resource", retryable=False)
+
     try:
         data = readonly_core.run_readonly(
             _target_core_request_for_args(args),

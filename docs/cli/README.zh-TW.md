@@ -941,7 +941,7 @@ uv run powers-tool worker --id power_1 --mode simulate --control-port 0
 ```powershell
 uv run powers-tool wait-ready --port $WorkerPort --wait-timeout-ms 30000 --poll-ms 200
 uv run powers-tool status --port $WorkerPort --json
-uv run powers-tool send-command --port $WorkerPort --command measure --arguments-json '{"resource":"USB0::SIM::E36312A::INSTR","channel":1}' --context-json '{"mode":"simulate","planning_model_id":"keysight-e36312a"}' --json
+uv run powers-tool send-command --port $WorkerPort --command measure --arguments-json '{"channel":1}' --context-json '{"mode":"simulate","planning_model_id":"keysight-e36312a"}' --json
 uv run powers-tool stop --port $WorkerPort --reason "manual stop" --json
 ```
 

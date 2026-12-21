@@ -848,6 +848,7 @@ result payload.</p>
 <h3 id="json-files-and-results">JSON files and results</h3>
 <p>Use the workspace Load/Save controls for repeatable workflows. JSON values must have the required types; for example, the string <code>"false"</code> is not a boolean. A snapshot must have the supported document version, identity, and complete channel records before it can be restored. Review the job error message if a file or request is rejected.</p>
 <h2 id="stop-and-cancel">Stop And Cancel</h2>
+<p>After a refresh in the same tab, you can track or stop the original Real or Simulate Ramp, Ramp List, or Sequence if session storage is available and the server has not restarted. The page defaults to Real without restoring write authorization, resubmitting the job, or starting monitoring.</p>
 <p>Use Stop for Ramp, Ramp List, or Sequence. When Stopping... is displayed, allow cleanup to finish.</p>
 <p>If a job has not started, cancel can finish quickly. If a real hardware job is
 already executing, cancellation is cooperative: the WebUI requests cancellation

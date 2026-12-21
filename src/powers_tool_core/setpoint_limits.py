@@ -5,7 +5,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from powers_tool_core.electrical_ratings import ChannelElectricalRating, ElectricalOperatingRange, ModelElectricalRatings
-from powers_tool_core.safety import SafetyLimits, SafetyValidationError, validate_channel
+from powers_tool_core.core import CoreValidationError, OperationRequest, SequenceRequest, TriggerRequest
+from powers_tool_core.safety import SafetyConfigError, SafetyLimits, SafetyValidationError, resolve_safety_config, validate_channel
+
+
+def request_safety_limits(
+    request: OperationRequest | SequenceRequest | TriggerRequest, *, channel: int | None, model: str | None
+) -> SafetyLimits | None:
+    if request.runtime.safety_config is None:
+        return None
+    try:
+        return resolve_safety_config(
+            request.runtime.safety_config,
+            resource=None if request.runtime.resource_alias is not None else request.runtime.resource,
+            resource_alias=request.runtime.resource_alias,
+            model=model,
+            channel=channel,
+        ).limits
+    except SafetyConfigError as exc:
+        raise CoreValidationError(str(exc)) from exc
 
 
 @dataclass(frozen=True)

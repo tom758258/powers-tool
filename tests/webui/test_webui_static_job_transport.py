@@ -73,7 +73,7 @@ resolveDetail({ command: "list-resources", runtime: { backend: null }, status: "
 await completed;
 await sources[0].listeners.failed({ data: JSON.stringify({ type: "failed", data: { error: "old" } }) });
 strictAssert.deepEqual(effects, beforeSwitch);
-strictAssert.deepEqual(history, [{ id: "old-scan", status: "finished" }, { id: "old-scan", status: "failed" }]);
+strictAssert.deepEqual(history, [{ id: "old-scan", status: "finished" }]);
 """,
         ("jobs.js",),
     )
@@ -194,6 +194,30 @@ const fresh = start("fresh-runtime", "set", true);
 await fresh.emit("finished", 12);
 strictAssert.deepEqual(actions.at(-1), ["fresh-runtime", "finished"]);
 strictAssert.equal(state.noHardwareJobsPending, 0);
+""",
+        ("jobs.js",),
+    )
+
+
+def test_workflow_storage_keeps_only_identifiers_and_tolerates_disabled_storage():
+    run_webui_module_assertions(
+        r"""
+const { savedWorkflow, saveWorkflow } = globalThis.webuiJobTransport;
+let value = null;
+globalThis.sessionStorage = {
+  getItem: () => value,
+  setItem: (_, data) => { value = data; },
+  removeItem: () => { value = null; }
+};
+const ids = { runtimeId: "runtime", jobId: "job" };
+saveWorkflow({ ...ids, runtime: { confirm: true, resource: "fake" }, parameters: { voltage: 1 } });
+strictAssert.deepEqual(JSON.parse(value), ids);
+strictAssert.deepEqual(savedWorkflow(), ids);
+saveWorkflow(null);
+strictAssert.equal(value, null);
+Object.defineProperty(globalThis, "sessionStorage", { get() { throw Error("disabled"); } });
+saveWorkflow(ids);
+strictAssert.equal(savedWorkflow(), null);
 """,
         ("jobs.js",),
     )

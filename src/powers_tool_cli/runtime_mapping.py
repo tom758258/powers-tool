@@ -40,6 +40,7 @@ def execution_for_args(
     *,
     hardware_intent: bool,
 ) -> dict[str, Any]:
+    hardware_intent = getattr(args, "_session_opened", hardware_intent)
     existing = getattr(args, "_execution_state", None)
     if isinstance(existing, dict):
         mode = mode_for_args(args)

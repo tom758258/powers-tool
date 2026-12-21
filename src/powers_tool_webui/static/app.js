@@ -248,14 +248,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   applyStaticTranslations(document);
   bind();
   renderBlankLivePanel();
-  await refreshHealth();
-  await loadCommands();
+  const saved = webuiJobTransport.savedWorkflow();
+  if (saved) document.body.inert = true;
+  try {
+    await refreshHealth();
+    await loadCommands();
+    if (saved) await restoreWorkflow(saved);
+  } finally {
+    document.body.inert = false;
+  }
   renderSupportedDevices();
   drawTrend();
   // No-hardware state belongs to this server runtime, not the page lifetime.
   window.setInterval?.(() => {
     if (!document.hidden && (state.executionMode === "simulate"
-      || state.noHardwareJobsPending || state.noHardwareSubmissionsPending)) checkSimulationRuntime();
+      || state.workflowControl.jobId || state.noHardwareJobsPending || state.noHardwareSubmissionsPending)) checkSimulationRuntime();
   }, 3000);
 });
 
@@ -512,7 +519,7 @@ var {
 
 async function scanResources() {
   if (isNoHardwareMode()) {
-    renderClientResult("Scan Device", "failed", "Scan Device is available only in Real hardware mode.", { error: "Real mode required" });
+    renderClientResult("list-resources", "failed", "Scan Device is available only in Real hardware mode.", { error: "Real mode required" });
     return;
   }
   if (state.executionModeTransition) return;
@@ -530,7 +537,7 @@ async function scanResources() {
     state.resourceScan = { status: "failed", resources: [], detail: error.message || String(error) };
     updateDeviceResourceSummary();
     console.error("Scan resources failed", error);
-    renderClientResult("Scan Device", "failed", error.message || String(error), {
+    renderClientResult("list-resources", "failed", error.message || String(error), {
       error: "Scan resources failed",
       detail: error.message || String(error)
     });
@@ -638,7 +645,7 @@ async function submitBasicJob(command, parameters, actionKey, label, actionState
 
 function failBasicAction(actionKey, error, detail, context = {}) {
   setBasicActionState(actionKey, "error", detail, context);
-  renderClientResult(context.label || basicActionDisplayName(actionKey), "failed", detail, {
+  renderClientResult(context.command || (actionKey.startsWith("set") ? "set" : "output-on"), "failed", detail, {
     error,
     detail,
     ...context
@@ -762,6 +769,9 @@ async function runSelected() {
   }
   try {
     const response = await submitJob(payload);
+    if (STOPPABLE_WORKFLOWS.has(submittedCommand) && !payload.runtime.dry_run && state.runtimeId) {
+      webuiJobTransport.saveWorkflow({ runtimeId: state.runtimeId, jobId: response.job_id });
+    }
     addHistory(response.job_id, submittedCommand, "accepted");
     if (submittedCommand === "snapshot") {
       refreshSnapshotFormIfVisible(response.job_id);
@@ -800,12 +810,40 @@ async function stopActiveWorkflow() {
   }
 }
 
+async function restoreWorkflow({ runtimeId, jobId }) {
+  if (!runtimeId || state.runtimeId !== runtimeId || typeof jobId !== "string" || !jobId) return webuiJobTransport.saveWorkflow(null);
+  let job;
+  try {
+    job = await webuiApi.fetchJson('/api/jobs/' + encodeURIComponent(jobId));
+  } catch {
+    return webuiJobTransport.saveWorkflow(null);
+  }
+  if (state.runtimeId !== runtimeId || job.job_id !== jobId || !STOPPABLE_WORKFLOWS.has(job.command)
+    || job.runtime?.dry_run !== false || typeof job.runtime.simulate !== "boolean") return webuiJobTransport.saveWorkflow(null);
+  if (["finished", "failed", "cancelled"].includes(job.status)) {
+    webuiJobTransport.saveWorkflow(null);
+    addHistory(jobId, job.command, job.status);
+    await renderJobDetail(jobId, { type: job.status }, state.backendGeneration, null, undefined, undefined, job);
+    return;
+  }
+  if (!["accepted", "started", "progress", "cancel_requested"].includes(job.status)) return webuiJobTransport.saveWorkflow(null);
+  setAdvancedCommandsExpanded(true);
+  selectCommand(job.command);
+  addHistory(jobId, job.command, job.status);
+  setWorkflowControl(job.status === "cancel_requested" ? "stopping" : "active", {
+    jobId, command: job.command, recoveredMode: job.runtime.simulate ? "simulate" : "real"
+  });
+  subscribeToJob(jobId, "/api/events", job.runtime.simulate ? job : null);
+}
+
 function setWorkflowControl(phase, values = {}) {
+  if (phase === "idle") webuiJobTransport.saveWorkflow(null);
   state.workflowControl = phase === "idle"
     ? { phase: "idle", jobId: null, command: null }
     : {
         phase,
         jobId: values.jobId ?? state.workflowControl.jobId,
+        recoveredMode: values.recoveredMode ?? state.workflowControl.recoveredMode,
         command: values.command ?? state.workflowControl.command
       };
   updateWorkflowRunButton();
@@ -838,6 +876,8 @@ function updateWorkflowRunButton() {
     guidance.textContent = phase === "stopping"
       ? t("workflow.guidance.waiting_cleanup")
       : stopDescription;
+    const mode = state.workflowControl.recoveredMode;
+    if (mode) guidance.textContent = t("execution_mode.summary." + mode) + " – " + guidance.textContent;
     guidance.hidden = false;
   }
 }
@@ -1062,7 +1102,7 @@ function renderWorkspaceSummary() {
 
 function renderClientResult(command, status, summary, detail) {
   const jobId = `client-${Date.now()}`;
-  addHistory(jobId, command, status, command);
+  addHistory(jobId, Object.hasOwn(state.commands, command) ? command : null, status, detail.label || command);
   updateJobResult(jobId, status, summary);
   renderResult(detail);
 }
@@ -1527,6 +1567,12 @@ function invalidateSimulationReadback(force = false) {
 }
 
 function onRuntimeChanged() {
+  if (state.workflowControl.jobId) {
+    state.backendGeneration += 1;
+    closeEventSource("events");
+    updateJobResult(state.workflowControl.jobId, "unknown", { key: "job.summary.runtime_restarted" });
+    setWorkflowControl("idle");
+  }
   state.noHardwareGeneration += 1;
   state.noHardwareSubmissionsPending = 0;
   invalidateSimulationReadback(true);

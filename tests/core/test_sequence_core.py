@@ -661,3 +661,24 @@ def test_sequence_trigger_pulse_no_hardware_gate_remains_fail_closed(
         )
 
     assert opened is False
+
+
+@pytest.mark.parametrize("voltage, confirm, allowed", [(0, False, True), (1, False, True), (1.01, False, False), (2, True, True)])
+def test_sequence_confirmation_carries_setpoint_across_loops(tmp_path, voltage, confirm, allowed):
+    from powers_tool_core.core import ConfirmationRequiredError
+
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nconfirm_above_voltage = 1.0\n")
+    session = FakeSession()
+    operation = request({"version": 2, "loop_count": 2, "steps": [
+        {"action": "output-on", "channel": 1},
+        {"action": "output-off", "channel": 1},
+        {"action": "set", "channel": 1, "voltage": voltage, "current": 0.1},
+    ]}, safety_config=str(config), confirm=confirm)
+    if allowed:
+        assert run_sequence(operation, opener=lambda *a, **kw: session)["completed_loops"] == 2
+    else:
+        with pytest.raises(ConfirmationRequiredError):
+            run_sequence(operation, opener=lambda *a, **kw: session)
+        assert not session.writes
+    assert session.queries.count("VOLT? (@1)") == 1

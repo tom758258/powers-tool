@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -95,3 +98,32 @@ def test_generated_stylesheet_matches_shared_source(tmp_path: Path) -> None:
     generated_css = (output_dir / "help.css").read_bytes()
     source_css = (REPO_ROOT / "docs" / "help" / "help.css").read_bytes()
     assert generated_css == source_css
+
+
+def test_help_rendering_preserves_literal_tokens_and_exact_link_targets(tmp_path):
+    render = runpy.run_path(str(GENERATOR))["render_document"]
+    source = tmp_path / "guide.md"
+    source.write_text(
+        '# "A" & {{content}}\n\n<a id="start"></a>\n\n'
+        '[models](../core/supported-models.md#table) '
+        '[sample](../core/supported-models.md.example) '
+        '{{title}} `<script>`',
+        encoding="utf-8",
+    )
+    page = render(source, "en", '<title lang="{{lang}}">{{title}}</title>{{content}}')
+    assert '&quot;A&quot; &amp; {{content}}</title>' in page
+    assert 'href="supported-models.html#table"' in page
+    assert 'href="../core/supported-models.md.example"' in page
+    assert '{{title}} <code>&lt;script&gt;</code>' in page
+
+
+@pytest.mark.parametrize("body", [
+    '<a id="a" onclick="bad()"></a>', '<script>bad()</script>',
+    '[link](javascript:bad)', '[link](//example.org)', '[link](file:///etc/example)',
+])
+def test_help_rejects_unsafe_markup(tmp_path, body):
+    render = runpy.run_path(str(GENERATOR))["render_document"]
+    source = tmp_path / "guide.md"
+    source.write_text("# Title\n\n" + body, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        render(source, "en", "{{lang}}{{title}}{{content}}")

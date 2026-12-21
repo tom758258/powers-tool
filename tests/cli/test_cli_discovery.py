@@ -406,7 +406,7 @@ def test_verify_json_failure_prints_error_payload(monkeypatch, capsys) -> None:
     assert payload["execution"] == {
         "mode": "real",
         "dry_run": False,
-        "hardware_touched": True,
+        "hardware_touched": False,
     }
     assert payload["request"] == {
         "resource": "USB0::DEAD::INSTR",

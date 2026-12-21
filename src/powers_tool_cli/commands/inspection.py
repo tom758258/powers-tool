@@ -215,12 +215,15 @@ def _run_capabilities(args: argparse.Namespace) -> int:
             _emit_text_lines(cli_rendering.format_capabilities(data))
         return 0
 
-    execution = _execution_for_args(args, hardware_intent=True)
+    execution = _execution_for_args(args, hardware_intent=False)
     manager = _resource_manager_for_args(args)
     try:
         _resolve_optional_resource_alias(args)
         request = _request_for_args(args)
+        if not (args.resource or "").strip():
+            raise CoreValidationError("capabilities requires --model or --resource")
         with _open_resource(args.resource, manager, backend=args.backend, timeout_ms=args.timeout_ms) as instrument:
+            execution["hardware_touched"] = not args.simulate
             session: Any = _ScpiLoggingSession(args.resource, instrument) if args.log_scpi else instrument
             idn_raw = session.query(IDN_QUERY)
             _enforce_live_cli_scope(args, idn_raw, command="capabilities")
@@ -235,7 +238,7 @@ def _run_capabilities(args: argparse.Namespace) -> int:
             code=_core_validation_code(exc),
             message=str(exc),
             retryable=False,
-            hardware_intent=True,
+            hardware_intent=execution["hardware_touched"],
         )
     except VisaConnectionError as exc:
         return _emit_safe_io_error(

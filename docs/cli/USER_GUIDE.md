@@ -302,6 +302,8 @@ EDU36311A, and PSM-2010, not E3646A.
 
 ## Telemetry Logging
 
+Use a different CSV path for each concurrent process or job. When multiple writers share one file, data integrity is not guaranteed.
+
 CLI `log` performs bounded read-only telemetry and writes paths selected by the
 caller:
 
@@ -417,6 +419,8 @@ Ramp accepts either `--channel N` or `--channels N,N`, but not both. Multi-chann
 Progress and completion pulses count logical voltage steps, after all selected channels finish; the existing single-channel command remains compatible.
 
 ### Loop count
+
+For a real `sequence` that enables output with positive voltage and current, check all affected channels and add `--confirm` if either value exceeds its configured confirmation threshold. This flag cannot override ratings or hard safety limits.
 
 Ramp, Ramp List, and Sequence accept `--loop-count N`, the total number of complete executions.
 

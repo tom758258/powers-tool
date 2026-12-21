@@ -723,7 +723,8 @@ def test_safe_off_reports_readback_separately_from_instrument_errors(
     assert data["instrument_errors"] == errors
     expected = [{"channel": 1, "enabled": False}]
     if confirmed is not None:
-        expected.extend([{"channel": 2, "enabled": channel_two == "1"}, {"channel": 3, "enabled": False}])
+        expected.append({"channel": 2, "enabled": channel_two == "1"})
+    expected.append({"channel": 3, "enabled": False})
     assert data["outputs"] == expected
     assert session.closed
 
@@ -1495,8 +1496,8 @@ def test_ramp_execution_units_accept_contract_boundaries() -> None:
     plan = output_plan(request(
         "ramp",
         start_voltage=0,
-        stop_voltage=999,
-        step_voltage=1,
+        stop_voltage=4.995,
+        step_voltage=0.005,
         loop_count=1_000,
     ))
 
@@ -2126,3 +2127,64 @@ def test_psm2010_ramp_rejects_cross_range_transition_while_output_is_on() -> Non
         )
 
     assert not any(command.startswith(("VOLT ", "CURR ")) for command in session.writes)
+
+
+@pytest.mark.parametrize("command", ["safe-off", "output-off", "cycle-output"])
+@pytest.mark.parametrize("failures", [(1,), (2,), (1, 2)])
+def test_off_continues_after_channel_rejection(command, failures):
+    class RejectOff(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if command in {f"OUTP OFF,(@{ch})" for ch in failures}:
+                raise ValueError("rejected")
+
+    session = RejectOff(responses={"OUTP? (@2)": "0", "OUTP? (@3)": "0"})
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR")
+    params = {"channel": "all"}
+    if command == "cycle-output":
+        params["duration_ms"] = 1
+    with pytest.raises(CoreExecutionError, match="rejected") as exc:
+        run_operation(OperationRequest(command, runtime, params), opener=lambda *a, **kw: session)
+    assert session.closed
+    assert session.writes[-3:] == [f"OUTP OFF,(@{ch})" for ch in (1, 2, 3)]
+    assert exc.value.data["output_off_confirmed"] is (True if command == "safe-off" else None)
+
+
+def test_safe_off_timeout_retains_partial_evidence_and_stops_io():
+    from powers_tool_core.core import CoreIoError
+
+    class Timeout(FakeSession):
+        def query(self, command):
+            if command == "OUTP? (@2)":
+                raise VisaConnectionError("timeout")
+            return super().query(command)
+
+    session = Timeout()
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR")
+    with pytest.raises(CoreIoError) as exc:
+        run_operation(OperationRequest("safe-off", runtime, {"channel": "all"}), opener=lambda *a, **kw: session)
+    assert exc.value.data["output_off_confirmed"] is None
+    assert exc.value.data["outputs"] == [{"channel": 1, "enabled": False}]
+    assert len(session.writes) == 2 and session.closed
+
+
+def test_sequence_global_output_requires_confirmation_for_other_channel(tmp_path):
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nconfirm_above_voltage = 2.5\n")
+    session = E3646ADualChannelSession(other_voltage="3")
+    runtime = RuntimeOptions(resource="ASRL1::INSTR", safety_config=str(config))
+    document = {"version": 1, "steps": [{"action": "output-on", "channel": 1}]}
+    with pytest.raises(ConfirmationRequiredError):
+        run_core_command(SequenceRequest(runtime=runtime, parameters={"document": document}),
+                         opener=lambda *a, **kw: session)
+    assert "OUTP ON" not in session.writes
+
+
+def test_verified_off_preserves_other_readbacks_on_local_failure():
+    session = FakeSession(responses={"OUTP? (@2)": "invalid", "OUTP? (@3)": "1"})
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR")
+    request = OperationRequest("output-off", runtime, {"channel": "all", "verify_after_write": True})
+    with pytest.raises(CoreExecutionError, match="readback") as exc:
+        run_operation(request, opener=lambda *a, **kw: session)
+    assert exc.value.data["output_off_confirmed"] is False
+    assert exc.value.data["outputs"] == [{"channel": 1, "enabled": False}, {"channel": 3, "enabled": True}]

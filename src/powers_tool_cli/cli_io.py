@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -131,3 +132,12 @@ def _duration_ms() -> float:
     if JSON_START_TIME is None:
         return 0.0
     return max(0.0, round((time.perf_counter() - JSON_START_TIME) * 1000, 3))
+
+
+def silence_broken_stdout() -> None:
+    """Prevent another failed flush during interpreter shutdown."""
+    try:
+        with open(os.devnull, "w") as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
+    except (OSError, ValueError, AttributeError):
+        pass

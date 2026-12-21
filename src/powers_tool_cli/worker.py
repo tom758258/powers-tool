@@ -104,6 +104,16 @@ def run_worker(args: argparse.Namespace) -> int:
         state = WorkerState(config, actual_port)
         server.state = state
         state.server = server
+
+        def stdout_failed(error: dict[str, object]) -> None:
+            state.stop_event.set()
+            with state.lock:
+                state.status = "error"
+                state.fatal_error = state.fatal_error or error
+                state.shutdown_flag = True
+                state.lock.notify_all()
+
+        config["_on_stdout_failure"] = stdout_failed
         runner_thread = threading.Thread(target=job_runner, args=(state,), daemon=True)
         runner_thread.start()
     except Exception as exc:
@@ -164,4 +174,4 @@ def run_worker(args: argparse.Namespace) -> int:
             },
         )
 
-    return exit_code
+    return 3 if config.get("_stdout_failed") else exit_code

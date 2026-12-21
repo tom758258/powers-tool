@@ -375,7 +375,7 @@ globalThis.__webuiCommandParams = {{ createCommandParams }};`;
   }}
   if (filename === "jobs.js") {{
     return source.replace(/^export function /gm, "function ") + `
-globalThis.__webuiJobTransport = {{ submitJob, openJobEvents, createJobEventController, addHistory, updateHistory, updateJobResult, renderHistory }};`;
+globalThis.__webuiJobTransport = {{ savedWorkflow, saveWorkflow, submitJob, openJobEvents, createJobEventController, addHistory, updateHistory, updateJobResult, renderHistory }};`;
   }}
   if (filename === "live-data.js") {{
     return source.replace('import {{ t }} from "./i18n.js";', '').replace(/^export function /gm, "function ") + `

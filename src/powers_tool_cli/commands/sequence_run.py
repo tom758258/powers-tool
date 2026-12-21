@@ -130,13 +130,7 @@ def _run_ramp_list(args: argparse.Namespace) -> int:
         core_request, execution_summary, execution_warnings = _workflow_start_summary(
             args, core_request
         )
-        base_opener = _core_opener_for_args(args)
-
-        def opener(*opener_args: Any, **opener_kwargs: Any) -> Any:
-            if execution["mode"] == "real" and not execution["dry_run"]:
-                execution["hardware_touched"] = True
-            return base_opener(*opener_args, **opener_kwargs)
-
+        opener = _core_opener_for_args(args)
         with _cooperative_workflow_interrupt() as stop_event:
             data = _patchable_run_core_command(
                 core_request,

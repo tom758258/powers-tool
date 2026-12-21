@@ -129,3 +129,24 @@ def test_sequence_real_forwards_serial_options_to_opener(monkeypatch, tmp_path, 
     assert serial_options.write_termination == "\n"
     assert opened[0]["serial_remote"] is True
     assert opened[0]["serial_local_on_close"] is True
+
+
+def test_sequence_threshold_requires_explicit_confirmation_after_readback(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nconfirm_above_voltage = 1.0\n")
+    document = tmp_path / "sequence.json"
+    document.write_text(json.dumps({"version": 1, "steps": [
+        {"action": "output-on", "channel": 1}, {"action": "output-off", "channel": 1}
+    ]}))
+    args = ["sequence", "--json", "--file", str(document), "--safety-config", str(config),
+            "--resource", "USB0::FAKE::E36312A::INSTR"]
+    for confirmed in (False, True):
+        session = FakeSession(query_responses={"VOLT? (@1)": "2", "CURR? (@1)": "0.1"})
+        monkeypatch.setattr(cli_runtime, "open_resource", lambda *a, **kw: session)
+        code = cli.main(args + (["--confirm"] if confirmed else []))
+        result = json.loads(capsys.readouterr().out)
+        assert code == (0 if confirmed else 2), result
+        assert result["execution"]["hardware_touched"] is True and session.closed
+        if not confirmed:
+            assert result["error"]["code"] == "confirmation_required"
+            assert not session.writes

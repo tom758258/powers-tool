@@ -588,6 +588,7 @@ export const ZH_TW_MESSAGES = Object.freeze({
   "workflow.field.timing": "脈衝時機",
   "workflow.field.trigger_output_pins": "LIST 輸出接腳",
   "workflow.field.trigger_output_polarity": "極性",
+  "basic_controls.error.out_of_range": "通道 {channel} 的設定值超出允許範圍。",
   "workflow.guidance.stop_safe_off": "停止作用中的工作流程，並安全關閉所有輸出。",
   "workflow.guard.select_pulse_timing": "請先選取脈衝時機，再設定此欄位。",
   "workflow.guidance.waiting_cleanup": "正在等待安全關閉輸出與清理",

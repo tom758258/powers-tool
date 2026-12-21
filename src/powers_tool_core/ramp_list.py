@@ -1111,12 +1111,9 @@ def _strict_number(value: Any) -> int | float:
 
 
 def _validate_planned_model_setpoints(request: OperationRequest, plan: dict[str, Any]) -> None:
-    from powers_tool_core.capabilities import E3646A_MODEL_ID
     from powers_tool_core.electrical_ratings import ratings_for_model_id
 
     model_id = request.runtime.planning_model_id
-    if not request.runtime.simulate and not (request.runtime.dry_run and model_id == E3646A_MODEL_ID):
-        return
     ratings = ratings_for_model_id(model_id)
     if ratings is None:
         return

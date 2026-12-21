@@ -893,7 +893,7 @@ function basicSetpointValues(channel) {
   const currentInput = document.querySelector(`[data-basic-current="${channel}"]`);
   if (!voltageInput || !currentInput) return { ok: false, message: `CH${channel} controls are missing.` };
   const valid = [voltageInput, currentInput].every((input) => validateBasicInput(input));
-  if (!valid) return { ok: false, message: `CH${channel} setpoint is outside allowed limits.` };
+  if (!valid) return { ok: false, message: t("basic_controls.error.out_of_range", { channel }) };
   if (voltageInput.value === "" && currentInput.value === "") return { ok: false, message: `CH${channel} requires V, A, or both.` };
   const parameters = {};
   if (voltageInput.value !== "") {

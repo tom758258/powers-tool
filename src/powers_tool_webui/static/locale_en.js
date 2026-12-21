@@ -588,6 +588,7 @@ export const EN_MESSAGES = Object.freeze({
   "workflow.field.timing": "Pulse timing",
   "workflow.field.trigger_output_pins": "LIST output pins",
   "workflow.field.trigger_output_polarity": "Polarity",
+  "basic_controls.error.out_of_range": "CH{channel} setpoint is outside allowed limits.",
   "workflow.guidance.stop_safe_off": "Stop the active workflow and safely turn all outputs off.",
   "workflow.guard.select_pulse_timing": "Select a pulse timing to configure this field.",
   "workflow.guidance.waiting_cleanup": "Waiting for safe-off and cleanup",

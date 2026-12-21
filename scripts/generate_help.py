@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import html
+from html.parser import HTMLParser
+import posixpath
+from urllib.parse import unquote
 import re
 import shutil
 from pathlib import Path
@@ -42,45 +45,89 @@ def extract_h1_title(markdown_text: str) -> str:
     return match.group(1).strip()
 
 
+# Markdown stashes generated fenced code and entities alongside raw tags.
+ANCHOR = re.compile(r"""<a(?:\s+(id|name)\s*=\s*("[^"\s<>]+"|'[^'\s<>]+'|[\w.-]+)){1,2}\s*/?>""", re.I)
+CODE = re.compile(r'<pre><code(?: class="language-[^"<]*")?>[^<]*</code></pre>\n?')
+ENTITY = re.compile(r"&(?:#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);")
+
+
+def validate_raw_html(blocks: list[str]) -> None:
+    opened = False
+    for block in blocks:
+        raw = block.strip()
+        if CODE.fullmatch(raw) or ENTITY.fullmatch(raw):
+            continue
+        if raw.lower() == "</a>" and opened:
+            opened = False
+        elif not opened and ANCHOR.fullmatch(raw):
+            names = re.findall(r"\s(id|name)\s*=", raw.lower())
+            if len(names) != len(set(names)):
+                raise SystemExit("Duplicate Help anchor attribute")
+            opened = not raw.endswith("/>")
+        else:
+            raise SystemExit(f"Unsupported raw HTML in Help: {raw[:80]}")
+    if opened:
+        raise SystemExit("Unclosed Help anchor")
+
+
+class HelpLinks(HTMLParser):
+    """Inspect rendered destinations, leaving code samples untouched."""
+
+    def __init__(self, content: str) -> None:
+        super().__init__()
+        self.offsets = [0, *(m.end() for m in re.finditer("\n", content))]
+        self.changes: list[tuple[int, int, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "img":
+            raise SystemExit("Images are not bundled in Help")
+        for name, value in attrs:
+            if name != "href" or not value:
+                continue
+            decoded = unquote(value)
+            scheme = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*):", decoded.lstrip())
+            if (any(ord(c) <= 32 or ord(c) == 127 for c in value)
+                    or any(ord(c) < 32 or ord(c) == 127 for c in decoded)
+                    or "\\" in decoded or decoded.lstrip().startswith("/")
+                    or (scheme and scheme[1].lower() not in {"https", "http"})):
+                raise SystemExit(f"Unsupported Help link: {value}")
+            path = re.split(r"[?#]", value, 1)[0]
+            normalized = posixpath.normpath(unquote(path)).casefold()
+            target = next((v for k, v in LINK_TARGETS.items() if k.casefold() == normalized), None)
+            if target and tag == "a":
+                line, column = self.getpos()
+                match = re.search(r' href="([^"]*)"', self.get_starttag_text())
+                if not match:
+                    raise SystemExit("Unexpected Markdown link format")
+                offset = self.offsets[line - 1] + column
+                replacement = html.escape(target + value[len(path):], quote=True)
+                self.changes.append((offset + match.start(1), offset + match.end(1), replacement))
+
+
 def rewrite_help_links(rendered_html: str) -> str:
-    for source_path, output_name in LINK_TARGETS.items():
-        rendered_html = rendered_html.replace(f'href="{source_path}', f'href="{output_name}')
+    parser = HelpLinks(rendered_html)
+    parser.feed(rendered_html)
+    parser.close()
+    for start, end, replacement in reversed(parser.changes):
+        rendered_html = rendered_html[:start] + replacement + rendered_html[end:]
     return rendered_html
 
 
 def render_document(source_path: Path, lang: str, template: str) -> str:
     markdown_text = source_path.read_text(encoding="utf-8")
-    title = html.escape(extract_h1_title(markdown_text), quote=True)
-    content = markdown.markdown(
-        markdown_text,
-        extensions=[
-            "fenced_code",
-            "tables",
-            "sane_lists",
-            TocExtension(slugify=slugify_unicode),
-        ],
-    )
-    content = rewrite_help_links(content)
-
-    if template.count("{{lang}}") != 1 or template.count("{{title}}") != 1:
-        raise SystemExit(
-            "Error: template must contain {{lang}}, {{title}}, and "
-            "{{content}} exactly once."
-        )
-
-    rendered = template.replace("{{lang}}", html.escape(lang, quote=True))
-    rendered = rendered.replace("{{title}}", title)
-    if "{{content}}" not in rendered:
-        raise SystemExit(
-            "Error: template must contain {{lang}}, {{title}}, and "
-            "{{content}} exactly once."
-        )
-    rendered = rendered.replace("{{content}}", content)
-    if "{{lang}}" in rendered or "{{title}}" in rendered or "{{content}}" in rendered:
-        raise SystemExit(
-            "Error: unexpanded template tokens remain in generated HTML."
-        )
-    return rendered
+    converter = markdown.Markdown(extensions=[
+        "fenced_code", "tables", "sane_lists", TocExtension(slugify=slugify_unicode),
+    ])
+    content = converter.convert(markdown_text)
+    validate_raw_html(converter.htmlStash.rawHtmlBlocks)
+    values = {
+        "lang": html.escape(lang, quote=True),
+        "title": html.escape(extract_h1_title(markdown_text), quote=True),
+        "content": rewrite_help_links(content),
+    }
+    if any(template.count("{{" + key + "}}") != 1 for key in values):
+        raise SystemExit("Expected each Help template placeholder exactly once")
+    return re.sub(r"\{\{(lang|title|content)\}\}", lambda match: values[match[1]], template)
 
 
 def generate(output_dir: Path) -> None:

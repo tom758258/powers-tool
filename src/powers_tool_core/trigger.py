@@ -27,7 +27,9 @@ from powers_tool_core.models import parse_idn
 from powers_tool_core.live_support import enforce_live_support_for_idn
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.transport import dry_run_plan
-from powers_tool_core.setpoint_limits import validate_effective_setpoint
+from powers_tool_core.electrical_ratings import E36312A_ELECTRICAL_RATINGS
+from powers_tool_core.safety import SafetyValidationError
+from powers_tool_core.setpoint_limits import request_safety_limits, validate_effective_setpoint
 from powers_tool_core.support_features import (
     normalize_real_trigger_source,
     trigger_feature_requirements,
@@ -54,9 +56,9 @@ def run_trigger(
 
     request = validate_and_normalize_request(request)
     validate_trigger_request(request)
-    request = _resolve_trigger_runtime(request)
     if request.runtime.dry_run:
         return {"plan": trigger_plan(request)}
+    request = _resolve_trigger_runtime(request)
 
     if request.runtime.simulate and opener is open_resource:
         opener = SimulatedResourceManager().open_session
@@ -121,6 +123,23 @@ def _resolve_trigger_runtime(request: TriggerRequest) -> TriggerRequest:
     request = replace(request, runtime=runtime)
     if request.runtime.dry_run or request.runtime.simulate:
         _require_trigger_planning_model(request.command, request.runtime.planning_model_id)
+        if request.command in {"trigger-step", "trigger-list"}:
+            p = request.parameters
+            if request.command == "trigger-list":
+                config = trigger_list_config(p)
+                pairs = zip(config["voltages"], config["currents"])
+            else:
+                pairs = [(p.get("voltage"), p.get("current"))]
+            limits = request_safety_limits(request, model="E36312A", channel=p["channel"])
+            try:
+                for voltage, current in pairs:
+                    validate_effective_setpoint(
+                        model="E36312A", channel=p["channel"],
+                        electrical_ratings=E36312A_ELECTRICAL_RATINGS, safety_limits=limits,
+                        voltage=voltage, current=current,
+                    )
+            except SafetyValidationError as exc:
+                raise CoreValidationError(str(exc)) from exc
     return request
 
 

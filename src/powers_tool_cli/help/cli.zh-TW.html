@@ -261,6 +261,7 @@ E36312A 相同。Exact scope 請參閱
 保護狀態。它們不會刻意啟用輸出。<code>validate-readonly</code> 適用於 E36312A、
 EDU36311A、PSM-2010，不適用於 E3646A。</p>
 <h2 id="遙測記錄">遙測記錄</h2>
+<p>同時執行多個程序或工作時，請各自指定不同的 CSV 路徑。多個寫入者共用同一檔案時，工具無法保證資料完整。</p>
 <p>CLI <code>log</code> 執行有界的唯讀 telemetry，並寫入呼叫者選擇的路徑：</p>
 <pre><code class="language-powershell">.\powers-tool.exe log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv telemetry.csv --jsonl telemetry.jsonl
 </code></pre>
@@ -329,6 +330,7 @@ output state。</p>
 <p>Ramp 接受 <code>--channel N</code> 或 <code>--channels N,N</code>，但不可同時使用。多通道 Ramp 會依型號通道順序，將相同電流與電壓路徑套用到所有所選通道。</p>
 <p>進度與完成脈衝會在所有通道完成後，以 logical voltage step 計算。既有單通道命令保持相容。</p>
 <h3 id="迴圈次數">迴圈次數</h3>
+<p>實機執行 <code>sequence</code> 時，若開啟輸出的電壓與電流皆為正，且任一超過安全設定中的確認閾值，請先核對所有受影響的通道，再加上 <code>--confirm</code>。此選項無法略過額定值或安全上限。</p>
 <p>Ramp、Ramp List 與 Sequence 接受 <code>--loop-count N</code>，代表完整執行的總次數。</p>
 <table>
 <thead>

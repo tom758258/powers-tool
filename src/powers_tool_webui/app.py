@@ -231,19 +231,23 @@ async def get_commands():
     }
 
 
-@app.post("/api/jobs")
-async def create_job(request: Request):
-    """Submit a new job for execution."""
+async def _request_object(request: Request, allowed_top_level: set[str]) -> dict[str, Any]:
     try:
         payload = await request.json()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="request body must be valid JSON") from exc
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="request body must be an object")
-    allowed_top_level = {"command", "runtime", "parameters", "artifacts"}
     unknown_top_level = sorted(set(payload) - allowed_top_level)
     if unknown_top_level:
         raise HTTPException(status_code=400, detail=f"unknown top-level field(s): {', '.join(unknown_top_level)}")
+    return payload
+
+
+@app.post("/api/jobs")
+async def create_job(request: Request):
+    """Submit a new job for execution."""
+    payload = await _request_object(request, {"command", "runtime", "parameters", "artifacts"})
     command = payload.get("command")
     runtime = payload.get("runtime", {})
     parameters = payload.get("parameters", {})
@@ -500,6 +504,9 @@ async def cancel_job(job_id: str):
 
 @app.get("/api/events")
 async def stream_events(job_id: str, last_event_id: int = 0):
+    if last_event_id < 0:
+        raise HTTPException(status_code=400, detail="last_event_id must be non-negative")
+
     async def event_generator():
         nonlocal last_event_id
         while True:
@@ -525,7 +532,13 @@ async def stream_events(job_id: str, last_event_id: int = 0):
 @app.post("/api/live")
 async def start_live_data(request: Request):
     """Start live data monitoring."""
-    payload = await request.json()
+    payload = await _request_object(request, {"runtime", "parameters"})
+    parameters = payload.get("parameters", {})
+    if not isinstance(parameters, dict) or set(parameters) - {"interval_ms"}:
+        raise HTTPException(status_code=400, detail="parameters must be an object containing only interval_ms")
+    interval = parameters.get("interval_ms", 1000)
+    if type(interval) is not int or interval <= 0:
+        raise HTTPException(status_code=400, detail="interval_ms must be a positive integer")
     runtime = payload.get("runtime", {})
     validation_runtime = _validated_webui_runtime(runtime)
     if validation_runtime.simulate or validation_runtime.dry_run:
@@ -540,7 +553,7 @@ async def start_live_data(request: Request):
         job_id = await job_manager.submit_job(
             command="live-data",
             runtime=_canonical_webui_runtime(validation_runtime),
-            parameters=payload.get("parameters", {}),
+            parameters=parameters,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -891,6 +904,9 @@ async def stop_live_data(job_id: str):
 @app.get("/api/live/{job_id}/events")
 async def stream_live_events(job_id: str, last_event_id: int = 0):
     """Stream live data events via SSE."""
+    if last_event_id < 0:
+        raise HTTPException(status_code=400, detail="last_event_id must be non-negative")
+
     async def event_generator():
         nonlocal last_event_id
         while True:
@@ -900,7 +916,10 @@ async def stream_live_events(job_id: str, last_event_id: int = 0):
                 yield _sse(event)
             
             job_data = await job_manager.get_job(job_id)
-            if not job_data or job_data["status"] in (JobStatus.FINISHED.value, JobStatus.FAILED.value, JobStatus.CANCELLED.value):
+            if not job_data:
+                yield _sse({"id": last_event_id + 1, "type": "error", "data": {"message": "Job not found"}})
+                break
+            if job_data["status"] in (JobStatus.FINISHED.value, JobStatus.FAILED.value, JobStatus.CANCELLED.value):
                 break
             
             await asyncio.sleep(0.2)
