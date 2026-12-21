@@ -22,18 +22,17 @@ from powers_tool_cli.cli_io import emit_json_success
 from powers_tool_cli.cli_request import _request_for_args
 from powers_tool_cli.cli_runtime import (
     _ScpiLoggingSession,
+    _core_opener_for_args,
     _core_validation_code,
     _emit_cli_error,
     _emit_safe_io_error,
     _emit_text_lines,
     _enforce_live_cli_scope,
     _list_resources,
-    _open_resource,
     _output_affecting_allowed,
     _package_version,
     _patchable_select_driver,
     _resolve_optional_resource_alias,
-    _resource_manager_for_args,
     _resource_payload,
     _safety_explanation_for_args,
     _safety_limits_payload,
@@ -59,8 +58,7 @@ def _run_worker(args: argparse.Namespace) -> int:
 
 def _run_doctor(args: argparse.Namespace) -> int:
     request = _request_for_args(args)
-    execution = _execution_for_args(args, hardware_intent=bool(args.resource))
-    manager = _resource_manager_for_args(args)
+    execution = _execution_for_args(args, hardware_intent=False)
     pyvisa_available = importlib.util.find_spec("pyvisa") is not None
     data: dict[str, Any] = {
         "python": {
@@ -103,7 +101,8 @@ def _run_doctor(args: argparse.Namespace) -> int:
 
     if args.resource:
         try:
-            with _open_resource(args.resource, manager, backend=args.backend, timeout_ms=args.timeout_ms) as instrument:
+            opener = _core_opener_for_args(args)
+            with opener(args.resource, backend=args.backend, timeout_ms=args.timeout_ms) as instrument:
                 session: Any = _ScpiLoggingSession(args.resource, instrument) if args.log_scpi else instrument
                 idn = session.query(IDN_QUERY)
                 _enforce_live_cli_scope(args, idn, command="doctor")
@@ -215,12 +214,14 @@ def _run_capabilities(args: argparse.Namespace) -> int:
             _emit_text_lines(cli_rendering.format_capabilities(data))
         return 0
 
-    execution = _execution_for_args(args, hardware_intent=True)
-    manager = _resource_manager_for_args(args)
+    execution = _execution_for_args(args, hardware_intent=False)
     try:
         _resolve_optional_resource_alias(args)
         request = _request_for_args(args)
-        with _open_resource(args.resource, manager, backend=args.backend, timeout_ms=args.timeout_ms) as instrument:
+        if not (args.resource or "").strip():
+            raise CoreValidationError("capabilities requires --model or --resource")
+        opener = _core_opener_for_args(args)
+        with opener(args.resource, backend=args.backend, timeout_ms=args.timeout_ms) as instrument:
             session: Any = _ScpiLoggingSession(args.resource, instrument) if args.log_scpi else instrument
             idn_raw = session.query(IDN_QUERY)
             _enforce_live_cli_scope(args, idn_raw, command="capabilities")
@@ -235,7 +236,7 @@ def _run_capabilities(args: argparse.Namespace) -> int:
             code=_core_validation_code(exc),
             message=str(exc),
             retryable=False,
-            hardware_intent=True,
+            hardware_intent=execution["hardware_touched"],
         )
     except VisaConnectionError as exc:
         return _emit_safe_io_error(

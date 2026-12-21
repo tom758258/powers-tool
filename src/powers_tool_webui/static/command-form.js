@@ -195,8 +195,9 @@ state.rampDraft ||= Object.fromEntries((PARAMS?.ramp || []).map((param) => [
   param.type === "checkbox" ? Boolean(param.value) : String(param.value ?? "")
 ]));
 
-async function loadCommands() {
-  const payload = await fetchJson("/api/commands");
+async function loadCommands(signal) {
+  const payload = await fetchJson("/api/commands", { signal });
+  signal?.throwIfAborted();
   state.commands = payload.commands || {};
   state.commandSupportByModel = payload.command_support_by_model_id || {};
   state.liveSupportByModel = payload.live_support_by_model_id || {};
@@ -893,7 +894,7 @@ function basicSetpointValues(channel) {
   const currentInput = document.querySelector(`[data-basic-current="${channel}"]`);
   if (!voltageInput || !currentInput) return { ok: false, message: `CH${channel} controls are missing.` };
   const valid = [voltageInput, currentInput].every((input) => validateBasicInput(input));
-  if (!valid) return { ok: false, message: `CH${channel} setpoint is outside allowed limits.` };
+  if (!valid) return { ok: false, message: t("basic_controls.error.out_of_range", { channel }) };
   if (voltageInput.value === "" && currentInput.value === "") return { ok: false, message: `CH${channel} requires V, A, or both.` };
   const parameters = {};
   if (voltageInput.value !== "") {

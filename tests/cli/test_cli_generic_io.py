@@ -821,7 +821,7 @@ def test_safe_io_connection_failures_use_stable_error_codes(
     assert payload["execution"] == {
         "mode": "real",
         "dry_run": False,
-        "hardware_touched": True,
+        "hardware_touched": False,
     }
     assert payload["error"]["type"] == "connection"
     assert payload["error"]["code"] == expected_code
@@ -1093,3 +1093,45 @@ def test_clear_protection_execution_error_writes_json_envelope(monkeypatch, caps
     assert payload["error"]["code"] == "clear_protection_failed"
     assert payload["error"]["message"] == message
     assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize("command,failure", [
+    ("identify", "open"), ("identify", "remote"), ("identify", "identify"),
+    ("measure", "remote"), ("measure", "identify"), ("snapshot", "identify"),
+])
+def test_failed_session_reports_contact_and_releases_resource(monkeypatch, capsys, command, failure):
+    calls = []
+
+    class Resource:
+        def open_resource(self, name):
+            calls.append("open")
+            if failure == "open":
+                raise OSError("open failed")
+            return self
+
+        def write(self, text):
+            calls.append(text)
+            if text == "SYST:REM" and failure == "remote":
+                raise OSError("write failed")
+
+        def query(self, text):
+            calls.append(text)
+            raise OSError("query failed")
+
+        def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(connection, "create_resource_manager", lambda backend: Resource())
+    args = [command, "--resource", "ASRL1::INSTR", "--json"]
+    if command != "snapshot":
+        args += ["--serial-remote", "--serial-local-on-close"]
+    if command == "measure":
+        args += ["--channel", "1"]
+    assert cli.main(args) != 0
+    assert json.loads(capsys.readouterr().out)["execution"]["hardware_touched"] is (failure != "open")
+    expected = ["open"]
+    if command == "snapshot":
+        expected += ["*IDN?", "close"]
+    elif failure != "open":
+        expected += ["SYST:REM"] + (["*IDN?"] if failure == "identify" else []) + ["SYST:LOC", "close"]
+    assert calls == expected

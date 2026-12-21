@@ -723,13 +723,38 @@ class FakeWorkerLiveSession:
         self.writes.append(command)
 
 
-def test_worker_safe_off_queue_failure_keeps_confirmed_output_in_partial_result(tmp_path, monkeypatch):
+@pytest.mark.parametrize("command", ["safe-off", "output-off"])
+@pytest.mark.parametrize("failure", [
+    "queue", "queue-close", "readback-close", "close", "diagnostic-close",
+    "stop-close", "stop-on-close", "stop-diagnostic-close",
+])
+def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypatch, command, failure):
+    diagnostic = '-100,"Command error"'
+
     class QueueFailureSession(FakeWorkerLiveSession):
+        pending_error = failure.endswith("diagnostic-close")
+        stopping = failure.startswith("stop-")
+
+        def __exit__(self, *args):
+            super().__exit__(*args)
+            if failure.endswith("close"):
+                raise VisaConnectionError("close lost")
+
         def query(self, command: str) -> str:
+            if self.stopping and command == "OUTP? (@2)":
+                state.stop_event.set()
+                return "1" if failure == "stop-on-close" else "0"
+            if failure == "readback-close" and command == "OUTP? (@2)":
+                raise VisaConnectionError("readback lost")
             if command.startswith("OUTP? "):
                 return "0"
             if command == "SYST:ERR?":
-                raise VisaConnectionError("Error Queue unavailable")
+                if failure.startswith("queue"):
+                    raise VisaConnectionError("Error Queue unavailable")
+                if self.pending_error:
+                    self.pending_error = False
+                    return diagnostic
+                return '0,"No error"'
             return super().query(command)
 
     session = QueueFailureSession()
@@ -739,8 +764,8 @@ def test_worker_safe_off_queue_failure_keeps_confirmed_output_in_partial_result(
 
     _run_job_impl(state, {
         "worker_job_id": "safe-off-test",
-        "command": "safe-off",
-        "arguments": {"channel": "all"},
+        "command": command,
+        "arguments": {"channel": "all", **({"verify_after_write": True} if command == "output-off" else {})},
         "context": LIVE_CONTEXT,
         "dir": None,
     })
@@ -748,11 +773,32 @@ def test_worker_safe_off_queue_failure_keeps_confirmed_output_in_partial_result(
     terminal = state.last_job
     assert terminal["state"] == "failed"
     assert terminal["result"]["execution"]["hardware_touched"] is True
-    assert terminal["error"]["details"]["domain_error"]["code"] == "io_failed"
+    assert terminal["error"]["details"]["domain_error"]["code"] == (
+        "cleanup_failed" if session.stopping else "io_failed"
+    )
     partial = terminal["error"]["details"]["partial_result"]
-    assert partial["output_off_confirmed"] is True
-    assert partial["outputs"] == [{"channel": channel, "enabled": False} for channel in (1, 2, 3)]
-    assert partial["instrument_errors"] is None
+    message = terminal["error"]["details"]["domain_error"]["message"]
+    still_on = failure == "stop-on-close"
+    if session.stopping:
+        assert partial["original_reason"] == "user_cancelled"
+        assert any(item["operation"] == "close_session" and item["status"] == "failed"
+                   and "close lost" in item["message"] for item in partial["cleanup"])
+        if still_on or (failure == "stop-diagnostic-close" and command == "output-off"):
+            assert partial["original_error"]
+    read_failed = failure == "readback-close"
+    if read_failed:
+        assert "readback lost" in message
+    if failure.startswith("queue"):
+        assert "Error Queue unavailable" in message
+    if not session.stopping:
+        assert ("close lost" in message) == failure.endswith("close")
+    assert partial["output_off_confirmed"] is (None if read_failed else not still_on)
+    channels = (1,) if read_failed else (1, 2, 3)
+    assert partial["outputs"] == [{"channel": channel, "enabled": still_on and channel == 2} for channel in channels]
+    expected = {"close": [], "diagnostic-close": [diagnostic]}.get(failure.removeprefix("stop-"))
+    if still_on and command == "safe-off":
+        expected = []
+    assert partial["instrument_errors"] == expected
     assert session.closed
 
 
@@ -2801,7 +2847,7 @@ def test_worker_simulated_state_across_jobs_and_dry_run(running_worker):
     measured = execute("measure", {"channel": 1})
     assert measured["measurements"] == {"voltage": 4.0, "current": 0.4}
     result = execute("safe-off", {"channel": 1})
-    assert result["output_off_confirmed"] is True
+    assert result["output_off_confirmed"] is None
     assert execute("measure", {"channel": 1})["measurements"] == {"voltage": 0.0, "current": 0.0}
 
     execute("protection-set", {"channel": 1, "ovp_voltage": 5.0})

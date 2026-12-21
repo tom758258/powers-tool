@@ -42,10 +42,8 @@ from powers_tool_cli.cli_runtime import (
     _exit_code,
     _json_save_path_from_argv,
     _log_scpi,
-    _open_resource,
     _package_version,
     _patchable_run_core_command,
-    _resource_manager_for_args,
     _resource_payload,
     _resolve_optional_resource_alias,
     _write_json_file,
@@ -70,7 +68,6 @@ from powers_tool_cli.runtime_mapping import (
     support_policy_mode_for_args as _support_policy_mode_for_args,
     validation_execution_from_argv as _validation_execution_from_argv,
 )
-from powers_tool_core.connection import DEFAULT_TIMEOUT_MS
 from powers_tool_core.core import (
     CommandCancelled,
     ConfirmationRequiredError,
@@ -221,6 +218,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
 def main(argv: Sequence[str] | None = None) -> int:
+    try:
+        result = _main(argv)
+        sys.stdout.flush()
+        return result
+    except BrokenPipeError:
+        from powers_tool_cli.cli_io import silence_broken_stdout
+
+        silence_broken_stdout()
+        return 3
+
+
+def _main(argv: Sequence[str] | None = None) -> int:
     raw_argv = tuple(sys.argv[1:] if argv is None else argv)
     set_json_start_time(time.perf_counter())
     set_json_save_path(_json_save_path_from_argv(raw_argv))
@@ -320,7 +329,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _run_core_trigger(args: argparse.Namespace) -> int:
     request = _request_for_args(args)
     execution = _execution_for_args(args, hardware_intent=True)
-    manager = _resource_manager_for_args(args)
     try:
         _resolve_optional_resource_alias(args)
         request = _request_for_args(args)
@@ -341,11 +349,8 @@ def _run_core_trigger(args: argparse.Namespace) -> int:
             retryable=False,
         )
 
-    def opener(resource: str, *, backend: str | None = None, timeout_ms: int = DEFAULT_TIMEOUT_MS):
-        return _open_resource(resource, manager, backend=backend, timeout_ms=timeout_ms)
-
     try:
-        data = trigger_core.run_trigger(core_request, opener=opener, sleep=time.sleep, scpi_logger=_log_scpi)
+        data = trigger_core.run_trigger(core_request, opener=_core_opener_for_args(args), sleep=time.sleep, scpi_logger=_log_scpi)
     except UnsupportedModelError as exc:
         code = "unsupported_model_for_trigger_pulse" if args.command == "trigger-pulse" else "unsupported_model_for_trigger"
         return _emit_cli_error(args, request=request, error_type="validation", code=code, message=str(exc), retryable=False, hardware_intent=True)
@@ -379,7 +384,7 @@ def _run_core_trigger(args: argparse.Namespace) -> int:
         else:
             print(str(exc), file=sys.stderr)
         return 130
-    except CoreValidationError as exc:
+    except (CoreValidationError, SafetyValidationError) as exc:
         code = (
             "trigger_native_unsupported"
             if "disabled" in str(exc) or "native" in str(exc)
@@ -581,6 +586,7 @@ def _run_sequence(args: argparse.Namespace) -> int:
             execution=execution,
             code="sequence_failed",
             message=str(exc),
+            data=exc.data,
         )
     except CoreExecutionError as exc:
         return _emit_safe_io_error(

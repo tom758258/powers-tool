@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from powers_tool_core.core import CoreValidationError, OperationRequest, RuntimeOptions
+from powers_tool_core.core import CoreIoError, CoreValidationError, OperationRequest, RuntimeOptions
+from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.protection import run_protection
 
 
@@ -253,4 +254,66 @@ def test_psm2010_detected_model_rejects_ocp_delay_before_write() -> None:
             opener=lambda *_args, **_kwargs: session,
         )
 
+    assert session.queries == ["*IDN?"]
+
+
+@pytest.mark.parametrize("model, high", [("keysight-e36312a", 27.5), ("keysight-edu36311a", 33)])
+@pytest.mark.parametrize("channel", [1, 2, 3, "all"])
+def test_independent_ovp_limits_before_any_write(model, high, channel):
+    limit = 6.6 if channel in (1, "all") else high
+    for dry_run in (False, True):
+        runtime = RuntimeOptions(planning_model_id=model, dry_run=dry_run, simulate=not dry_run)
+        params = {"channel": channel, "ovp_voltage": limit}
+        run_protection(OperationRequest("protection-set", runtime, params))
+        with pytest.raises(CoreValidationError, match="OVP"):
+            run_protection(OperationRequest("protection-set", runtime, {**params, "ovp_voltage": limit + 0.001}))
+
+
+def test_ovp_all_rejected_on_detected_model_before_writes():
+    session = FakeSession("KEYSIGHT,E36312A,FAKE,1.0", {})
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", confirm=True)
+    with pytest.raises(CoreValidationError, match="OVP"):
+        run_protection(OperationRequest("protection-set", runtime, {"channel": "all", "ovp_voltage": 7}),
+                       opener=lambda *a, **kw: session)
+
+
+def test_user_limit_can_be_stricter_than_ovp_rating(tmp_path):
+    config = tmp_path / "limits.toml"
+    config.write_text("[models.E36312A]\nmax_voltage = 5.0\n")
+    runtime = RuntimeOptions(planning_model_id="keysight-e36312a", dry_run=True, safety_config=str(config))
+    with pytest.raises(CoreValidationError, match="voltage"):
+        run_protection(OperationRequest("protection-set", runtime, {"channel": 1, "ovp_voltage": 6.6}))
+
+
+@pytest.mark.parametrize("command", ["protection-set", "protection-status", "clear-protection"])
+def test_protection_closes_session_on_identification_failure(command):
+    class Session(FakeSession):
+        closed = False
+
+        def query(self, command):
+            assert command == "*IDN?"
+            raise VisaConnectionError("timeout")
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    session = Session("", {})
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", confirm=True)
+    parameters = {"channel": 1}
+    if command == "protection-set":
+        parameters["ovp_voltage"] = 1.0
+    with pytest.raises(CoreIoError) as error:
+        run_protection(OperationRequest(command, runtime, parameters), opener=lambda *args, **kwargs: session)
+    assert error.value.opened and session.closed
+
+
+@pytest.mark.parametrize("setting", [{"ocp": "on"}, {"ocp_delay": 0.1}])
+def test_detected_model_channel_limits_apply_without_ovp(tmp_path, setting):
+    config = tmp_path / "limits.toml"
+    config.write_text("[models.E36312A]\nallowed_channels = [1]\n")
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", confirm=True, safety_config=str(config))
+    session = FakeSession("KEYSIGHT,E36312A,FAKE,1.0", {})
+    with pytest.raises(CoreValidationError, match="channel"):
+        run_protection(OperationRequest("protection-set", runtime, {"channel": 2, **setting}),
+                       opener=lambda *args, **kwargs: session)
     assert session.queries == ["*IDN?"]

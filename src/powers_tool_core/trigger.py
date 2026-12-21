@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 from powers_tool_core.cancellation import StopRequested, raise_if_cancelled
 from powers_tool_core.capabilities import unsupported_command_message
@@ -27,7 +27,9 @@ from powers_tool_core.models import parse_idn
 from powers_tool_core.live_support import enforce_live_support_for_idn
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.transport import dry_run_plan
-from powers_tool_core.setpoint_limits import validate_effective_setpoint
+from powers_tool_core.electrical_ratings import E36312A_ELECTRICAL_RATINGS
+from powers_tool_core.safety import SafetyValidationError
+from powers_tool_core.setpoint_limits import request_safety_limits, validate_effective_setpoint
 from powers_tool_core.support_features import (
     normalize_real_trigger_source,
     trigger_feature_requirements,
@@ -54,9 +56,9 @@ def run_trigger(
 
     request = validate_and_normalize_request(request)
     validate_trigger_request(request)
-    request = _resolve_trigger_runtime(request)
     if request.runtime.dry_run:
         return {"plan": trigger_plan(request)}
+    request = _resolve_trigger_runtime(request)
 
     if request.runtime.simulate and opener is open_resource:
         opener = SimulatedResourceManager().open_session
@@ -121,7 +123,30 @@ def _resolve_trigger_runtime(request: TriggerRequest) -> TriggerRequest:
     request = replace(request, runtime=runtime)
     if request.runtime.dry_run or request.runtime.simulate:
         _require_trigger_planning_model(request.command, request.runtime.planning_model_id)
+        if request.command in {"trigger-step", "trigger-list"}:
+            p = request.parameters
+            if request.command == "trigger-list":
+                config = trigger_list_config(p)
+                pairs = zip(config["voltages"], config["currents"])
+            else:
+                pairs = [(p.get("voltage"), p.get("current"))]
+            _validate_trigger_points(request, p["channel"], pairs)
     return request
+
+
+def _validate_trigger_points(
+    request: TriggerRequest, channel: int, pairs: Iterable[tuple[float | None, float | None]],
+) -> None:
+    limits = request_safety_limits(request, model="E36312A", channel=channel)
+    try:
+        for voltage, current in pairs:
+            validate_effective_setpoint(
+                model="E36312A", channel=channel,
+                electrical_ratings=E36312A_ELECTRICAL_RATINGS, safety_limits=limits,
+                voltage=voltage, current=current,
+            )
+    except SafetyValidationError as exc:
+        raise CoreValidationError(str(exc)) from exc
 
 
 def _require_trigger_planning_model(command: str, planning_model_id: str | None) -> None:
@@ -1105,13 +1130,7 @@ def _native_step(
 ) -> dict[str, Any]:
     selected_voltage = power_supply.programmed_voltage(channel=channel) if voltage is None else voltage
     selected_current = power_supply.programmed_current(channel=channel) if current is None else current
-    validate_effective_setpoint(
-        model="E36312A",
-        channel=channel,
-        electrical_ratings=power_supply.capabilities.electrical_ratings,
-        voltage=selected_voltage,
-        current=selected_current,
-    )
+    _validate_trigger_points(request, channel, [(selected_voltage, selected_current)])
     snapshot = power_supply.trigger_snapshot(channel)
     try:
         raise_if_cancelled(stop_requested)
@@ -1184,14 +1203,7 @@ def _native_list(
     stop_requested: StopRequested = None,
 ) -> dict[str, Any]:
     validate_trigger_list_limits(voltages=voltages, currents=currents, dwell=dwell, count=count)
-    for voltage, current in zip(voltages, currents):
-        validate_effective_setpoint(
-            model="E36312A",
-            channel=channel,
-            electrical_ratings=power_supply.capabilities.electrical_ratings,
-            voltage=voltage,
-            current=current,
-        )
+    _validate_trigger_points(request, channel, zip(voltages, currents))
     snapshot = power_supply.trigger_snapshot(channel)
     try:
         raise_if_cancelled(stop_requested)

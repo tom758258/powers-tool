@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from powers_tool_core import capabilities
 from powers_tool_core.connection import open_resource
@@ -18,9 +19,9 @@ from powers_tool_core.core import (
 )
 from powers_tool_core.drivers.e36312a import E36312APowerSupply
 from powers_tool_core.drivers.edu36311a import EDU36311APowerSupply
-from powers_tool_core.drivers.psm2010 import PSM2010PowerSupply
+from powers_tool_core.drivers.psm2010 import PSM2010PowerSupply, _validate_psm2010_ovp_level
 from powers_tool_core.errors import VisaConnectionError
-from powers_tool_core.factory import create_power_supply
+from powers_tool_core.factory import create_power_supply, select_driver
 from powers_tool_core.models import parse_idn
 from powers_tool_core.model_resolution import (
     no_hardware_channels,
@@ -28,7 +29,9 @@ from powers_tool_core.model_resolution import (
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
 from powers_tool_core.operations import ScpiLoggingSession
-from powers_tool_core.safety import SafetyConfigError, SafetyValidationError, resolve_safety_config, validate_channel, validate_setpoint
+from powers_tool_core.electrical_ratings import ratings_for_model_id
+from powers_tool_core.setpoint_limits import request_safety_limits
+from powers_tool_core.safety import SafetyValidationError, validate_channel, validate_setpoint
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.transport import dry_run_plan
 from powers_tool_core.validation import ChannelSelectionError, expand_channel_selection
@@ -66,11 +69,10 @@ def run_protection(
 def _run_status(request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None) -> dict[str, Any]:
     selected = _selected_channel(request)
     _channels(selected, E36312APowerSupply.capabilities.channels)
-    instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with _open(request, opener=opener, scpi_logger=scpi_logger) as (session, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
-        power_supply = create_power_supply(instrument.session, idn)
+        power_supply = create_power_supply(session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         channels = _channels(selected, power_supply.capabilities.channels)
         protection_by_channel = [
@@ -129,17 +131,49 @@ def _run_clear(request: OperationRequest, *, opener: Callable[..., Any], scpi_lo
         }
     if not request.runtime.simulate and not request.runtime.confirm:
         raise ConfirmationRequiredError("clear-protection real execution requires --confirm")
-    instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with _open(request, opener=opener, scpi_logger=scpi_logger) as (session, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
-        power_supply = create_power_supply(instrument.session, idn)
+        power_supply = create_power_supply(session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         channels = _channels(selected, power_supply.capabilities.channels)
         for channel in channels:
             power_supply.clear_output_protection(channel=channel)
         _raise_on_errors(power_supply, request.command)
     return {"resource": request.runtime.resource, "cleared_channels": list(channels)}
+
+
+# Independent outputs only. E36300 Programming Guide p. 89, EDU36311A p. 84.
+_OVP_MAX = {
+    capabilities.E36312A_MODEL_ID: {1: 6.6, 2: 27.5, 3: 27.5},
+    capabilities.EDU36311A_MODEL_ID: {1: 6.6, 2: 33.0, 3: 33.0},
+}
+
+
+def validate_ovp(model_id: str | None, channel: int, voltage: float) -> None:
+    if model_id == capabilities.PSM2010_MODEL_ID:
+        try:
+            _validate_psm2010_ovp_level(voltage)
+        except SafetyValidationError as exc:
+            raise CoreValidationError(str(exc)) from exc
+    maximum = _OVP_MAX.get(model_id, {}).get(channel)
+    if maximum is not None and not 0 <= voltage <= maximum:
+        raise CoreValidationError(f"{model_id} channel {channel} OVP must be from 0 through {maximum} V")
+
+
+def validate_protection_limits(
+    request: OperationRequest, model_id: str | None, channels: tuple[int, ...], voltage: float | None,
+) -> None:
+    ratings = ratings_for_model_id(model_id)
+    for channel in channels:
+        limits = request_safety_limits(request, channel=channel, model=ratings.model if ratings else None)
+        try:
+            validate_channel(channel, limits)
+            if voltage is not None:
+                validate_ovp(model_id, channel, voltage)
+                validate_setpoint(channel=channel, voltage=voltage, limits=limits)
+        except SafetyValidationError as exc:
+            raise CoreValidationError(str(exc)) from exc
 
 
 def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None) -> dict[str, Any]:
@@ -154,14 +188,7 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
         ocp_delay_trigger=ocp_delay_trigger,
     )
     channels = _channels(_selected_channel(request), _plan_supported_channels(request))
-    limits = _safety_limits(request)
-    try:
-        for channel in channels:
-            validate_channel(channel, limits)
-            if p.get("ovp_voltage") is not None:
-                validate_setpoint(channel=channel, voltage=p["ovp_voltage"], limits=limits)
-    except (SafetyValidationError, SafetyConfigError) as exc:
-        raise CoreValidationError(str(exc)) from exc
+    validate_protection_limits(request, _known_runtime_model_id(request), channels, p.get("ovp_voltage"))
     if request.runtime.dry_run:
         return {
             "plan": dry_run_plan(
@@ -182,11 +209,10 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
         }
     if not request.runtime.simulate and not request.runtime.confirm:
         raise ConfirmationRequiredError("protection-set real execution requires --confirm")
-    instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with _open(request, opener=opener, scpi_logger=scpi_logger) as (session, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
-        power_supply = create_power_supply(instrument.session, idn)
+        power_supply = create_power_supply(session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         _validate_psm_protection_options(
             isinstance(power_supply, PSM2010PowerSupply),
@@ -194,6 +220,9 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
             ocp_delay_trigger=ocp_delay_trigger,
         )
         channels = _channels(_selected_channel(request), power_supply.capabilities.channels)
+        identity = select_driver(idn).physical_identity
+        model_id = identity.model_id if identity else None
+        validate_protection_limits(request, model_id, channels, p.get("ovp_voltage"))
         for channel in channels:
             if p.get("ovp_voltage") is not None:
                 power_supply.set_over_voltage_protection(channel=channel, voltage=p["ovp_voltage"])
@@ -221,34 +250,25 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
     }
 
 
-def _open(request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None) -> tuple[Any, str]:
+@contextmanager
+def _open(
+    request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None,
+) -> Iterator[tuple[Any, str]]:
     if not request.runtime.resource:
         raise CoreValidationError("resource is required")
     manager = SimulatedResourceManager() if request.runtime.simulate else None
     opened = False
-    try:
-        context = opener(request.runtime.resource, manager, backend=request.runtime.backend, timeout_ms=request.runtime.timeout_ms)
-        instrument = context.__enter__()
-        opened = True
-        session = ScpiLoggingSession(request.runtime.resource, instrument, scpi_logger) if request.runtime.log_scpi and scpi_logger is not None else instrument
-        idn = session.query(IDN_QUERY)
-        return _ManagedSession(context, session), idn
-    except VisaConnectionError as exc:
-        raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
-    except (ValueError, TypeError) as exc:
-        raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
-
-
-class _ManagedSession:
-    def __init__(self, context: Any, session: Any) -> None:
-        self.context = context
-        self.session = session
-
-    def __enter__(self) -> "_ManagedSession":
-        return self
-
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        self.context.__exit__(exc_type, exc, tb)
+    with ExitStack() as stack:
+        try:
+            instrument = stack.enter_context(opener(
+                request.runtime.resource, manager, backend=request.runtime.backend, timeout_ms=request.runtime.timeout_ms,
+            ))
+            opened = True
+            session = ScpiLoggingSession(request.runtime.resource, instrument, scpi_logger) if request.runtime.log_scpi and scpi_logger is not None else instrument
+            idn = session.query(IDN_QUERY)
+        except (VisaConnectionError, OSError, ValueError, TypeError) as exc:
+            raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
+        yield session, idn
 
 
 def _require_supported(power_supply: Any, command: str, model: str | None) -> None:
@@ -385,21 +405,6 @@ def _validate_psm_protection_options(
 
 def _known_runtime_model_id(request: OperationRequest) -> str | None:
     return request.runtime.planning_model_id or request.runtime.expected_model_id
-
-
-def _safety_limits(request: OperationRequest):
-    if request.runtime.safety_config is None:
-        return None
-    try:
-        return resolve_safety_config(
-            request.runtime.safety_config,
-            resource=None if request.runtime.resource_alias is not None else request.runtime.resource,
-            resource_alias=request.runtime.resource_alias,
-        ).limits
-    except SafetyConfigError as exc:
-        raise CoreValidationError(str(exc)) from exc
-    except SafetyValidationError as exc:
-        raise CoreValidationError(str(exc)) from exc
 
 
 def _raise_on_errors(power_supply: Any, command: str) -> None:

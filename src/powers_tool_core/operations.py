@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 import time
+from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from powers_tool_core import capabilities
 from powers_tool_core.connection import open_resource, serial_open_kwargs
@@ -19,6 +20,7 @@ from powers_tool_core.core import (
     CoreVerificationError,
     OperationRequest,
     SequenceRequest,
+    StopCleanupError,
     UnsupportedChannelError,
     UnsupportedModelError,
 )
@@ -41,11 +43,10 @@ from powers_tool_core.safety import (
     SafetyLimits,
     SafetyValidationError,
     confirmation_required_for_setpoint,
-    resolve_safety_config,
     validate_channel,
     validate_setpoint,
 )
-from powers_tool_core.setpoint_limits import validate_effective_setpoint
+from powers_tool_core.setpoint_limits import request_safety_limits, validate_effective_setpoint
 from powers_tool_core.stop_cleanup import CleanupReporter, cancel_workflow_with_safe_off
 from powers_tool_core.trigger import run_post_action_completion_pulse, trigger_result_payload
 from powers_tool_core.workflow_validation import (
@@ -437,8 +438,9 @@ def _run_output_write_operation(
     if resource is None:
         raise CoreValidationError("resource is required")
 
+    off_evidence: dict[str, Any] = {}
     try:
-        with opener(
+        with _output_session(opener(
             resource,
             backend=request.runtime.backend,
             timeout_ms=request.runtime.timeout_ms,
@@ -447,7 +449,7 @@ def _run_output_write_operation(
                 serial_remote=request.runtime.serial_remote,
                 serial_local_on_close=request.runtime.serial_local_on_close,
             ),
-        ) as instrument:
+        ), off_evidence) as instrument:
             opened = True
             session = (
                 ScpiLoggingSession(resource, instrument, scpi_logger)
@@ -474,6 +476,7 @@ def _run_output_write_operation(
             return _execute_output_write(
                 request,
                 power_supply,
+                off_evidence=off_evidence,
                 idn=idn,
                 sleep=sleep,
                 stop_requested=stop_requested,
@@ -489,10 +492,126 @@ def _run_output_write_operation(
         raise CoreExecutionError(f"{request.command} failed: {exc}") from exc
 
 
+@contextmanager
+def _output_session(context: Any, off_evidence: dict[str, Any]) -> Iterator[Any]:
+    # Preserve verified readbacks even when close is the only failure.
+    primary = None
+    try:
+        with context as instrument:
+            try:
+                yield instrument
+            except (CoreIoError, CoreExecutionError, VisaConnectionError, OSError) as exc:
+                primary = exc
+                raise
+    except Exception as close_error:
+        if close_error is primary:
+            raise
+        if isinstance(close_error, StopCleanupError):
+            evidence = getattr(primary, "data", None) or off_evidence
+            if "output_off_confirmed" in evidence:
+                close_error.data.update(evidence)
+                if primary is not None:
+                    close_error.data["original_error"] = str(primary)
+            raise
+        if primary is None and not off_evidence:
+            raise
+        reason = f"{primary}; " if primary is not None else ""
+        raise CoreIoError(
+            f"{reason}session close failed: {close_error}", opened=True,
+            data=getattr(primary, "data", None) if primary is not None else off_evidence,
+        ) from close_error
+
+
+def _cycle_outputs(
+    request: OperationRequest | SequenceRequest,
+    power_supply: Any,
+    channels: Sequence[int],
+    *,
+    duration_ms: float,
+    sleep: Callable[[float], None],
+    stop_requested: StopRequested,
+) -> None:
+    enabled: list[int] = []
+    enabling = True
+    try:
+        _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+        for channel in channels:
+            raise_if_cancelled(stop_requested)
+            power_supply.output_on(channel=channel)
+            enabled.append(channel)
+        enabling = False
+        interruptible_sleep(duration_ms / 1000, sleep=sleep, stop_requested=stop_requested)
+    except BaseException as primary:
+        # A failed ON may have reached the instrument. A local wait failure,
+        # in contrast, does not invalidate the connection used for OFF.
+        if enabling and isinstance(primary, (VisaConnectionError, OSError, CoreIoError)):
+            raise CoreIoError(
+                f"Cycle communication lost: {primary}. Output OFF unconfirmed. Check outputs manually.",
+                opened=True, data={"outputs": [], "output_off_confirmed": None, "instrument_errors": None},
+            ) from primary
+        try:
+            _close_outputs(power_supply, enabled)
+        except (CoreIoError, CoreExecutionError) as cleanup:
+            message = f"{primary}; cycle OFF cleanup failed: {cleanup}"
+            if isinstance(primary, (CommandCancelled, KeyboardInterrupt)) and isinstance(request, SequenceRequest):
+                cleanup.data = {**(cleanup.data or {}), "original_reason": "user_cancelled"}
+            if isinstance(cleanup, CoreIoError):
+                raise CoreIoError(message, opened=True, data=cleanup.data) from cleanup
+            raise CoreExecutionError(message, data=cleanup.data) from cleanup
+        raise
+    else:
+        _close_outputs(power_supply, enabled)
+
+
+def _close_outputs(
+    power_supply: Any, channels: Sequence[int], *, readback: bool = False, simulate: bool = False,
+    settle: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    """Continue after channel-local rejection, never after loss of transport."""
+    outputs: list[dict[str, Any]] = []
+    data: dict[str, Any] = {"outputs": outputs, "output_off_confirmed": None, "instrument_errors": None}
+    errors: list[str] = []
+
+    def read_state(channel: int) -> None:
+        try:
+            enabled = power_supply.output_state(channel=channel)
+        except (ValueError, CoreExecutionError) as exc:
+            errors.append(f"channel {channel} OFF readback: {exc}")
+            return
+        outputs.append({"channel": channel, "enabled": enabled})
+        if enabled is True and not simulate:
+            data["output_off_confirmed"] = False
+
+    try:
+        for channel in channels:
+            try:
+                power_supply.output_off(channel=channel)
+            except (ValueError, CoreExecutionError) as exc:
+                errors.append(f"channel {channel} OFF write: {exc}")
+            if readback and settle is None:
+                read_state(channel)
+        # Safe-off interleaves writes and queries. Output-off verifies after settling.
+        if settle is not None:
+            settle()
+            if readback:
+                for channel in channels:
+                    read_state(channel)
+    except (VisaConnectionError, OSError, CoreIoError) as exc:
+        errors.append(f"channel {channel} OFF: {exc}")
+        raise CoreIoError("; ".join(errors), opened=True, data=data) from exc
+    if outputs and len(outputs) == len(channels) and all(row["enabled"] is False for row in outputs):
+        if not simulate:
+            data["output_off_confirmed"] = True
+    if errors:
+        raise CoreExecutionError("; ".join(errors), data=data)
+    return data
+
+
 def _execute_output_write(
     request: OperationRequest,
     power_supply: Any,
     *,
+    off_evidence: dict[str, Any],
     idn: str,
     sleep: Callable[[float], None],
     stop_requested: StopRequested,
@@ -613,20 +732,34 @@ def _execute_output_write(
     if command == "output-off":
         channels = _channels_from_selection(channel, power_supply.capabilities.channels, command=command)
         for selected_channel in channels:
-            validate_channel(selected_channel, _safety_limits(request, channel=selected_channel, model=parse_idn(idn).model))
-        for selected_channel in channels:
-            power_supply.output_off(channel=selected_channel)
-        _settle_after_write(request, sleep)
+            validate_channel(selected_channel, request_safety_limits(request, channel=selected_channel, model=parse_idn(idn).model))
+        evidence = _close_outputs(
+            power_supply, channels, readback=p.get("verify_after_write", False),
+            simulate=request.runtime.simulate, settle=lambda: _settle_after_write(request, sleep),
+        )
         verification = _combine_verifications(
             "output-off",
-            *(
-                _verify_output_state_after_write(request, power_supply, expected=False, channel=selected_channel)
-                for selected_channel in channels
-            ),
+            *(_output_state_check(row["channel"], False, row["enabled"]) for row in evidence["outputs"]),
         )
-        _raise_verification_failed(verification)
-        trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
-        _raise_on_instrument_errors(power_supply, command)
+        if not verification["passed"]:
+            raise CoreVerificationError("write verification failed", verification=verification, data=evidence)
+        try:
+            trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
+            _attach_trigger_if_present(evidence, trigger)
+            errors, _ = power_supply.read_error_queue(20)
+            evidence["instrument_errors"] = errors
+            if errors:
+                raise CoreExecutionError(f"{command} completed with instrument errors: {errors}")
+        except (VisaConnectionError, OSError) as exc:
+            raise CoreIoError(f"{command} failed: {exc}", opened=True, data=evidence) from exc
+        except (CoreIoError, CoreExecutionError) as exc:
+            exc.data = {**evidence, **(exc.data or {})}
+            raise
+        except CoreValidationError:
+            raise
+        except ValueError as exc:
+            raise CoreExecutionError(f"{command} failed: {exc}", data=evidence) from exc
+        off_evidence.update(evidence)
         data = _resource_payload(request, idn, channel=channel)
         data["output_enabled"] = False
         if channel == "all":
@@ -637,25 +770,14 @@ def _execute_output_write(
 
     if command == "safe-off":
         channels = power_supply.capabilities.channels if channel == "all" else (_require_channel(power_supply, channel, command),)
-        outputs: list[dict[str, Any]] = []
-        data = {"outputs": outputs, "output_off_confirmed": None, "instrument_errors": None}
-        stage = "output OFF write or readback"
+        data = _close_outputs(power_supply, channels, readback=True, simulate=request.runtime.simulate)
         try:
-            for selected_channel in channels:
-                power_supply.output_off(channel=selected_channel)
-                enabled = power_supply.output_state(channel=selected_channel)
-                outputs.append({"channel": selected_channel, "enabled": enabled})
-                if enabled is True:
-                    data["output_off_confirmed"] = False
-            if outputs and all(output["enabled"] is False for output in outputs):
-                data["output_off_confirmed"] = True
-
             stage = "completion pulse"
             trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
             _attach_trigger_if_present(data, trigger)
             stage = "instrument Error Queue query"
             data["instrument_errors"], _read_count = power_supply.read_error_queue(20)
-        except VisaConnectionError as exc:
+        except (VisaConnectionError, OSError, CoreIoError) as exc:
             raise CoreIoError(f"safe-off {stage} failed: {exc}", opened=True, data=data) from exc
         except CoreValidationError:
             raise
@@ -665,13 +787,14 @@ def _execute_output_write(
         except ValueError as exc:
             raise CoreExecutionError(f"safe-off {stage} failed: {exc}", data=data) from exc
 
-        if data["output_off_confirmed"] is not True:
+        if not all(row["enabled"] is False for row in data["outputs"]):
             reason = (
                 "at least one output is still ON"
                 if data["output_off_confirmed"] is False
                 else "output OFF could not be confirmed"
             )
             raise CoreExecutionError(f"safe-off failed: {reason}", data=data)
+        off_evidence.update(data)
         return _resource_payload(request, idn, channel=channel, **data)
 
     if command == "output-state":
@@ -683,7 +806,7 @@ def _execute_output_write(
         outputs = []
         for selected_channel in channels:
             raise_if_cancelled(stop_requested)
-            validate_channel(selected_channel, _safety_limits(request, channel=selected_channel, model=parse_idn(idn).model))
+            validate_channel(selected_channel, request_safety_limits(request, channel=selected_channel, model=parse_idn(idn).model))
             outputs.append({"channel": selected_channel, "enabled": power_supply.output_state(channel=selected_channel)})
         data = _resource_payload(request, idn, channel=channel)
         if channel == "all":
@@ -699,21 +822,10 @@ def _execute_output_write(
             current = power_supply.programmed_current(channel=selected_channel)
             _validate_setpoint_for_request(request, idn, selected_channel, voltage=voltage, current=current)
             _require_confirmation_if_needed(request, voltage, current, selected_channel, idn)
-        enabled_channels: list[int] = []
-        try:
-            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
-            for selected_channel in channels:
-                raise_if_cancelled(stop_requested)
-                power_supply.output_on(channel=selected_channel)
-                enabled_channels.append(selected_channel)
-            interruptible_sleep(
-                p.get("duration_ms", 0) / 1000,
-                sleep=sleep,
-                stop_requested=stop_requested,
-            )
-        finally:
-            for selected_channel in enabled_channels:
-                power_supply.output_off(channel=selected_channel)
+        _cycle_outputs(
+            request, power_supply, channels, duration_ms=p.get("duration_ms", 0),
+            sleep=sleep, stop_requested=stop_requested,
+        )
         trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
         _raise_on_instrument_errors(power_supply, command)
         data = _resource_payload(request, idn, channel=channel, duration_ms=p.get("duration_ms", 0))
@@ -1071,7 +1183,7 @@ def _validate_setpoint_for_request(
             request, power_supply, channel, voltage=requested_voltage, current=requested_current
         )
         return
-    limits = _safety_limits(request, channel=channel, model=parse_idn(idn).model)
+    limits = request_safety_limits(request, channel=channel, model=parse_idn(idn).model)
     try:
         validate_setpoint(
             channel=channel,
@@ -1108,7 +1220,7 @@ def _validate_e3646a_setpoint(
     check_confirmation: bool = False,
 ) -> None:
     model = "E3646A"
-    limits = _safety_limits(request, channel=channel, model=model)
+    limits = request_safety_limits(request, channel=channel, model=model)
     try:
         if voltage is None:
             voltage = power_supply.programmed_voltage(channel=channel)
@@ -1138,22 +1250,18 @@ def _validate_global_output_enable(
 ) -> None:
     if isinstance(power_supply, E3646APowerSupply):
         # OUTP ON energizes both channels regardless of the selected output.
-        # Sequence retains the confirmation policy of its calling adapter.
         for output_channel in power_supply.capabilities.channels:
             _validate_e3646a_setpoint(
                 request, power_supply, output_channel,
-                check_confirmation=isinstance(request, OperationRequest),
+                check_confirmation=True,
             )
         raise_if_cancelled(stop_requested)
 
 
 def _validate_planned_model_setpoints(request: OperationRequest) -> None:
-    from powers_tool_core.capabilities import E3646A_MODEL_ID
     from powers_tool_core.electrical_ratings import ratings_for_model_id
 
     model_id = request.runtime.planning_model_id
-    if not request.runtime.simulate and model_id != E3646A_MODEL_ID:
-        return
     ratings = ratings_for_model_id(model_id)
     if ratings is None:
         return
@@ -1173,7 +1281,7 @@ def _validate_planned_model_setpoints(request: OperationRequest) -> None:
             values = [p.get("voltage")]
         else:
             continue
-        limits = _safety_limits(request, channel=channel, model=model)
+        limits = request_safety_limits(request, channel=channel, model=model)
         try:
             for voltage in values:
                 validate_effective_setpoint(
@@ -1197,7 +1305,7 @@ def _require_confirmation_if_needed(
 ) -> None:
     if request.runtime.simulate:
         return
-    limits = _safety_limits(request, channel=channel, model=parse_idn(idn).model)
+    limits = request_safety_limits(request, channel=channel, model=parse_idn(idn).model)
     _require_setpoint_confirmation(request, voltage, current, limits)
 
 
@@ -1213,23 +1321,6 @@ def _require_setpoint_confirmation(
         voltage=voltage, current=current, limits=limits,
     ):
         raise ConfirmationRequiredError(f"{request.command} requires confirm for real hardware execution")
-
-
-def _safety_limits(
-    request: OperationRequest | SequenceRequest, *, channel: int | None, model: str | None
-) -> SafetyLimits | None:
-    if request.runtime.safety_config is None:
-        return None
-    try:
-        return resolve_safety_config(
-            request.runtime.safety_config,
-            resource=None if request.runtime.resource_alias is not None else request.runtime.resource,
-            resource_alias=request.runtime.resource_alias,
-            model=model,
-            channel=channel,
-        ).limits
-    except SafetyConfigError as exc:
-        raise CoreValidationError(str(exc)) from exc
 
 
 def _require_channel(power_supply: Any, channel: int, command: str) -> int:
@@ -1349,6 +1440,10 @@ def _verify_output_state_after_write(
         return {"passed": True, "checks": [], "differences": []}
     selected_channel = request.parameters.get("channel") if channel is None else channel
     actual = power_supply.output_state(channel=selected_channel)
+    return _output_state_check(selected_channel, expected, actual)
+
+
+def _output_state_check(selected_channel: int, expected: bool, actual: bool) -> dict[str, Any]:
     differences = []
     if actual is not expected:
         differences.append(

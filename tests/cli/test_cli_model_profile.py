@@ -5,7 +5,7 @@ import pytest
 
 import powers_tool_cli.cli as cli
 import powers_tool_cli.cli_request as cli_request
-from powers_tool_cli.commands import output_run
+import powers_tool_cli.cli_runtime as cli_runtime
 
 
 GENERIC_PLANNING_COMMANDS = (
@@ -190,7 +190,7 @@ def test_invalid_cli_identity_combinations_fail_as_validation(capsys, argv) -> N
 
 def test_live_expected_model_mismatch_stops_after_idn(monkeypatch, capsys) -> None:
     session = FakeLiveSession("Agilent Technologies,E3646A,SERIAL0000,1.0")
-    monkeypatch.setattr(output_run, "_open_resource", lambda *args, **kwargs: session)
+    monkeypatch.setattr(cli_runtime, "open_resource", lambda *args, **kwargs: session)
 
     assert (
         cli.main(

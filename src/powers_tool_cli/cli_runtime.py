@@ -1044,6 +1044,10 @@ def _enforce_live_cli_scope(args: argparse.Namespace, idn_raw: str, *, command: 
     enforce_live_support_for_idn(request, idn_raw, command=effective_command)
 
 def _core_validation_code(exc: CoreValidationError, fallback: str = "argument_error") -> str:
+    from powers_tool_core.core import ConfirmationRequiredError
+
+    if isinstance(exc, ConfirmationRequiredError):
+        return "confirmation_required"
     return "unsupported_live_scope" if isinstance(exc, LiveSupportPolicyError) else fallback
 
 def _connection_scpi_logger_for_args(args: argparse.Namespace):
@@ -1056,6 +1060,13 @@ def _connection_scpi_logger_for_args(args: argparse.Namespace):
 def _core_opener_for_args(args: argparse.Namespace):
     manager = _resource_manager_for_args(args)
 
+    args._session_opened = False
+    _execution_for_args(args, hardware_intent=False)
+
+    def record_contact() -> None:
+        args._session_opened = True
+        _execution_for_args(args, hardware_intent=True)
+
     def opener(
         resource: str,
         resource_manager: Any = None,
@@ -1066,16 +1077,23 @@ def _core_opener_for_args(args: argparse.Namespace):
         serial_remote: bool = False,
         serial_local_on_close: bool = False,
     ):
-        return _open_resource(
-            resource,
-            resource_manager if resource_manager is not None else manager,
-            backend=backend,
-            timeout_ms=timeout_ms,
-            serial_options=serial_options,
-            serial_remote=serial_remote,
-            serial_local_on_close=serial_local_on_close,
-            scpi_logger=_connection_scpi_logger_for_args(args),
-        )
+        try:
+            session = _open_resource(
+                resource,
+                resource_manager if resource_manager is not None else manager,
+                backend=backend,
+                timeout_ms=timeout_ms,
+                serial_options=serial_options,
+                serial_remote=serial_remote,
+                serial_local_on_close=serial_local_on_close,
+                scpi_logger=_connection_scpi_logger_for_args(args),
+            )
+        except VisaConnectionError as exc:
+            if exc.resource_opened:
+                record_contact()
+            raise
+        record_contact()
+        return session
 
     return opener
 

@@ -44,7 +44,6 @@ from powers_tool_cli.cli_runtime import (
     _collect_readback,
     _collect_status,
     _compare_snapshot_data,
-    _connection_scpi_logger_for_args,
     _core_opener_for_args,
     _core_validation_code,
     _diff_snapshots,
@@ -55,11 +54,9 @@ from powers_tool_cli.cli_runtime import (
     _load_snapshot_document,
     _log_scpi,
     _open_jsonl_log,
-    _open_resource,
     _patchable_run_core_command,
     _read_only_channels_from_selection,
     _resolve_optional_resource_alias,
-    _resource_manager_for_args,
     _resource_payload,
     _snapshot_compare_tolerances,
     _write_hardware_report_files,
@@ -71,7 +68,6 @@ from powers_tool_cli.runtime_mapping import (
     mode_for_args as _mode_for_args,
 )
 from powers_tool_core.command_runner import validate_request_admission
-from powers_tool_core.connection import SerialOptions
 from powers_tool_core.core import (
     CommandCancelled,
     ConfirmationRequiredError,
@@ -83,7 +79,6 @@ from powers_tool_core.core import (
 from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.safety import SafetyConfigError
 from powers_tool_core.telemetry import TELEMETRY_ROW_FIELDS
-from powers_tool_core.testing.simulator import SimulatedResourceManager
 
 LOG_CSV_FIELDS = TELEMETRY_ROW_FIELDS
 
@@ -637,7 +632,6 @@ def _snapshot_diff_summary(differences: list[dict[str, Any]]) -> dict[str, int]:
 def _run_log(args: argparse.Namespace) -> int:
     request = _request_for_args(args)
     execution = _execution_for_args(args, hardware_intent=True)
-    manager = _resource_manager_for_args(args)
 
     try:
         _resolve_optional_resource_alias(args)
@@ -653,7 +647,7 @@ def _run_log(args: argparse.Namespace) -> int:
         )
 
     try:
-        result = _collect_log_samples(args, manager, backend=args.backend, timeout_ms=args.timeout_ms)
+        result = _collect_log_samples(args)
     except CoreValidationError as exc:
         return _emit_cli_error(
             args,
@@ -689,40 +683,14 @@ def _run_log(args: argparse.Namespace) -> int:
     _emit_text_lines(cli_rendering.format_log_success(args.resource, args.csv, result))
     return 0
 
-def _collect_log_samples(
-    args: argparse.Namespace,
-    resource_manager: SimulatedResourceManager | None,
-    *,
-    backend: str | None,
-    timeout_ms: int,
-) -> dict[str, Any]:
+def _collect_log_samples(args: argparse.Namespace) -> dict[str, Any]:
+    opener = _core_opener_for_args(args)
     request = validate_request_admission(_target_core_request_for_args(args))
     csv_path = Path(args.csv)
     result: dict[str, Any] | None = None
     csv_file: Any = None
     jsonl_file: Any = None
     writer: csv.DictWriter | None = None
-
-    def opener(
-        resource: str,
-        manager: Any = None,
-        *,
-        backend: str | None,
-        timeout_ms: int,
-        serial_options: SerialOptions | None = None,
-        serial_remote: bool = False,
-        serial_local_on_close: bool = False,
-    ) -> Any:
-        return _open_resource(
-            resource,
-            manager if manager is not None else resource_manager,
-            backend=backend,
-            timeout_ms=timeout_ms,
-            serial_options=serial_options,
-            serial_remote=serial_remote,
-            serial_local_on_close=serial_local_on_close,
-            scpi_logger=_connection_scpi_logger_for_args(args),
-        )
 
     def open_writers() -> None:
         nonlocal csv_file, jsonl_file, writer

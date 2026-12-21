@@ -661,3 +661,87 @@ def test_sequence_trigger_pulse_no_hardware_gate_remains_fail_closed(
         )
 
     assert opened is False
+
+
+@pytest.mark.parametrize("voltage, confirm, allowed", [(0, False, True), (1, False, True), (1.01, False, False), (2, True, True)])
+def test_sequence_confirmation_carries_setpoint_across_loops(tmp_path, voltage, confirm, allowed):
+    from powers_tool_core.core import ConfirmationRequiredError
+
+    config = tmp_path / "safety.toml"
+    config.write_text("[safety]\nconfirm_above_voltage = 1.0\n")
+    session = FakeSession()
+    operation = request({"version": 2, "loop_count": 2, "steps": [
+        {"action": "output-on", "channel": 1},
+        {"action": "output-off", "channel": 1},
+        {"action": "set", "channel": 1, "voltage": voltage, "current": 0.1},
+    ]}, safety_config=str(config), confirm=confirm)
+    if allowed:
+        assert run_sequence(operation, opener=lambda *a, **kw: session)["completed_loops"] == 2
+    else:
+        with pytest.raises(ConfirmationRequiredError):
+            run_sequence(operation, opener=lambda *a, **kw: session)
+        assert not session.writes
+    assert session.queries.count("VOLT? (@1)") == 1
+
+
+def test_cycle_failure_preserves_both_errors_and_stops_on_lost_transport():
+    from powers_tool_core.errors import VisaConnectionError
+
+    class CycleFailure(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if command == "OUTP ON,(@3)":
+                raise ValueError("CH3 enable failed")
+            if command == "OUTP OFF,(@2)":
+                raise VisaConnectionError("CH2 disable lost")
+
+    session = CycleFailure()
+    doc = {"version": 1, "steps": [{"action": "cycle-output", "channel": "all", "duration_ms": 250}]}
+    data = run_sequence(request(doc), opener=lambda *args, **kwargs: session)
+    assert data["status"] == "failed"
+    assert "CH3 enable failed" in data["failed_step"]["message"]
+    assert "CH2 disable lost" in data["failed_step"]["message"]
+    assert session.writes == [f"OUTP ON,(@{i})" for i in (1, 2, 3)] + ["OUTP OFF,(@1)", "OUTP OFF,(@2)"]
+    assert session.closed
+
+
+@pytest.mark.parametrize("step_error", ["transport", "local", None])
+def test_sequence_close_failure_preserves_step_and_progress(step_error):
+    from powers_tool_core.core import CoreIoError
+    from powers_tool_core.errors import VisaConnectionError
+
+    class CloseFailure(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if step_error == "local" and command == "OUTP ON,(@3)":
+                raise ValueError("enable rejected")
+            if step_error and command == "OUTP OFF,(@2)":
+                if step_error == "transport":
+                    raise VisaConnectionError("disable lost")
+                raise ValueError("disable rejected")
+
+        def __exit__(self, *args):
+            super().__exit__(*args)
+            raise VisaConnectionError("close lost")
+
+    session = CloseFailure()
+    doc = {"version": 1, "steps": [{"action": "log", "message": "start"},
+                                   {"action": "cycle-output", "channel": "all", "duration_ms": 1}]}
+    with pytest.raises(CoreIoError, match="close lost") as error:
+        run_sequence(request(doc), opener=lambda *args, **kwargs: session)
+    data = error.value.data
+    assert error.value.opened and session.closed
+    assert data["status"] == "failed"
+    assert data["completed_step_executions"] == (1 if step_error else 2)
+    assert data["results"][0]["message"] == "start"
+    if step_error:
+        assert "disable" in data["failed_step"]["message"]
+        assert data["failed_step"]["partial_result"]["output_off_confirmed"] is None
+        if step_error == "transport":
+            assert data["cleanup"]["skipped_reason"]
+            assert session.writes[-1] == "OUTP OFF,(@2)"
+        else:
+            assert "enable rejected" in data["failed_step"]["message"]
+            assert data["cleanup"]["errors"] == [{"channel": 2, "message": "disable rejected"}]
+    else:
+        assert data["failed_step"] is None

@@ -699,3 +699,27 @@ def test_trigger_wait_timeout_cleanup_signal() -> None:
         wait_for_trigger_completion(psu, timeout_ms=0, poll_ms=50, sleep=lambda seconds: None)
 
     assert psu.prepared is True
+
+
+@pytest.mark.parametrize("command,parameters", [
+    ("trigger-step", {"voltage": 2.0, "current": 0.1}),
+    ("trigger-step", {"current": 0.1}),
+    ("trigger-list", {"voltage_list": [1.0, 2.0], "current_list": [0.1, 0.1], "dwell_list": [0.01, 0.01],
+                      "leave_trigger_configured": True}),
+])
+def test_trigger_checks_user_limit_before_configuration(tmp_path, command, parameters):
+    class Session(TriggerSession):
+        def query(self, command):
+            if command == "VOLT? (@1)":
+                return "2"
+            return super().query(command)
+
+        def write(self, command):
+            pytest.fail(f"unexpected write: {command}")
+
+    config = tmp_path / "limits.toml"
+    config.write_text("[models.E36312A]\nmax_voltage = 1.0\n")
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", safety_config=str(config), confirm=True)
+    request = TriggerRequest(command=command, runtime=runtime, parameters={"channel": 1, "source": "bus", **parameters})
+    with pytest.raises(CoreValidationError, match="safety config"):
+        run_core_command(request, opener=lambda *args, **kwargs: Session())

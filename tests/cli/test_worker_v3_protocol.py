@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -388,3 +389,17 @@ sys.exit(worker.run_worker(build_parser().parse_args(sys.argv[1:])))
             event["schema_version"] == 3 and event["run_id"] == summary["run_id"]
             for event in events
         )
+
+
+def test_worker_loses_stdout_at_ready_and_exits_without_traceback():
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb") as output:
+        result = subprocess.run(
+            [sys.executable, "-c", "from powers_tool_cli.cli import main; raise SystemExit(main())",
+             "worker", "--mode", "simulate",
+             "--id", "pipe-test", "--artifact-mode", "memory", "--control-port", "0"],
+            stdout=output, stderr=subprocess.PIPE, timeout=10,
+        )
+    assert result.returncode == 3, result.stderr
+    assert b"Traceback" not in result.stderr

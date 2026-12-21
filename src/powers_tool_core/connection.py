@@ -234,7 +234,9 @@ def open_resource(
                 resource.close()
             except Exception:
                 pass
-        raise VisaConnectionError(f"Could not open VISA resource {resource_name!r}") from exc
+        error = VisaConnectionError(f"Could not open VISA resource {resource_name!r}")
+        error.resource_opened = resource is not None
+        raise error from exc
 
     return InstrumentSession(
         resource,

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 import powers_tool_cli.cli as cli
 import powers_tool_cli.cli_runtime as cli_runtime
 from powers_tool_core.errors import VisaConnectionError
@@ -40,10 +42,14 @@ class FakeSession:
 
 
 class CleanupFailingSession(FakeSession):
+    def __init__(self, error_type):
+        super().__init__()
+        self.error_type = error_type
+
     def write(self, command: str) -> None:
         self.writes.append(command)
         if command.startswith("OUTP OFF"):
-            raise VisaConnectionError(f"cleanup failed for {command}")
+            raise self.error_type(f"cleanup failed for {command}")
 
 
 def _payload(capsys):
@@ -816,10 +822,16 @@ def test_doctor_json_environment(capsys):
     assert environment["python"]["executable"]
 
 
-def test_sequence_failure_cleanup_errors_do_not_replace_original_failure(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("error_type", "attempted_channels"),
+    [(ValueError, [1, 2, 3]), (VisaConnectionError, [1])],
+)
+def test_sequence_failure_cleanup_errors_do_not_replace_original_failure(
+    monkeypatch, tmp_path, capsys, error_type, attempted_channels
+):
     sequence = tmp_path / "sequence.yaml"
     sequence.write_text("version: 1\nsteps:\n  - action: measure\n    channel: 1\n", encoding="utf-8")
-    session = CleanupFailingSession()
+    session = CleanupFailingSession(error_type)
     monkeypatch.setattr(cli_runtime, "open_resource", lambda *args, **kwargs: session)
 
     assert (
@@ -841,5 +853,6 @@ def test_sequence_failure_cleanup_errors_do_not_replace_original_failure(monkeyp
     assert payload["data"]["failed_step"]["action"] == "measure"
     assert payload["data"]["failed_step"]["code"] == "step_failed"
     assert payload["data"]["cleanup"]["safe_off_attempted"] is True
-    assert [error["channel"] for error in payload["data"]["cleanup"]["errors"]] == [1, 2, 3]
+    assert [error["channel"] for error in payload["data"]["cleanup"]["errors"]] == attempted_channels
+    assert session.writes == [f"OUTP OFF,(@{channel})" for channel in attempted_channels]
     assert session.closed is True

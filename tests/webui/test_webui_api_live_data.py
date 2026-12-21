@@ -546,3 +546,24 @@ def _fake_e36312a_live_panel(resource: str) -> dict[str, Any]:
             },
         ],
     }
+
+
+def test_live_rejects_invalid_body_before_submission(client, monkeypatch):
+    from powers_tool_webui.app import job_manager
+
+    async def unexpected(**kwargs):
+        pytest.fail("invalid Live request submitted")
+
+    monkeypatch.setattr(job_manager, "submit_job", unexpected)
+    for body in ("", "{", "null", "[]", '{"runtime":null}', '{"runtime":[]}', '{"runtime":{"unknown":1}}'):
+        assert client.post("/api/live", content=body).status_code == 400
+    runtime = {"resource": "USB0::FAKE::E36312A::INSTR"}
+    for parameters in [None, [], {"extra": 1}, *({"interval_ms": v} for v in (0, -1, 1.5, True, False, None, "1", 10**350))]:
+        assert client.post("/api/live", json={"runtime": runtime, "parameters": parameters}).status_code == 400
+    assert client.post("/api/live", json={"runtime": runtime, "extra": 1}).status_code == 400
+
+
+def test_event_stream_unknown_job_and_negative_cursor(client):
+    for url in ("/api/events?job_id=missing", "/api/live/missing/events?"):
+        assert "event: error" in client.get(url).text
+        assert client.get(url + "&last_event_id=-1").status_code == 400

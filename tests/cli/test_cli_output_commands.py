@@ -1962,7 +1962,7 @@ def test_set_real_open_failure_uses_connection_failed(monkeypatch, capsys) -> No
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
-    assert payload["execution"]["hardware_touched"] is True
+    assert payload["execution"]["hardware_touched"] is False
     assert payload["error"]["type"] == "connection"
     assert payload["error"]["code"] == "connection_failed"
 
@@ -2246,7 +2246,7 @@ def test_output_on_real_open_failure_uses_connection_failed(monkeypatch, capsys)
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
-    assert payload["execution"]["hardware_touched"] is True
+    assert payload["execution"]["hardware_touched"] is False
     assert payload["error"]["type"] == "connection"
     assert payload["error"]["code"] == "connection_failed"
 

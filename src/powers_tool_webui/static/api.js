@@ -1,6 +1,10 @@
 export async function fetchJson(url, options = {}) {
   const response = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.detail || JSON.stringify(payload));
-  return payload;
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    const error = new Error(payload?.detail || (payload ? JSON.stringify(payload) : response.statusText));
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
 }

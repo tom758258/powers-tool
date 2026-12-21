@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from powers_tool_core.command_runner import run_core_command
 from powers_tool_core.connection import SerialOptions, open_resource
+from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.core import (
     CommandCancelled,
     ConfirmationRequiredError,
@@ -176,18 +177,21 @@ def job_runner(state: WorkerState) -> None:
                 state.active_job = None
                 if state.cleanup_failed:
                     state.status = "error"
-                elif state.status == "busy":
-                    state.status = "ready"
                 state.job_cancel_event.clear()
                 terminal_event = state.pending_terminal_event
                 state.pending_terminal_event = None
+                # Publish the terminal and readiness atomically to HTTP readers.
+                # The reentrant condition also lets stdout failure set error first.
+                if terminal_event is not None:
+                    emit_event(state.config, terminal_event[0], terminal_event[1])
+                if state.status == "busy":
+                    state.status = "ready"
                 should_shutdown = state.shutdown_flag
 
-            if terminal_event is not None:
-                emit_event(state.config, terminal_event[0], terminal_event[1])
             if should_shutdown:
                 record_no_session_stop_cleanup(state)
                 request_worker_shutdown(state.server, state)
+                break
 
 
 def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
@@ -261,13 +265,24 @@ def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
     runtime = request.runtime
     confirm_req = runtime.confirm
 
-    opener = get_opener(state)
+    open_session = get_opener(state)
+    opened = False
+
+    def opener(*args: Any, **kwargs: Any) -> Any:
+        nonlocal opened
+        try:
+            session = open_session(*args, **kwargs)
+        except VisaConnectionError as exc:
+            opened = opened or exc.resource_opened
+            raise
+        opened = True
+        return session
+
     start_perf = time.perf_counter()
     result_data: dict[str, Any] | None = None
     warnings: list[dict[str, str]] = []
     error_payload: dict[str, Any] | None = None
     ok = True
-    exc_obj: Exception | None = None
     final_status = "succeeded"
     cleanup_results: list[dict[str, str]] = []
     telemetry_csv_file: Any = None
@@ -432,7 +447,6 @@ def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
 
     except (Exception, KeyboardInterrupt) as exc:
         ok = False
-        exc_obj = exc
         err_type = "execution"
         code = "execution_failed"
         retryable = True
@@ -555,21 +569,7 @@ def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
 
     duration_ms = round((time.perf_counter() - start_perf) * 1000, 3)
 
-    # Determine hardware_touched
-    hardware_touched = False
-    if config["mode"] == "live" and not runtime.dry_run:
-        if ok:
-            hardware_touched = True
-        elif cmd == "ramp-list" and result_data is not None:
-            hardware_touched = True
-        elif cmd == "safe-off" and result_data is not None and "output_off_confirmed" in result_data:
-            hardware_touched = True
-        elif cmd == "log" and (telemetry_rows_written > 0 or result_data is not None):
-            hardware_touched = True
-        elif exc_obj is not None:
-            # Touched hardware only if we opened the VISA connection successfully
-            if not isinstance(exc_obj, CoreValidationError) and getattr(exc_obj, "opened", False):
-                hardware_touched = True
+    hardware_touched = config["mode"] == "live" and not runtime.dry_run and opened
 
     # Compile CLI JSON contract compliant envelope
     envelope = {

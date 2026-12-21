@@ -2170,7 +2170,6 @@ def test_static_channel_confirmation_and_job_detail_contracts():
     assert 'error: "Confirmation required"' in app_js
     assert "runtime: { confirm: false }" in app_js
 
-    assert "const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);" in app_js
     for key in ("job_id", "command", "status", "runtime", "parameters", "result", "error"):
         assert f"{key}: job.{key}" in app_js
 

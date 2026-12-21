@@ -43,7 +43,6 @@ from powers_tool_cli.cli_request import (
 from powers_tool_cli.cli_runtime import (
     _InvalidCoreResult,
     _confirmation_required_message,
-    _connection_scpi_logger_for_args,
     _core_validation_code,
     _emit_cli_error,
     _emit_invalid_core_result,
@@ -51,10 +50,9 @@ from powers_tool_cli.cli_runtime import (
     _emit_text_lines,
     _format_text_value,
     _log_scpi,
-    _open_resource,
+    _core_opener_for_args,
     _patchable_run_core_command,
     _patchable_select_driver,
-    _resource_manager_for_args,
     _resource_payload,
     _safety_limits_for_args,
     _validate_output_request,
@@ -75,7 +73,6 @@ from powers_tool_cli.runtime_mapping import (
     execution_for_args as _execution_for_args,
     mode_for_args as _mode_for_args,
 )
-from powers_tool_core.connection import DEFAULT_TIMEOUT_MS, SerialOptions
 from powers_tool_core.core import (
     CommandCancelled,
     ConfirmationRequiredError,
@@ -94,7 +91,6 @@ def _run_core_output_real(
 ) -> int:
     request = _request_for_args(args)
     execution = _execution_for_args(args, hardware_intent=True)
-    manager = _resource_manager_for_args(args)
     execution_warnings: list[dict[str, str]] = []
 
     try:
@@ -111,25 +107,7 @@ def _run_core_output_real(
             retryable=False,
         )
 
-    def opener(
-        resource: str,
-        *,
-        backend: str | None = None,
-        timeout_ms: int = DEFAULT_TIMEOUT_MS,
-        serial_options: SerialOptions | None = None,
-        serial_remote: bool = False,
-        serial_local_on_close: bool = False,
-    ):
-        return _open_resource(
-            resource,
-            manager,
-            backend=backend,
-            timeout_ms=timeout_ms,
-            serial_options=serial_options,
-            serial_remote=serial_remote,
-            serial_local_on_close=serial_local_on_close,
-            scpi_logger=_connection_scpi_logger_for_args(args),
-        )
+    opener = _core_opener_for_args(args)
 
     try:
         if args.command == "ramp":

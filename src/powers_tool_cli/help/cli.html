@@ -290,6 +290,7 @@ operator needs are: native Trigger/LIST, <code>measure-all</code>, <code>snapsho
 intentionally enable outputs. <code>validate-readonly</code> is available for E36312A,
 EDU36311A, and PSM-2010, not E3646A.</p>
 <h2 id="telemetry-logging">Telemetry Logging</h2>
+<p>Use a different CSV path for each concurrent process or job. When multiple writers share one file, data integrity is not guaranteed.</p>
 <p>CLI <code>log</code> performs bounded read-only telemetry and writes paths selected by the
 caller:</p>
 <pre><code class="language-powershell">.\powers-tool.exe log --simulate --model keysight-e36312a --channel all --interval-sec 1 --samples 5 --csv telemetry.csv --jsonl telemetry.jsonl
@@ -371,6 +372,7 @@ Omitting output enabling preserves the prior output state.</p>
 <p>Ramp accepts either <code>--channel N</code> or <code>--channels N,N</code>, but not both. Multi-channel Ramp applies the same current and voltage path to every selected channel in model channel order.</p>
 <p>Progress and completion pulses count logical voltage steps, after all selected channels finish; the existing single-channel command remains compatible.</p>
 <h3 id="loop-count">Loop count</h3>
+<p>For a real <code>sequence</code> that enables output with positive voltage and current, check all affected channels and add <code>--confirm</code> if either value exceeds its configured confirmation threshold. This flag cannot override ratings or hard safety limits.</p>
 <p>Ramp, Ramp List, and Sequence accept <code>--loop-count N</code>, the total number of complete executions.</p>
 <table>
 <thead>

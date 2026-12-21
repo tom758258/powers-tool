@@ -8,15 +8,16 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
-from powers_tool_core.capabilities import E3646A_MODEL_ID
 from powers_tool_core.cancellation import interruptible_sleep, raise_if_cancelled
 from powers_tool_core.connection import open_resource
-from powers_tool_core.core import CommandCancelled, CoreExecutionError, CoreIoError, CoreValidationError, SequenceRequest
+from powers_tool_core.core import (
+    CommandCancelled, CoreExecutionError, CoreIoError, CoreValidationError, SequenceRequest, StopCleanupError,
+)
 from powers_tool_core.drivers.e36312a import E36312APowerSupply
 from powers_tool_core.drivers.edu36311a import EDU36311APowerSupply
 from powers_tool_core.drivers.e3646a import E3646APowerSupply
 from powers_tool_core.drivers.psm2010 import PSM2010PowerSupply
-from powers_tool_core.electrical_ratings import E3646A_ELECTRICAL_RATINGS
+from powers_tool_core.electrical_ratings import ratings_for_model_id
 from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.factory import create_power_supply
 from powers_tool_core.model_resolution import (
@@ -24,11 +25,13 @@ from powers_tool_core.model_resolution import (
     resolve_no_hardware_runtime,
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
-from powers_tool_core.operations import _validate_e3646a_setpoint, _validate_global_output_enable
+from powers_tool_core.operations import (
+    _close_outputs, _cycle_outputs, _require_setpoint_confirmation, _validate_e3646a_setpoint, _validate_global_output_enable,
+)
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.safety import SafetyConfigError, SafetyLimits, SafetyValidationError, resolve_safety_config, validate_channel, validate_setpoint
-from powers_tool_core.setpoint_limits import validate_effective_setpoint
-from powers_tool_core.stop_cleanup import CleanupReporter, cancel_workflow_with_safe_off
+from powers_tool_core.setpoint_limits import request_safety_limits, validate_effective_setpoint
+from powers_tool_core.stop_cleanup import CleanupReporter, StopCleanupResult, cancel_workflow_with_safe_off
 from powers_tool_core.support_features import (
     SEQUENCE_ACTIONS,
     sequence_feature_requirements,
@@ -112,8 +115,8 @@ def _run_sequence_admitted(
         request = replace(request, runtime=resolve_no_hardware_runtime(request.runtime))
         plan = sequence_plan(request, document)
 
-    if request.runtime.planning_model_id == E3646A_MODEL_ID and (request.runtime.dry_run or request.runtime.simulate):
-        _validate_e3646a_planned_setpoints(request, plan)
+    if request.runtime.dry_run or request.runtime.simulate:
+        _validate_planned_setpoints(request, plan)
 
     if request.parameters.get("lint", False):
         return {
@@ -424,10 +427,11 @@ def execute_sequence(
     completed_step_executions = 0
     failed_step: dict[str, Any] | None = None
     stopped = False
-    safe_off_attempted = False
-    cleanup_errors: list[dict[str, Any]] = []
+    cleanup: dict[str, Any] = {"safe_off_attempted": False, "errors": []}
     idn_raw: str | None = None
     completed_loops = 0
+    outcome: dict[str, Any] | None = None
+    opened = False
     try:
         with opener(
             request.runtime.resource,
@@ -437,6 +441,7 @@ def execute_sequence(
             serial_remote=request.runtime.serial_remote,
             serial_local_on_close=request.runtime.serial_local_on_close,
         ) as instrument:
+            opened = True
             if request.runtime.log_scpi and scpi_logger is not None:
                 instrument = ScpiLoggingSession(str(request.runtime.resource), instrument, scpi_logger)
             idn_raw = instrument.query(IDN_QUERY)
@@ -482,7 +487,7 @@ def execute_sequence(
                             },
                             reporter=cleanup_reporter,
                         )
-                    except (VisaConnectionError, ValueError, SafetyValidationError, CoreValidationError, CoreExecutionError) as exc:
+                    except (VisaConnectionError, ValueError, SafetyValidationError, CoreValidationError, CoreExecutionError, CoreIoError) as exc:
                         failed_step = {
                             "loop_index": loop_index,
                             "index": step["index"],
@@ -490,6 +495,12 @@ def execute_sequence(
                             "code": "step_failed",
                             "message": str(exc),
                         }
+                        if isinstance(exc, CoreIoError):
+                            cleanup["skipped_reason"] = "Communication lost during step. No further commands sent."
+                        if isinstance(exc, (CoreIoError, CoreExecutionError)) and exc.data:
+                            failed_step["partial_result"] = exc.data
+                            if step["action"] == "cycle-output" and exc.data.get("original_reason") == "user_cancelled":
+                                failed_step["code"] = "interrupted"
                         if isinstance(exc, CoreExecutionError) and exc.trigger is not None:
                             failed_step["trigger"] = exc.trigger
                         break
@@ -520,34 +531,48 @@ def execute_sequence(
                         },
                         reporter=cleanup_reporter,
                     )
-            if failed_step is not None:
+            if failed_step is not None and "skipped_reason" not in cleanup:
                 cleanup = sequence_cleanup_safe_off(power_supply)
-                safe_off_attempted = cleanup["safe_off_attempted"]
-                cleanup_errors = cleanup["errors"]
-    except VisaConnectionError as exc:
-        raise CoreIoError(f"sequence failed: {exc}", opened=False) from exc
-
-    status = "stopped" if stopped else ("failed" if failed_step is not None else "completed")
-    return {
-        "sequence_version": plan["version"],
-        "resource": request.runtime.resource,
-        "resource_alias": request.runtime.resource_alias,
-        "idn": idn_raw,
-        "plan": plan,
-        "status": status,
-        "results": results.retained(),
-        **results.metadata("results"),
-        "execution_units": plan["execution_units"],
-        "progress": progress.snapshot(),
-        "step_count": len(plan["steps"]),
-        "completed_steps": completed_steps,
-        "loop_count": plan["loop_count"],
-        "completed_loops": completed_loops,
-        "completed_step_executions": completed_step_executions,
-        "failed_step": failed_step,
-        "stopped": stopped,
-        "cleanup": {"safe_off_attempted": safe_off_attempted, "errors": cleanup_errors},
-    }
+            status = "stopped" if stopped else ("failed" if failed_step is not None else "completed")
+            outcome = {
+                "sequence_version": plan["version"],
+                "resource": request.runtime.resource,
+                "resource_alias": request.runtime.resource_alias,
+                "idn": idn_raw,
+                "plan": plan,
+                "status": status,
+                "results": results.retained(),
+                **results.metadata("results"),
+                "execution_units": plan["execution_units"],
+                "progress": progress.snapshot(),
+                "step_count": len(plan["steps"]),
+                "completed_steps": completed_steps,
+                "loop_count": plan["loop_count"],
+                "completed_loops": completed_loops,
+                "completed_step_executions": completed_step_executions,
+                "failed_step": failed_step,
+                "stopped": stopped,
+                "cleanup": cleanup,
+            }
+            if failed_step and failed_step["code"] == "interrupted":
+                # Cycle already attempted OFF. Preserve its failure without repeating I/O.
+                failure = StopCleanupResult("output_off", "failed", failed_step["message"])
+                if cleanup_reporter is not None:
+                    cleanup_reporter(failure)
+                error = StopCleanupError(failure.message, results=(failure.to_dict(),))
+                error.data["partial_result"] = outcome
+                raise error
+    except (VisaConnectionError, OSError, CoreIoError) as exc:
+        if outcome is None:
+            if isinstance(exc, CoreIoError):
+                raise
+            raise CoreIoError(f"sequence failed: {exc}", opened=opened) from exc
+        outcome["status"] = "failed"
+        reason = f"{failed_step['message']}; " if failed_step else ""
+        raise CoreIoError(
+            f"{reason}sequence session close failed: {exc}", opened=True, data=outcome,
+        ) from exc
+    return outcome
 
 
 class ScpiLoggingSession:
@@ -638,15 +663,9 @@ def execute_sequence_step(
             leave_configured=parameters.get("leave_trigger_configured", False),
         )
         return {"index": step["index"], "action": action, "channel": channel, "trigger": trigger}
-    if action == "safe-off":
+    if action in {"safe-off", "output-off"}:
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
-        for selected_channel in sequence_channels(channel, power_supply.capabilities.channels):
-            power_supply.output_off(channel=selected_channel)
-        return {"index": step["index"], "action": action, "channel": channel}
-    if action == "output-off":
-        channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
-        for selected_channel in sequence_channels(channel, power_supply.capabilities.channels):
-            power_supply.output_off(channel=selected_channel)
+        _close_outputs(power_supply, sequence_channels(channel, power_supply.capabilities.channels))
         return {"index": step["index"], "action": action, "channel": channel}
     if action == "output-on":
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
@@ -658,21 +677,10 @@ def execute_sequence_step(
     if action == "cycle-output":
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
         channels = sequence_channels(channel, power_supply.capabilities.channels)
-        enabled_channels: list[int] = []
-        try:
-            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
-            for selected_channel in channels:
-                raise_if_cancelled(stop_requested)
-                power_supply.output_on(channel=selected_channel)
-                enabled_channels.append(selected_channel)
-            interruptible_sleep(
-                parameters.get("duration_ms", 500) / 1000,
-                sleep=sleep,
-                stop_requested=stop_requested,
-            )
-        finally:
-            for selected_channel in enabled_channels:
-                power_supply.output_off(channel=selected_channel)
+        _cycle_outputs(
+            request, power_supply, channels, duration_ms=parameters.get("duration_ms", 500),
+            sleep=sleep, stop_requested=stop_requested,
+        )
         return {"index": step["index"], "action": action, "channel": channel, "duration_ms": parameters.get("duration_ms", 500)}
     if action in {"set", "apply"}:
         channel = sequence_channel(parameters.get("channel", 1), allow_all=(action == "apply"))
@@ -705,6 +713,8 @@ def sequence_cleanup_safe_off(power_supply: Any) -> dict[str, Any]:
             power_supply.output_off(channel=channel)
         except Exception as exc:
             errors.append({"channel": channel, "message": str(exc)})
+            if isinstance(exc, (VisaConnectionError, OSError, CoreIoError)):
+                break
     return {"safe_off_attempted": attempted, "errors": errors}
 
 
@@ -721,7 +731,7 @@ def _preflight_sequence(request: SequenceRequest, power_supply: Any, plan: dict[
                 try:
                     validate_channel(
                         channel,
-                        _safety_limits_for_channel(
+                        request_safety_limits(
                             request,
                             model=model,
                             channel=channel,
@@ -740,6 +750,7 @@ def _preflight_sequence(request: SequenceRequest, power_supply: Any, plan: dict[
             "voltage": power_supply.programmed_voltage(channel=channel),
             "current": power_supply.programmed_current(channel=channel),
         }
+    initial = state.copy()
     for step in plan["steps"]:
         action = step["action"]
         parameters = step["parameters"]
@@ -754,6 +765,35 @@ def _preflight_sequence(request: SequenceRequest, power_supply: Any, plan: dict[
                 values = state[channel]
                 _validate_sequence_effective(request, power_supply, model, channel, values)
 
+    if not enable_channels or request.runtime.simulate or request.runtime.confirm or not request.runtime.safety_config:
+        return
+    global_output = isinstance(power_supply, E3646APowerSupply)
+    targets = power_supply.capabilities.channels if global_output else enable_channels
+    limits = {ch: request_safety_limits(request, model=model, channel=ch) for ch in targets}
+    if not any(limit and (limit.confirm_above_voltage is not None or limit.confirm_above_current is not None)
+               for limit in limits.values()):
+        return
+    # Reuse initial readings. Only a global ON can energize unselected outputs.
+    for ch in targets:
+        if ch not in initial:
+            initial[ch] = {"voltage": power_supply.programmed_voltage(channel=ch),
+                           "current": power_supply.programmed_current(channel=ch)}
+    # Absolute assignments make every subsequent loop start like the second.
+    for _ in range(min(2, plan["loop_count"])):
+        for step in plan["steps"]:
+            action, params = step["action"], step["parameters"]
+            if action not in {"set", "apply", "output-on", "cycle-output"}:
+                continue
+            selected = sequence_channel(params.get("channel", 1), allow_all=action != "set")
+            for ch in sequence_channels(selected, power_supply.capabilities.channels):
+                if action in {"set", "apply"}:
+                    initial[ch] = params
+                if action == "set" or (action == "apply" and params.get("no_output", False)):
+                    continue
+                for target in targets if global_output else (ch,):
+                    values = initial[target]
+                    _require_setpoint_confirmation(request, values["voltage"], values["current"], limits[target])
+
 
 def _validate_sequence_effective(
     request: SequenceRequest,
@@ -765,7 +805,7 @@ def _validate_sequence_effective(
     if isinstance(power_supply, E3646APowerSupply):
         _validate_e3646a_setpoint(request, power_supply, channel, **values)
         return
-    limits = _safety_limits_for_channel(request, model=model, channel=channel)
+    limits = request_safety_limits(request, model=model, channel=channel)
     try:
         validate_effective_setpoint(
             model=model,
@@ -779,8 +819,10 @@ def _validate_sequence_effective(
         raise CoreValidationError(str(exc)) from exc
 
 
-def _validate_e3646a_planned_setpoints(request: SequenceRequest, plan: dict[str, Any]) -> None:
-    ratings = E3646A_ELECTRICAL_RATINGS
+def _validate_planned_setpoints(request: SequenceRequest, plan: dict[str, Any]) -> None:
+    ratings = ratings_for_model_id(request.runtime.planning_model_id)
+    if ratings is None:
+        return
     for step in plan["steps"]:
         action = step["action"]
         if action not in {"set", "apply"}:
@@ -793,24 +835,12 @@ def _validate_e3646a_planned_setpoints(request: SequenceRequest, plan: dict[str,
                     model=ratings.model,
                     channel=channel,
                     electrical_ratings=ratings,
-                    safety_limits=_safety_limits_for_channel(request, model=ratings.model, channel=channel),
+                    safety_limits=request_safety_limits(request, model=ratings.model, channel=channel),
                     voltage=parameters["voltage"],
                     current=parameters["current"],
                 )
             except SafetyValidationError as exc:
                 raise CoreValidationError(f"sequence step {step['index']}: {exc}") from exc
-
-
-def _safety_limits_for_channel(request: SequenceRequest, *, model: str | None, channel: int) -> SafetyLimits | None:
-    if request.runtime.safety_config is None:
-        return None
-    return resolve_safety_config(
-        request.runtime.safety_config,
-        resource=None if request.runtime.resource_alias else request.runtime.resource,
-        resource_alias=request.runtime.resource_alias,
-        model=model,
-        channel=channel,
-    ).limits
 
 
 def _model_from_idn(idn: str) -> str | None:

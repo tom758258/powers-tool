@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 from powers_tool_core.connection import open_resource, serial_open_kwargs
 from powers_tool_core.core import CoreIoError, CoreValidationError, OperationRequest, UnsupportedChannelError
@@ -114,8 +115,7 @@ def _run_measure(
     channel = request.parameters.get("channel", 1)
     resource = _require_resource(request)
     if channel == 1 and not request.runtime.simulate and resource_interface(resource) != "ASRL":
-        instrument, idn = _open_power_supply(request, opener=opener, scpi_logger=scpi_logger)
-        with instrument:
+        with open_identified_session(request, opener=opener, scpi_logger=scpi_logger) as (instrument, idn):
             enforce_live_support_for_idn(request, idn)
             measurements = {
                 "voltage": _parse_float(instrument.session.query("MEAS:VOLT?"), "voltage"),
@@ -126,8 +126,7 @@ def _run_measure(
             "channel": channel,
             "measurements": measurements,
         }
-    instrument, idn = _open_power_supply(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with open_identified_session(request, opener=opener, scpi_logger=scpi_logger) as (instrument, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
         power_supply = create_power_supply(instrument.session, idn)
@@ -160,8 +159,7 @@ def _run_identify(
     scpi_logger: Callable[[str, str, str], None] | None,
 ) -> dict[str, Any]:
     resource = _require_resource(request)
-    instrument, idn = _open_power_supply(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with open_identified_session(request, opener=opener, scpi_logger=scpi_logger) as (instrument, idn):
         session = instrument.session
         idn_info = parse_idn(idn)
         data = {
@@ -217,40 +215,22 @@ class _ManagedSession:
         self.context.__exit__(exc_type, exc, tb)
 
 
-def _open_power_supply(
+@contextmanager
+def open_identified_session(
     request: OperationRequest,
     *,
     opener: Callable[..., Any],
     scpi_logger: Callable[[str, str, str], None] | None,
-) -> tuple[_ManagedSession, str]:
-    resource = _require_resource(request)
-    manager = SimulatedResourceManager() if request.runtime.simulate else None
-    opened = False
-    try:
-        context = opener(
-            resource,
-            manager,
-            backend=request.runtime.backend,
-            timeout_ms=request.runtime.timeout_ms,
-            **serial_open_kwargs(
-                serial_options=request.runtime.serial_options,
-                serial_remote=request.runtime.serial_remote,
-                serial_local_on_close=request.runtime.serial_local_on_close,
-            ),
-        )
-        instrument = context.__enter__()
-        opened = True
-        session = (
-            ScpiLoggingSession(resource, instrument, scpi_logger)
-            if request.runtime.log_scpi and scpi_logger is not None
-            else instrument
-        )
-        idn = session.query(IDN_QUERY)
-        return _ManagedSession(context, session), idn
-    except VisaConnectionError as exc:
-        raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
-    except (ValueError, TypeError) as exc:
-        raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
+    use_serial_options: bool = True,
+) -> Iterator[tuple[_ManagedSession, str]]:
+    with _open_session(
+        request, opener=opener, scpi_logger=scpi_logger, use_serial_options=use_serial_options,
+    ) as instrument:
+        try:
+            idn = instrument.session.query(IDN_QUERY)
+        except (VisaConnectionError, OSError, ValueError, TypeError) as exc:
+            raise CoreIoError(f"{request.command} failed: {exc}", opened=True) from exc
+        yield instrument, idn
 
 
 def _open_session(
@@ -258,6 +238,7 @@ def _open_session(
     *,
     opener: Callable[..., Any],
     scpi_logger: Callable[[str, str, str], None] | None,
+    use_serial_options: bool = True,
 ) -> _ManagedSession:
     resource = _require_resource(request)
     manager = SimulatedResourceManager() if request.runtime.simulate else None
@@ -268,11 +249,11 @@ def _open_session(
             manager,
             backend=request.runtime.backend,
             timeout_ms=request.runtime.timeout_ms,
-            **serial_open_kwargs(
+            **(serial_open_kwargs(
                 serial_options=request.runtime.serial_options,
                 serial_remote=request.runtime.serial_remote,
                 serial_local_on_close=request.runtime.serial_local_on_close,
-            ),
+            ) if use_serial_options else {}),
         )
         instrument = context.__enter__()
         opened = True

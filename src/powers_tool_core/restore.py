@@ -17,7 +17,6 @@ from powers_tool_core.drivers.e36312a import E36312APowerSupply
 from powers_tool_core.drivers.psm2010 import (
     PSM2010PowerSupply,
     _compatible_programming_ranges,
-    _validate_psm2010_ovp_level,
 )
 from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.factory import create_power_supply
@@ -27,8 +26,10 @@ from powers_tool_core.model_resolution import resolve_no_hardware_runtime
 from powers_tool_core.live_support import enforce_live_support_for_idn
 from powers_tool_core.operations import IDN_QUERY, ScpiLoggingSession
 from powers_tool_core.parameter_constraints import strict_boolean_parameter, strict_channel_parameter
+from powers_tool_core.protection import validate_ovp, validate_protection_limits
+from powers_tool_core.electrical_ratings import ratings_for_model_id
 from powers_tool_core.safety import SafetyValidationError
-from powers_tool_core.setpoint_limits import validate_effective_setpoint
+from powers_tool_core.setpoint_limits import request_safety_limits, validate_effective_setpoint
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.snapshot import SNAPSHOT_KIND, SNAPSHOT_SCHEMA_VERSION
 from powers_tool_core.command_contract import validate_and_normalize_request
@@ -244,6 +245,32 @@ def prepare_restore_request(
             ),
         )
         request = replace(request, runtime=resolve_no_hardware_runtime(request.runtime))
+    if not request.runtime.dry_run and not request.runtime.safety_config:
+        # Execution checks the identified instrument's ratings before the first write.
+        return request, snapshot
+    selected = _restore_channels(request, snapshot)
+    ratings = ratings_for_model_id(snapshot_model_id)
+    if ratings is None:
+        raise CoreValidationError(f"missing electrical ratings for {snapshot_model_id}")
+    for record in snapshot["readback"]:
+        channel = record["channel"]
+        if channel not in selected:
+            continue
+        try:
+            validate_effective_setpoint(
+                model=ratings.model, channel=channel, electrical_ratings=ratings,
+                safety_limits=request_safety_limits(request, model=ratings.model, channel=channel),
+                voltage=float(record["setpoints"]["voltage"]),
+                current=float(record["setpoints"]["current"]),
+            )
+        except SafetyValidationError as exc:
+            raise CoreValidationError(str(exc)) from exc
+    if request.runtime.safety_config:
+        for record in snapshot["protection_settings"]:
+            channel = record["channel"]
+            voltage = record["protection"].get("ovp_voltage")
+            if channel in selected and voltage is not None:
+                validate_protection_limits(request, snapshot_model_id, (channel,), voltage)
     return request, snapshot
 
 
@@ -369,7 +396,7 @@ def validate_snapshot_document(document: dict[str, Any]) -> dict[str, Any]:
     protection = _validate_protection_records(
         document.get("protection_settings"),
         supported_channels,
-        psm2010=identity.model_id == "gw-instek-psm-2010",
+        model_id=identity.model_id,
     )
     output_ranges: dict[int, dict[str, Any]] = {}
     if identity.model_id == "gw-instek-psm-2010":
@@ -677,8 +704,9 @@ def _validate_protection_records(
     records: Any,
     supported_channels: tuple[int, ...],
     *,
-    psm2010: bool,
+    model_id: str,
 ) -> dict[int, dict[str, Any]]:
+    psm2010 = model_id == capabilities.PSM2010_MODEL_ID
     by_channel = _validated_channel_records(
         records,
         "protection_settings",
@@ -698,11 +726,7 @@ def _validate_protection_records(
                 ovp_voltage,
                 "snapshot protection_settings[].protection.ovp_voltage",
             )
-            if psm2010:
-                try:
-                    _validate_psm2010_ovp_level(float(ovp_voltage))
-                except SafetyValidationError as exc:
-                    raise CoreValidationError(str(exc)) from exc
+            validate_ovp(model_id, record["channel"], float(ovp_voltage))
         ocp_enabled = protection.get("ocp_enabled")
         if ocp_enabled is not None and type(ocp_enabled) is not bool:
             raise CoreValidationError("snapshot ocp_enabled must be a boolean or null")

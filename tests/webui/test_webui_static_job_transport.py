@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from _webui_shared import read_static_javascript, read_static_texts, run_webui_module_assertions
+from _webui_shared import read_static_javascript, read_static_texts, run_frontend_javascript_assertions, run_webui_module_assertions
 
 
 def test_job_transport_module_preserves_post_and_sse_binding_contract() -> None:
@@ -73,7 +73,7 @@ resolveDetail({ command: "list-resources", runtime: { backend: null }, status: "
 await completed;
 await sources[0].listeners.failed({ data: JSON.stringify({ type: "failed", data: { error: "old" } }) });
 strictAssert.deepEqual(effects, beforeSwitch);
-strictAssert.deepEqual(history, [{ id: "old-scan", status: "finished" }, { id: "old-scan", status: "failed" }]);
+strictAssert.deepEqual(history, [{ id: "old-scan", status: "finished" }]);
 """,
         ("jobs.js",),
     )
@@ -196,4 +196,93 @@ strictAssert.deepEqual(actions.at(-1), ["fresh-runtime", "finished"]);
 strictAssert.equal(state.noHardwareJobsPending, 0);
 """,
         ("jobs.js",),
+    )
+
+
+def test_workflow_storage_keeps_only_identifiers_and_tolerates_disabled_storage():
+    run_webui_module_assertions(
+        r"""
+const { savedWorkflow, saveWorkflow } = globalThis.webuiJobTransport;
+let value = null;
+globalThis.sessionStorage = {
+  getItem: () => value,
+  setItem: (_, data) => { value = data; },
+  removeItem: () => { value = null; }
+};
+let navigation = "reload";
+globalThis.performance = { getEntriesByType: () => [{ type: navigation }] };
+const ids = { runtimeId: "runtime", jobId: "job" };
+saveWorkflow({ ...ids, runtime: { confirm: true, resource: "fake" }, parameters: { voltage: 1 } });
+strictAssert.deepEqual(JSON.parse(value), ids);
+strictAssert.deepEqual(savedWorkflow(), ids);
+navigation = "navigate";
+strictAssert.equal(savedWorkflow(), null);
+navigation = "reload";
+strictAssert.equal(savedWorkflow(), null);
+strictAssert.equal(value, null);
+Object.defineProperty(globalThis, "sessionStorage", { get() { throw Error("disabled"); } });
+saveWorkflow(ids);
+strictAssert.equal(savedWorkflow(), null);
+""",
+        ("jobs.js",),
+    )
+
+
+def test_workflow_recovery_keeps_identifiers_on_temporary_failure_only():
+    run_frontend_javascript_assertions(
+        r"""
+const check = require("node:assert/strict");
+const ids = { runtimeId: "server", jobId: "mine" };
+state.runtimeId = ids.runtimeId;
+let stored = JSON.stringify(ids);
+globalThis.sessionStorage = { removeItem() { stored = null; } };
+const deadline = AbortSignal.timeout(10000);
+setTimeout = callback => callback();
+refreshHealth = async signal => { check.equal(signal, deadline); };
+renderCommands = updateWorkflowRunButton = addHistory = updateJobResult = () => {};
+let status = 503;
+let requests = [];
+globalThis.fetch = async (url, options) => {
+  requests.push([url, options.method || "GET", options.signal]);
+  return { ok: false, status, json: async () => ({ detail: "unavailable" }) };
+};
+(async () => {
+  await restoreWorkflow(ids, deadline);
+  check.equal(state.workflowControl.phase, "unknown");
+  check.equal(stored, JSON.stringify(ids));
+  check.ok(requests.length > 1 && requests.length <= 3);
+  for (const request of requests) check.deepEqual(request, ["/api/jobs/mine", "GET", deadline]);
+  status = 404;
+  requests = [];
+  await restoreWorkflow(ids, deadline);
+  check.equal(stored, null);
+  check.equal(requests.length, 1);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    )
+
+
+def test_rejected_cancel_uses_current_job_status_without_resubmission():
+    run_frontend_javascript_assertions(
+        r"""
+const check = require("node:assert/strict");
+state.runtimeId = "same";
+refreshHealth = async () => ({ serverReady: true });
+renderCommands = updateWorkflowRunButton = updateJobResult = () => {};
+(async () => {
+  for (const [status, phase] of [["started", "active"], ["progress", "active"],
+                                 ["cancel_requested", "stopping"], [null, "unknown"]]) {
+    state.workflowControl = { jobId: "mine", command: "sequence", phase: "active" };
+    const requests = [];
+    webuiApi.fetchJson = async (url, options) => {
+      requests.push(url);
+      if (options.method === "POST" || !status) throw Error("unavailable");
+      return { job_id: "mine", command: "sequence", status };
+    };
+    await stopActiveWorkflow();
+    check.deepEqual(requests, ["/api/jobs/mine/cancel", "/api/jobs/mine"]);
+    check.equal(state.workflowControl.phase, phase);
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
     )
