@@ -703,3 +703,45 @@ def test_cycle_failure_preserves_both_errors_and_stops_on_lost_transport():
     assert "CH2 disable lost" in data["failed_step"]["message"]
     assert session.writes == [f"OUTP ON,(@{i})" for i in (1, 2, 3)] + ["OUTP OFF,(@1)", "OUTP OFF,(@2)"]
     assert session.closed
+
+
+@pytest.mark.parametrize("step_error", ["transport", "local", None])
+def test_sequence_close_failure_preserves_step_and_progress(step_error):
+    from powers_tool_core.core import CoreIoError
+    from powers_tool_core.errors import VisaConnectionError
+
+    class CloseFailure(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if step_error == "local" and command == "OUTP ON,(@3)":
+                raise ValueError("enable rejected")
+            if step_error and command == "OUTP OFF,(@2)":
+                if step_error == "transport":
+                    raise VisaConnectionError("disable lost")
+                raise ValueError("disable rejected")
+
+        def __exit__(self, *args):
+            super().__exit__(*args)
+            raise VisaConnectionError("close lost")
+
+    session = CloseFailure()
+    doc = {"version": 1, "steps": [{"action": "log", "message": "start"},
+                                   {"action": "cycle-output", "channel": "all", "duration_ms": 1}]}
+    with pytest.raises(CoreIoError, match="close lost") as error:
+        run_sequence(request(doc), opener=lambda *args, **kwargs: session)
+    data = error.value.data
+    assert error.value.opened and session.closed
+    assert data["status"] == "failed"
+    assert data["completed_step_executions"] == (1 if step_error else 2)
+    assert data["results"][0]["message"] == "start"
+    if step_error:
+        assert "disable" in data["failed_step"]["message"]
+        assert data["failed_step"]["partial_result"]["output_off_confirmed"] is None
+        if step_error == "transport":
+            assert data["cleanup"]["skipped_reason"]
+            assert session.writes[-1] == "OUTP OFF,(@2)"
+        else:
+            assert "enable rejected" in data["failed_step"]["message"]
+            assert data["cleanup"]["errors"] == [{"channel": 2, "message": "disable rejected"}]
+    else:
+        assert data["failed_step"] is None

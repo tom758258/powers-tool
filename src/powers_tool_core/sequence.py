@@ -428,6 +428,8 @@ def execute_sequence(
     cleanup: dict[str, Any] = {"safe_off_attempted": False, "errors": []}
     idn_raw: str | None = None
     completed_loops = 0
+    outcome: dict[str, Any] | None = None
+    opened = False
     try:
         with opener(
             request.runtime.resource,
@@ -437,6 +439,7 @@ def execute_sequence(
             serial_remote=request.runtime.serial_remote,
             serial_local_on_close=request.runtime.serial_local_on_close,
         ) as instrument:
+            opened = True
             if request.runtime.log_scpi and scpi_logger is not None:
                 instrument = ScpiLoggingSession(str(request.runtime.resource), instrument, scpi_logger)
             idn_raw = instrument.query(IDN_QUERY)
@@ -526,30 +529,38 @@ def execute_sequence(
                     )
             if failed_step is not None and "skipped_reason" not in cleanup:
                 cleanup = sequence_cleanup_safe_off(power_supply)
-    except VisaConnectionError as exc:
-        raise CoreIoError(f"sequence failed: {exc}", opened=False) from exc
-
-    status = "stopped" if stopped else ("failed" if failed_step is not None else "completed")
-    return {
-        "sequence_version": plan["version"],
-        "resource": request.runtime.resource,
-        "resource_alias": request.runtime.resource_alias,
-        "idn": idn_raw,
-        "plan": plan,
-        "status": status,
-        "results": results.retained(),
-        **results.metadata("results"),
-        "execution_units": plan["execution_units"],
-        "progress": progress.snapshot(),
-        "step_count": len(plan["steps"]),
-        "completed_steps": completed_steps,
-        "loop_count": plan["loop_count"],
-        "completed_loops": completed_loops,
-        "completed_step_executions": completed_step_executions,
-        "failed_step": failed_step,
-        "stopped": stopped,
-        "cleanup": cleanup,
-    }
+            status = "stopped" if stopped else ("failed" if failed_step is not None else "completed")
+            outcome = {
+                "sequence_version": plan["version"],
+                "resource": request.runtime.resource,
+                "resource_alias": request.runtime.resource_alias,
+                "idn": idn_raw,
+                "plan": plan,
+                "status": status,
+                "results": results.retained(),
+                **results.metadata("results"),
+                "execution_units": plan["execution_units"],
+                "progress": progress.snapshot(),
+                "step_count": len(plan["steps"]),
+                "completed_steps": completed_steps,
+                "loop_count": plan["loop_count"],
+                "completed_loops": completed_loops,
+                "completed_step_executions": completed_step_executions,
+                "failed_step": failed_step,
+                "stopped": stopped,
+                "cleanup": cleanup,
+            }
+    except (VisaConnectionError, OSError, CoreIoError) as exc:
+        if outcome is None:
+            if isinstance(exc, CoreIoError):
+                raise
+            raise CoreIoError(f"sequence failed: {exc}", opened=opened) from exc
+        outcome["status"] = "failed"
+        reason = f"{failed_step['message']}; " if failed_step else ""
+        raise CoreIoError(
+            f"{reason}sequence session close failed: {exc}", opened=True, data=outcome,
+        ) from exc
+    return outcome
 
 
 class ScpiLoggingSession:
@@ -654,17 +665,10 @@ def execute_sequence_step(
     if action == "cycle-output":
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
         channels = sequence_channels(channel, power_supply.capabilities.channels)
-        with _cycle_outputs(power_supply) as enabled_channels:
-            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
-            for selected_channel in channels:
-                raise_if_cancelled(stop_requested)
-                power_supply.output_on(channel=selected_channel)
-                enabled_channels.append(selected_channel)
-            interruptible_sleep(
-                parameters.get("duration_ms", 500) / 1000,
-                sleep=sleep,
-                stop_requested=stop_requested,
-            )
+        _cycle_outputs(
+            request, power_supply, channels, duration_ms=parameters.get("duration_ms", 500),
+            sleep=sleep, stop_requested=stop_requested,
+        )
         return {"index": step["index"], "action": action, "channel": channel, "duration_ms": parameters.get("duration_ms", 500)}
     if action in {"set", "apply"}:
         channel = sequence_channel(parameters.get("channel", 1), allow_all=(action == "apply"))

@@ -19,9 +19,9 @@ def test_offline_model_capabilities_uses_core_metadata_without_hardware(
     def fail_hardware(*args, **kwargs):
         raise AssertionError("offline model capabilities must not touch hardware")
 
-    monkeypatch.setattr(inspection, "_resource_manager_for_args", fail_hardware)
+    monkeypatch.setattr(cli_runtime, "_resource_manager_for_args", fail_hardware)
     monkeypatch.setattr(inspection, "_list_resources", fail_hardware)
-    monkeypatch.setattr(inspection, "_open_resource", fail_hardware)
+    monkeypatch.setattr(cli_runtime, "open_resource", fail_hardware)
     monkeypatch.setattr(inspection, "_patchable_select_driver", fail_hardware)
 
     assert (
@@ -252,12 +252,44 @@ def test_resource_backed_doctor_is_not_a_live_policy_exemption(monkeypatch, caps
     assert payload["data"]["resource"]["model_id"] == "keysight-e36312a"
 
 
-def test_doctor_open_failure_does_not_claim_hardware_contact(monkeypatch, capsys):
-    def unavailable(*args, **kwargs):
-        raise inspection.VisaConnectionError("unavailable")
+@pytest.mark.parametrize("command", ["doctor", "capabilities"])
+@pytest.mark.parametrize("stage", ["open", "configure", "identify"])
+def test_inspection_contact_matches_visa_access(monkeypatch, capsys, command, stage):
+    from powers_tool_core import connection
 
-    monkeypatch.setattr(inspection, "_list_resources", unavailable)
-    monkeypatch.setattr(inspection, "_open_resource", unavailable)
-    assert cli.main(["doctor", "--json", "--resource", OUTPUT_RESOURCE]) != 0
+    calls = []
+
+    class Manager:
+        def open_resource(self, name):
+            calls.append("open")
+            if stage == "open":
+                raise OSError("unavailable")
+            return self
+
+        @property
+        def timeout(self):
+            return 1000
+
+        @timeout.setter
+        def timeout(self, value):
+            calls.append("configure")
+            if stage == "configure":
+                raise OSError("configuration failed")
+
+        def query(self, text):
+            calls.append(text)
+            raise OSError("query failed")
+
+        def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(inspection, "_list_resources", lambda *a, **kw: ())
+    monkeypatch.setattr(connection, "create_resource_manager", lambda backend: Manager())
+    assert cli.main([command, "--json", "--resource", OUTPUT_RESOURCE]) == 1
     payload = json.loads(capsys.readouterr().out)
-    assert payload["execution"]["hardware_touched"] is False
+    assert payload["execution"]["hardware_touched"] is (stage != "open")
+    assert calls == {
+        "open": ["open"],
+        "configure": ["open", "configure", "close"],
+        "identify": ["open", "configure", "*IDN?", "close"],
+    }[stage]

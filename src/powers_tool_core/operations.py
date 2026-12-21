@@ -438,6 +438,7 @@ def _run_output_write_operation(
     if resource is None:
         raise CoreValidationError("resource is required")
 
+    off_evidence: dict[str, Any] = {}
     try:
         with _output_session(opener(
             resource,
@@ -448,7 +449,7 @@ def _run_output_write_operation(
                 serial_remote=request.runtime.serial_remote,
                 serial_local_on_close=request.runtime.serial_local_on_close,
             ),
-        )) as instrument:
+        ), off_evidence) as instrument:
             opened = True
             session = (
                 ScpiLoggingSession(resource, instrument, scpi_logger)
@@ -475,6 +476,7 @@ def _run_output_write_operation(
             return _execute_output_write(
                 request,
                 power_supply,
+                off_evidence=off_evidence,
                 idn=idn,
                 sleep=sleep,
                 stop_requested=stop_requested,
@@ -491,8 +493,8 @@ def _run_output_write_operation(
 
 
 @contextmanager
-def _output_session(context: Any) -> Iterator[Any]:
-    # A session exit failure must not replace an earlier OFF failure and its readbacks.
+def _output_session(context: Any, off_evidence: dict[str, Any]) -> Iterator[Any]:
+    # Preserve verified readbacks even when close is the only failure.
     primary = None
     try:
         with context as instrument:
@@ -502,24 +504,49 @@ def _output_session(context: Any) -> Iterator[Any]:
                 primary = exc
                 raise
     except Exception as close_error:
-        if primary is None or close_error is primary or isinstance(close_error, StopCleanupError):
+        if close_error is primary or isinstance(close_error, StopCleanupError):
             raise
+        if primary is None and not off_evidence:
+            raise
+        reason = f"{primary}; " if primary is not None else ""
         raise CoreIoError(
-            f"{primary}; session close failed: {close_error}", opened=True, data=getattr(primary, "data", None),
+            f"{reason}session close failed: {close_error}", opened=True,
+            data=getattr(primary, "data", None) if primary is not None else off_evidence,
         ) from close_error
 
 
-@contextmanager
-def _cycle_outputs(power_supply: Any) -> Iterator[list[int]]:
+def _cycle_outputs(
+    request: OperationRequest | SequenceRequest,
+    power_supply: Any,
+    channels: Sequence[int],
+    *,
+    duration_ms: float,
+    sleep: Callable[[float], None],
+    stop_requested: StopRequested,
+) -> None:
     enabled: list[int] = []
+    enabling = True
     try:
-        yield enabled
+        _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
+        for channel in channels:
+            raise_if_cancelled(stop_requested)
+            power_supply.output_on(channel=channel)
+            enabled.append(channel)
+        enabling = False
+        interruptible_sleep(duration_ms / 1000, sleep=sleep, stop_requested=stop_requested)
     except BaseException as primary:
+        # A failed ON may have reached the instrument. A local wait failure,
+        # in contrast, does not invalidate the connection used for OFF.
+        if enabling and isinstance(primary, (VisaConnectionError, OSError, CoreIoError)):
+            raise CoreIoError(
+                f"Cycle communication lost: {primary}. Output OFF unconfirmed. Check outputs manually.",
+                opened=True, data={"outputs": [], "output_off_confirmed": None, "instrument_errors": None},
+            ) from primary
         try:
             _close_outputs(power_supply, enabled)
         except (CoreIoError, CoreExecutionError) as cleanup:
             message = f"{primary}; cycle OFF cleanup failed: {cleanup}"
-            if isinstance(cleanup, CoreIoError) or isinstance(primary, (CoreIoError, VisaConnectionError, OSError)):
+            if isinstance(cleanup, CoreIoError):
                 raise CoreIoError(message, opened=True, data=cleanup.data) from cleanup
             raise CoreExecutionError(message, data=cleanup.data) from cleanup
         raise
@@ -575,6 +602,7 @@ def _execute_output_write(
     request: OperationRequest,
     power_supply: Any,
     *,
+    off_evidence: dict[str, Any],
     idn: str,
     sleep: Callable[[float], None],
     stop_requested: StopRequested,
@@ -710,8 +738,8 @@ def _execute_output_write(
             trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
             _attach_trigger_if_present(evidence, trigger)
             errors, _ = power_supply.read_error_queue(20)
+            evidence["instrument_errors"] = errors
             if errors:
-                evidence["instrument_errors"] = errors
                 raise CoreExecutionError(f"{command} completed with instrument errors: {errors}")
         except (VisaConnectionError, OSError) as exc:
             raise CoreIoError(f"{command} failed: {exc}", opened=True, data=evidence) from exc
@@ -722,6 +750,7 @@ def _execute_output_write(
             raise
         except ValueError as exc:
             raise CoreExecutionError(f"{command} failed: {exc}", data=evidence) from exc
+        off_evidence.update(evidence)
         data = _resource_payload(request, idn, channel=channel)
         data["output_enabled"] = False
         if channel == "all":
@@ -739,7 +768,7 @@ def _execute_output_write(
             _attach_trigger_if_present(data, trigger)
             stage = "instrument Error Queue query"
             data["instrument_errors"], _read_count = power_supply.read_error_queue(20)
-        except VisaConnectionError as exc:
+        except (VisaConnectionError, OSError, CoreIoError) as exc:
             raise CoreIoError(f"safe-off {stage} failed: {exc}", opened=True, data=data) from exc
         except CoreValidationError:
             raise
@@ -756,6 +785,7 @@ def _execute_output_write(
                 else "output OFF could not be confirmed"
             )
             raise CoreExecutionError(f"safe-off failed: {reason}", data=data)
+        off_evidence.update(data)
         return _resource_payload(request, idn, channel=channel, **data)
 
     if command == "output-state":
@@ -783,17 +813,10 @@ def _execute_output_write(
             current = power_supply.programmed_current(channel=selected_channel)
             _validate_setpoint_for_request(request, idn, selected_channel, voltage=voltage, current=current)
             _require_confirmation_if_needed(request, voltage, current, selected_channel, idn)
-        with _cycle_outputs(power_supply) as enabled_channels:
-            _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
-            for selected_channel in channels:
-                raise_if_cancelled(stop_requested)
-                power_supply.output_on(channel=selected_channel)
-                enabled_channels.append(selected_channel)
-            interruptible_sleep(
-                p.get("duration_ms", 0) / 1000,
-                sleep=sleep,
-                stop_requested=stop_requested,
-            )
+        _cycle_outputs(
+            request, power_supply, channels, duration_ms=p.get("duration_ms", 0),
+            sleep=sleep, stop_requested=stop_requested,
+        )
         trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
         _raise_on_instrument_errors(power_supply, command)
         data = _resource_payload(request, idn, channel=channel, duration_ms=p.get("duration_ms", 0))

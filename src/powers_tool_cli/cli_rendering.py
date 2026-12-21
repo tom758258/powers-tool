@@ -199,13 +199,15 @@ def format_scpi_plan(
 def format_sequence_summary(data: Mapping[str, Any]) -> tuple[str, ...]:
     resource = data["resource"]
     resource_name = resource if isinstance(resource, str) else resource.get("name")
-    return tuple(
-        [
-            f"Resource: {resource_name}",
-            f"Status: {data['status']}",
-            f"Completed steps: {data['completed_steps']}",
-        ]
-    )
+    lines = [
+        f"Resource: {resource_name}",
+        f"Status: {data['status']}",
+        f"Completed steps: {data['completed_steps']}",
+    ]
+    failed_step = data.get("failed_step")
+    if failed_step and failed_step.get("message"):
+        lines.append(f"Step {failed_step['index']} failed: {failed_step['message']}")
+    return tuple(lines)
 
 
 def format_list_resources(

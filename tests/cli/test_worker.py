@@ -724,9 +724,13 @@ class FakeWorkerLiveSession:
 
 
 @pytest.mark.parametrize("command", ["safe-off", "output-off"])
-@pytest.mark.parametrize("failure", ["queue", "queue-close", "readback-close"])
+@pytest.mark.parametrize("failure", ["queue", "queue-close", "readback-close", "close", "diagnostic-close"])
 def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypatch, command, failure):
+    diagnostic = '-100,"Command error"'
+
     class QueueFailureSession(FakeWorkerLiveSession):
+        pending_error = failure == "diagnostic-close"
+
         def __exit__(self, *args):
             super().__exit__(*args)
             if failure.endswith("close"):
@@ -738,7 +742,12 @@ def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypa
             if command.startswith("OUTP? "):
                 return "0"
             if command == "SYST:ERR?":
-                raise VisaConnectionError("Error Queue unavailable")
+                if failure.startswith("queue"):
+                    raise VisaConnectionError("Error Queue unavailable")
+                if self.pending_error:
+                    self.pending_error = False
+                    return diagnostic
+                return '0,"No error"'
             return super().query(command)
 
     session = QueueFailureSession()
@@ -761,12 +770,16 @@ def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypa
     partial = terminal["error"]["details"]["partial_result"]
     message = terminal["error"]["details"]["domain_error"]["message"]
     read_failed = failure == "readback-close"
-    assert ("readback lost" if read_failed else "Error Queue unavailable") in message
+    if read_failed:
+        assert "readback lost" in message
+    if failure.startswith("queue"):
+        assert "Error Queue unavailable" in message
     assert ("close lost" in message) == failure.endswith("close")
     assert partial["output_off_confirmed"] is (None if read_failed else True)
     channels = (1,) if read_failed else (1, 2, 3)
     assert partial["outputs"] == [{"channel": channel, "enabled": False} for channel in channels]
-    assert partial["instrument_errors"] is None
+    expected = {"close": [], "diagnostic-close": [diagnostic]}.get(failure)
+    assert partial["instrument_errors"] == expected
     assert session.closed
 
 

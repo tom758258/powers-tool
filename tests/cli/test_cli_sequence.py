@@ -150,3 +150,33 @@ def test_sequence_threshold_requires_explicit_confirmation_after_readback(tmp_pa
         if not confirmed:
             assert result["error"]["code"] == "confirmation_required"
             assert not session.writes
+
+
+def test_sequence_cycle_disconnect_reports_failed_without_more_io(monkeypatch, tmp_path, capsys):
+    from powers_tool_core.errors import VisaConnectionError
+
+    class Session(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if command == "OUTP ON,(@3)":
+                raise VisaConnectionError("lost connection")
+
+    session = Session(query_responses={
+        f"{field}? (@{channel})": value
+        for channel in (1, 2, 3) for field, value in (("VOLT", "1"), ("CURR", "0.1"))
+    })
+    monkeypatch.setattr(cli_runtime, "open_resource", lambda *args, **kwargs: session)
+    document = tmp_path / "cycle.json"
+    document.write_text(json.dumps({"version": 1, "steps": [
+        {"action": "cycle-output", "channel": "all", "duration_ms": 1}
+    ]}))
+    assert cli.main(["sequence", "--json", "--file", str(document),
+                     "--resource", "USB0::FAKE::E36312A::INSTR", "--confirm"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["data"]["failed_step"]["code"] == "step_failed"
+    assert "lost connection" in result["data"]["failed_step"]["message"]
+    assert result["data"]["status"] == "failed"
+    assert result["data"]["cleanup"]["skipped_reason"]
+    assert result["data"]["failed_step"]["partial_result"]["output_off_confirmed"] is None
+    assert session.events[-1] == "write:OUTP ON,(@3)"
+    assert session.closed
