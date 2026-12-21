@@ -230,18 +230,43 @@ export function createLiveDataController({ state, isNoHardwareMode, renderBlankL
       stopLivePreviewSnapshot(); updateLiveMonitorButton(false, true);
       const response = await fetchJson("/api/live", { method: "POST", body: JSON.stringify(payload) });
       state.liveJobId = response.job_id; updateLiveMonitorButton(true, false); closeEventSource("liveEvents");
-      state.liveEvents = new EventSource(response.events_url);
-      state.liveEvents.addEventListener("progress", (event) => { if (current()) renderLivePanel(JSON.parse(event.data).data); });
-      state.liveEvents.addEventListener("finished", () => { if (!current()) return; state.liveJobId = null; updateLiveMonitorButton(false, false); setLiveState(t("live_data.status.not_monitoring"), "state-idle", t("live_data.status.monitor_stopped")); closeEventSource("liveEvents"); });
-      state.liveEvents.addEventListener("failed", (event) => { if (!current()) return; const message = JSON.parse(event.data).data?.error || t("live_data.error.monitor_failed"); renderLivePanel({ status: "error", stale: true, message }); state.liveJobId = null; updateLiveMonitorButton(false, false); closeEventSource("liveEvents"); });
+      const source = new EventSource(response.events_url);
+      state.liveEvents = source;
+      const ownsMonitor = () => current() && state.liveEvents === source && state.liveJobId === response.job_id;
+      source.addEventListener("error", (event) => {
+        if (!ownsMonitor() || typeof event.data !== "string") return;
+        const message = JSON.parse(event.data).data?.message;
+        if (message !== "Job not found") return;
+        closeEventSource("liveEvents");
+        state.liveJobId = null;
+        updateLiveMonitorButton(false, false);
+        renderLivePanel({ status: "error", stale: true, message });
+      });
+      source.addEventListener("progress", (event) => { if (ownsMonitor()) renderLivePanel(JSON.parse(event.data).data); });
+      source.addEventListener("finished", () => { if (!ownsMonitor()) return; state.liveJobId = null; updateLiveMonitorButton(false, false); setLiveState(t("live_data.status.not_monitoring"), "state-idle", t("live_data.status.monitor_stopped")); closeEventSource("liveEvents"); });
+      source.addEventListener("failed", (event) => { if (!ownsMonitor()) return; const message = JSON.parse(event.data).data?.error || t("live_data.error.monitor_failed"); renderLivePanel({ status: "error", stale: true, message }); state.liveJobId = null; updateLiveMonitorButton(false, false); closeEventSource("liveEvents"); });
     } catch (error) { if (current()) { renderLivePanel({ status: "error", stale: true, message: error.message || String(error) }); state.liveJobId = null; updateLiveMonitorButton(false, false); } }
     finally { state.liveRequestsPending -= 1; }
   }
   async function toggleLiveMonitor() { if (state.liveJobId || state.liveEvents) await stopLive(); else await startLive(); }
   async function stopLive() {
-    if (!state.liveJobId) return; updateLiveMonitorButton(true, true);
-    try { const jobId = state.liveJobId; await fetchJson(`/api/live/${jobId}/stop`, { method: "POST" }); closeEventSource("liveEvents"); await waitForLiveTerminal(jobId); state.liveJobId = null; updateLiveMonitorButton(false, false); setLiveState(t("live_data.status.not_monitoring"), "state-idle", t("live_data.status.monitor_stopped")); }
-    catch (error) { renderLivePanel({ status: "error", stale: true, message: error.message || String(error) }); updateLiveMonitorButton(true, false); }
+    const jobId = state.liveJobId;
+    if (!jobId) return;
+    updateLiveMonitorButton(true, true);
+    try {
+      await fetchJson(`/api/live/${jobId}/stop`, { method: "POST" });
+      if (state.liveJobId !== jobId) return;
+      closeEventSource("liveEvents");
+      await waitForLiveTerminal(jobId);
+      if (state.liveJobId !== jobId) return;
+      state.liveJobId = null;
+      updateLiveMonitorButton(false, false);
+      setLiveState(t("live_data.status.not_monitoring"), "state-idle", t("live_data.status.monitor_stopped"));
+    } catch (error) {
+      if (state.liveJobId !== jobId) return;
+      renderLivePanel({ status: "error", stale: true, message: error.message || String(error) });
+      updateLiveMonitorButton(true, false);
+    }
   }
   async function startLivePreviewSnapshot(healthState, resource = null) {
     if (isNoHardwareMode() || state.executionModeTransition) return;

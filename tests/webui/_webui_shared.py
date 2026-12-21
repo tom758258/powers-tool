@@ -304,6 +304,7 @@ const sandbox = {{
       console,
       require,
       process,
+      AbortSignal,
       setTimeout,
   clearTimeout,
   setInterval,

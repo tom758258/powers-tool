@@ -220,10 +220,9 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
             ocp_delay_trigger=ocp_delay_trigger,
         )
         channels = _channels(_selected_channel(request), power_supply.capabilities.channels)
-        if p.get("ovp_voltage") is not None:
-            identity = select_driver(idn).physical_identity
-            model_id = identity.model_id if identity else None
-            validate_protection_limits(request, model_id, channels, p["ovp_voltage"])
+        identity = select_driver(idn).physical_identity
+        model_id = identity.model_id if identity else None
+        validate_protection_limits(request, model_id, channels, p.get("ovp_voltage"))
         for channel in channels:
             if p.get("ovp_voltage") is not None:
                 power_supply.set_over_voltage_protection(channel=channel, voltage=p["ovp_voltage"])

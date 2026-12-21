@@ -1061,7 +1061,11 @@ def _core_opener_for_args(args: argparse.Namespace):
     manager = _resource_manager_for_args(args)
 
     args._session_opened = False
-    execution = _execution_for_args(args, hardware_intent=False)
+    _execution_for_args(args, hardware_intent=False)
+
+    def record_contact() -> None:
+        args._session_opened = True
+        _execution_for_args(args, hardware_intent=True)
 
     def opener(
         resource: str,
@@ -1073,19 +1077,22 @@ def _core_opener_for_args(args: argparse.Namespace):
         serial_remote: bool = False,
         serial_local_on_close: bool = False,
     ):
-        session = _open_resource(
-            resource,
-            resource_manager if resource_manager is not None else manager,
-            backend=backend,
-            timeout_ms=timeout_ms,
-            serial_options=serial_options,
-            serial_remote=serial_remote,
-            serial_local_on_close=serial_local_on_close,
-            scpi_logger=_connection_scpi_logger_for_args(args),
-        )
-
-        args._session_opened = True
-        execution["hardware_touched"] = not (getattr(args, "simulate", False) or getattr(args, "dry_run", False))
+        try:
+            session = _open_resource(
+                resource,
+                resource_manager if resource_manager is not None else manager,
+                backend=backend,
+                timeout_ms=timeout_ms,
+                serial_options=serial_options,
+                serial_remote=serial_remote,
+                serial_local_on_close=serial_local_on_close,
+                scpi_logger=_connection_scpi_logger_for_args(args),
+            )
+        except VisaConnectionError as exc:
+            if exc.resource_opened:
+                record_contact()
+            raise
+        record_contact()
         return session
 
     return opener

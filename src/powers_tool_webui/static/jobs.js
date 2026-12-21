@@ -78,17 +78,17 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     return lostJobs;
   }
 
-  function recoverNoHardwareJob(jobId) {
+  function recoverNoHardwareJob(jobId, job = null) {
     const subscription = noHardwareJobs.get(jobId);
     if (!subscription) return null;
-    return recoverSubscription(jobId, subscription);
+    return recoverSubscription(jobId, subscription, job);
   }
 
-  async function recoverSubscription(jobId, subscription) {
-    if (subscription.terminal || subscription.recovering) return true;
+  async function recoverSubscription(jobId, subscription, recoveredJob) {
+    if (subscription.terminal || (subscription.recovering && !recoveredJob)) return true;
     subscription.recovering = true;
     try {
-      const job = await fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+      const job = recoveredJob || await fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
       if (subscription.terminal || noHardwareJobs.get(jobId) !== subscription
         || subscription.generation !== state.backendGeneration) return true;
       if (terminalTypes.includes(job.status)) {
@@ -155,9 +155,10 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     updateHistory(jobId, event.type);
     if (state.workflowControl.jobId === jobId) {
       if (event.type === "cancel_requested") { setWorkflowControl("stopping", { jobId, command: state.workflowControl.command }); updateJobResult(jobId, "cancel_requested", { key: "job.summary.waiting_cleanup" }); }
-      else if (["started", "progress"].includes(event.type) && state.workflowControl.phase !== "stopping") setWorkflowControl("active", { jobId, command: state.workflowControl.command });
+      else if (["started", "progress"].includes(event.type) && !["stopping", "unknown"].includes(state.workflowControl.phase)) setWorkflowControl("active", { jobId, command: state.workflowControl.command });
     }
-    if (typeof event.data?.message === "string" && ["accepted", "progress"].includes(event.type)) {
+    if (!(state.workflowControl.jobId === jobId && state.workflowControl.phase === "unknown")
+      && typeof event.data?.message === "string" && ["accepted", "progress"].includes(event.type)) {
       updateJobResult(jobId, event.type, event.data.message);
     }
     if (["accepted", "started", "progress"].includes(event.type)) {

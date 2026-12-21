@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from powers_tool_core.command_runner import run_core_command
 from powers_tool_core.connection import SerialOptions, open_resource
+from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.core import (
     CommandCancelled,
     ConfirmationRequiredError,
@@ -179,10 +180,10 @@ def job_runner(state: WorkerState) -> None:
                 state.job_cancel_event.clear()
                 terminal_event = state.pending_terminal_event
                 state.pending_terminal_event = None
-
-            if terminal_event is not None:
-                emit_event(state.config, terminal_event[0], terminal_event[1])
-            with state.lock:
+                # Publish the terminal and readiness atomically to HTTP readers.
+                # The reentrant condition also lets stdout failure set error first.
+                if terminal_event is not None:
+                    emit_event(state.config, terminal_event[0], terminal_event[1])
                 if state.status == "busy":
                     state.status = "ready"
                 should_shutdown = state.shutdown_flag
@@ -269,7 +270,11 @@ def _run_job_impl(state: WorkerState, job: dict[str, Any]) -> None:
 
     def opener(*args: Any, **kwargs: Any) -> Any:
         nonlocal opened
-        session = open_session(*args, **kwargs)
+        try:
+            session = open_session(*args, **kwargs)
+        except VisaConnectionError as exc:
+            opened = opened or exc.resource_opened
+            raise
         opened = True
         return session
 

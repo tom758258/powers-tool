@@ -24,7 +24,7 @@ from powers_tool_core.model_resolution import (
 )
 from powers_tool_core.live_support import enforce_live_support_for_idn
 from powers_tool_core.operations import (
-    _close_outputs, _require_setpoint_confirmation, _validate_e3646a_setpoint, _validate_global_output_enable,
+    _close_outputs, _cycle_outputs, _require_setpoint_confirmation, _validate_e3646a_setpoint, _validate_global_output_enable,
 )
 from powers_tool_core.testing.simulator import SimulatedResourceManager
 from powers_tool_core.safety import SafetyConfigError, SafetyLimits, SafetyValidationError, resolve_safety_config, validate_channel, validate_setpoint
@@ -492,8 +492,8 @@ def execute_sequence(
                         }
                         if isinstance(exc, CoreIoError):
                             cleanup["skipped_reason"] = "Communication lost during step. No further commands sent."
-                            if exc.data:
-                                failed_step["partial_result"] = exc.data
+                        if isinstance(exc, (CoreIoError, CoreExecutionError)) and exc.data:
+                            failed_step["partial_result"] = exc.data
                         if isinstance(exc, CoreExecutionError) and exc.trigger is not None:
                             failed_step["trigger"] = exc.trigger
                         break
@@ -654,8 +654,7 @@ def execute_sequence_step(
     if action == "cycle-output":
         channel = sequence_channel(parameters.get("channel", 1), allow_all=True)
         channels = sequence_channels(channel, power_supply.capabilities.channels)
-        enabled_channels: list[int] = []
-        try:
+        with _cycle_outputs(power_supply) as enabled_channels:
             _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
             for selected_channel in channels:
                 raise_if_cancelled(stop_requested)
@@ -666,8 +665,6 @@ def execute_sequence_step(
                 sleep=sleep,
                 stop_requested=stop_requested,
             )
-        finally:
-            _close_outputs(power_supply, enabled_channels)
         return {"index": step["index"], "action": action, "channel": channel, "duration_ms": parameters.get("duration_ms", 500)}
     if action in {"set", "apply"}:
         channel = sequence_channel(parameters.get("channel", 1), allow_all=(action == "apply"))

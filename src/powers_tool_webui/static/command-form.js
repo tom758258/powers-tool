@@ -195,8 +195,9 @@ state.rampDraft ||= Object.fromEntries((PARAMS?.ramp || []).map((param) => [
   param.type === "checkbox" ? Boolean(param.value) : String(param.value ?? "")
 ]));
 
-async function loadCommands() {
-  const payload = await fetchJson("/api/commands");
+async function loadCommands(signal) {
+  const payload = await fetchJson("/api/commands", { signal });
+  signal?.throwIfAborted();
   state.commands = payload.commands || {};
   state.commandSupportByModel = payload.command_support_by_model_id || {};
   state.liveSupportByModel = payload.live_support_by_model_id || {};

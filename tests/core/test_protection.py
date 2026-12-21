@@ -305,3 +305,15 @@ def test_protection_closes_session_on_identification_failure(command):
     with pytest.raises(CoreIoError) as error:
         run_protection(OperationRequest(command, runtime, parameters), opener=lambda *args, **kwargs: session)
     assert error.value.opened and session.closed
+
+
+@pytest.mark.parametrize("setting", [{"ocp": "on"}, {"ocp_delay": 0.1}])
+def test_detected_model_channel_limits_apply_without_ovp(tmp_path, setting):
+    config = tmp_path / "limits.toml"
+    config.write_text("[models.E36312A]\nallowed_channels = [1]\n")
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", confirm=True, safety_config=str(config))
+    session = FakeSession("KEYSIGHT,E36312A,FAKE,1.0", {})
+    with pytest.raises(CoreValidationError, match="channel"):
+        run_protection(OperationRequest("protection-set", runtime, {"channel": 2, **setting}),
+                       opener=lambda *args, **kwargs: session)
+    assert session.queries == ["*IDN?"]

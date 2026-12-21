@@ -251,9 +251,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   const saved = webuiJobTransport.savedWorkflow();
   if (saved) document.body.inert = true;
   try {
-    await refreshHealth();
-    await loadCommands();
-    if (saved) await restoreWorkflow(saved);
+    const signal = saved ? AbortSignal.timeout(10000) : undefined;
+    await refreshHealth(signal);
+    await loadCommands(signal);
+    if (saved) await restoreWorkflow(saved, signal);
+  } catch (error) {
+    if (saved) showUnknownWorkflow(saved.jobId);
+    else renderBlankLivePanel("error", error.message || String(error));
   } finally {
     document.body.inert = false;
   }
@@ -799,42 +803,50 @@ async function stopActiveWorkflow() {
   if (control.phase !== "active" || !control.jobId || !STOPPABLE_WORKFLOWS.has(control.command)) return;
   const jobId = control.jobId;
   setWorkflowControl("stopping", { command: control.command, jobId });
+  const pending = state.workflowControl;
   updateJobResult(jobId, "cancel_requested", { key: "job.summary.waiting_cleanup" });
   try {
     await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, {
       method: "POST",
-      body: "{}"
+      body: "{}",
+      signal: AbortSignal.timeout(4000)
     });
   } catch (error) {
-    await reconcileWorkflowJob(jobId, error);
+    if (state.workflowControl === pending) await reconcileWorkflowJob(jobId, error);
   }
 }
 
-async function restoreWorkflow({ runtimeId, jobId }) {
+function showUnknownWorkflow(jobId) {
+  setWorkflowControl("unknown", { jobId });
+  addHistory(jobId, null, "unknown", jobId);
+  updateJobResult(jobId, "unknown", { key: "job.summary.recovery_unavailable" });
+}
+
+async function restoreWorkflow({ runtimeId, jobId }, signal = AbortSignal.timeout(10000)) {
   if (!runtimeId || typeof jobId !== "string" || !jobId) return webuiJobTransport.saveWorkflow(null);
   let job;
   for (const delay of [0, 300, 900]) {
     if (delay) {
       await new Promise(resolve => setTimeout(resolve, delay));
-      await refreshHealth();
+      signal?.throwIfAborted();
+      const health = await refreshHealth(signal);
+      if (health?.error) continue;
     }
+    signal?.throwIfAborted();
     if (state.runtimeId && state.runtimeId !== runtimeId) return webuiJobTransport.saveWorkflow(null);
     if (!state.runtimeId) continue;
     try {
       job = await webuiApi.fetchJson('/api/jobs/' + encodeURIComponent(jobId), {
-        signal: AbortSignal.timeout(4000)
+        signal
       });
+      signal?.throwIfAborted();
       break;
     } catch (error) {
+      signal?.throwIfAborted();
       if (error.status === 404) return webuiJobTransport.saveWorkflow(null);
     }
   }
-  if (!job) {
-    setWorkflowControl("unknown", { jobId });
-    addHistory(jobId, null, "unknown", jobId);
-    updateJobResult(jobId, "unknown", { key: "job.summary.recovery_unavailable" });
-    return;
-  }
+  if (!job) return showUnknownWorkflow(jobId);
   if (state.runtimeId !== runtimeId || job.job_id !== jobId || !STOPPABLE_WORKFLOWS.has(job.command)
     || job.runtime?.dry_run !== false || typeof job.runtime.simulate !== "boolean") return webuiJobTransport.saveWorkflow(null);
   if (["finished", "failed", "cancelled"].includes(job.status)) {
@@ -902,16 +914,25 @@ function updateWorkflowRunButton() {
 async function reconcileWorkflowJob(jobId, originalError = null) {
   const generation = state.backendGeneration;
   const source = state.events;
+  const pending = state.workflowControl;
   const isCurrent = () => generation === state.backendGeneration
-    && state.workflowControl.jobId === jobId && state.events === source;
+    && state.workflowControl.jobId === jobId && state.events === source
+    && (!originalError || state.workflowControl === pending);
   if (!isCurrent()) return;
   try {
-    const recovery = jobEventController.recoverNoHardwareJob(jobId);
-    if (recovery) {
-      if (!(await recovery) && originalError) throw originalError;
-      return;
+    const signal = AbortSignal.timeout(5000);
+    const runtimeId = state.runtimeId;
+    if (originalError) {
+      const health = await refreshHealth(signal);
+      if (!isCurrent()) return;
+      if (!runtimeId || health.error || runtimeId !== state.runtimeId) throw originalError;
     }
-    const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+    const job = await webuiApi.fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`, { signal });
+    if (!isCurrent()) return;
+    if (originalError && (runtimeId !== state.runtimeId || job.job_id !== jobId
+      || job.command !== state.workflowControl.command)) throw originalError;
+    const recovery = jobEventController.recoverNoHardwareJob(jobId, job);
+    if (recovery && await recovery) return;
     if (!isCurrent()) return;
     if (["finished", "failed", "cancelled"].includes(job.status)) {
       const code = job.error_code ? `  ${job.error_code}` : "";
@@ -925,16 +946,17 @@ async function reconcileWorkflowJob(jobId, originalError = null) {
       setWorkflowControl("stopping", { command: job.command, jobId });
       return;
     }
-  } catch (error) {
-    if (!originalError) originalError = error;
+    if (originalError && ["accepted", "started", "progress"].includes(job.status)) {
+      setWorkflowControl("active", { jobId, command: job.command });
+      updateJobResult(jobId, job.status, originalError.message || String(originalError));
+      return;
+    }
+  } catch {
+    // A stream interruption alone leaves the current Stop control intact.
   }
   if (originalError && isCurrent()) {
-    renderClientResult(
-      state.workflowControl.command || "workflow",
-      "failed",
-      originalError.message || String(originalError),
-      { error: "Cancellation request failed", detail: originalError.message || String(originalError) }
-    );
+    setWorkflowControl("unknown", { jobId });
+    updateJobResult(jobId, "unknown", { key: "job.summary.recovery_unavailable" });
   }
 }
 

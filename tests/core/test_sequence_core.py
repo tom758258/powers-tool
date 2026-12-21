@@ -682,3 +682,24 @@ def test_sequence_confirmation_carries_setpoint_across_loops(tmp_path, voltage, 
             run_sequence(operation, opener=lambda *a, **kw: session)
         assert not session.writes
     assert session.queries.count("VOLT? (@1)") == 1
+
+
+def test_cycle_failure_preserves_both_errors_and_stops_on_lost_transport():
+    from powers_tool_core.errors import VisaConnectionError
+
+    class CycleFailure(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if command == "OUTP ON,(@3)":
+                raise ValueError("CH3 enable failed")
+            if command == "OUTP OFF,(@2)":
+                raise VisaConnectionError("CH2 disable lost")
+
+    session = CycleFailure()
+    doc = {"version": 1, "steps": [{"action": "cycle-output", "channel": "all", "duration_ms": 250}]}
+    data = run_sequence(request(doc), opener=lambda *args, **kwargs: session)
+    assert data["status"] == "failed"
+    assert "CH3 enable failed" in data["failed_step"]["message"]
+    assert "CH2 disable lost" in data["failed_step"]["message"]
+    assert session.writes == [f"OUTP ON,(@{i})" for i in (1, 2, 3)] + ["OUTP OFF,(@1)", "OUTP OFF,(@2)"]
+    assert session.closed

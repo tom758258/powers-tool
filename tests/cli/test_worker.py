@@ -724,9 +724,17 @@ class FakeWorkerLiveSession:
 
 
 @pytest.mark.parametrize("command", ["safe-off", "output-off"])
-def test_worker_off_queue_failure_keeps_confirmed_output_in_partial_result(tmp_path, monkeypatch, command):
+@pytest.mark.parametrize("failure", ["queue", "queue-close", "readback-close"])
+def test_worker_off_failure_keeps_readbacks_in_partial_result(tmp_path, monkeypatch, command, failure):
     class QueueFailureSession(FakeWorkerLiveSession):
+        def __exit__(self, *args):
+            super().__exit__(*args)
+            if failure.endswith("close"):
+                raise VisaConnectionError("close lost")
+
         def query(self, command: str) -> str:
+            if failure == "readback-close" and command == "OUTP? (@2)":
+                raise VisaConnectionError("readback lost")
             if command.startswith("OUTP? "):
                 return "0"
             if command == "SYST:ERR?":
@@ -751,8 +759,13 @@ def test_worker_off_queue_failure_keeps_confirmed_output_in_partial_result(tmp_p
     assert terminal["result"]["execution"]["hardware_touched"] is True
     assert terminal["error"]["details"]["domain_error"]["code"] == "io_failed"
     partial = terminal["error"]["details"]["partial_result"]
-    assert partial["output_off_confirmed"] is True
-    assert partial["outputs"] == [{"channel": channel, "enabled": False} for channel in (1, 2, 3)]
+    message = terminal["error"]["details"]["domain_error"]["message"]
+    read_failed = failure == "readback-close"
+    assert ("readback lost" if read_failed else "Error Queue unavailable") in message
+    assert ("close lost" in message) == failure.endswith("close")
+    assert partial["output_off_confirmed"] is (None if read_failed else True)
+    channels = (1,) if read_failed else (1, 2, 3)
+    assert partial["outputs"] == [{"channel": channel, "enabled": False} for channel in channels]
     assert partial["instrument_errors"] is None
     assert session.closed
 

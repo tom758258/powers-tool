@@ -7,3 +7,5 @@ class PowersToolError(Exception):
 
 class VisaConnectionError(PowersToolError):
     """Raised when VISA discovery, connection, or I/O fails."""
+
+    resource_opened = False

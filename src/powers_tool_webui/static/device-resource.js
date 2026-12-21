@@ -618,10 +618,11 @@ function updateLiveMonitorButton(monitoring, disabled = false) {
   button.classList.toggle("off", !monitoring);
 }
 
-async function refreshHealth() {
+async function refreshHealth(signal) {
   const requestSerial = ++healthRequestSerial;
   try {
-    const health = await fetchJson("/api/health");
+    const health = await fetchJson("/api/health", { signal });
+    signal?.throwIfAborted();
     if (requestSerial < latestHealthResponse) return {
       serverReady: state.health.readiness === "ok",
       deviceIdle: state.health.readiness === "ok" && !state.health.hardwareLocked
@@ -644,6 +645,7 @@ async function refreshHealth() {
     refreshHealthPresentation();
     return { serverReady, deviceIdle };
   } catch (error) {
+    signal?.throwIfAborted();
     if (requestSerial < latestHealthResponse) return {
       serverReady: state.health.readiness === "ok",
       deviceIdle: state.health.readiness === "ok" && !state.health.hardwareLocked

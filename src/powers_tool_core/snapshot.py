@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from powers_tool_core import capabilities
 from powers_tool_core.connection import open_resource
-from powers_tool_core.core import CoreIoError, CoreValidationError, OperationRequest, UnsupportedModelError
+from powers_tool_core.core import CoreValidationError, OperationRequest, UnsupportedModelError
 from powers_tool_core.drivers.e36312a import E36312APowerSupply
 from powers_tool_core.drivers.psm2010 import PSM2010PowerSupply
 from powers_tool_core.errors import VisaConnectionError
@@ -15,10 +15,8 @@ from powers_tool_core.factory import create_power_supply, select_driver
 from powers_tool_core.models import parse_idn
 from powers_tool_core.model_resolution import resolve_no_hardware_runtime
 from powers_tool_core.live_support import enforce_live_support_for_idn
-from powers_tool_core.operations import ScpiLoggingSession
-from powers_tool_core.testing.simulator import SimulatedResourceManager
+from powers_tool_core.instrument_io import open_identified_session
 
-IDN_QUERY = "*IDN?"
 SNAPSHOT_SCHEMA_VERSION = 2
 SNAPSHOT_KIND = "powers-tool-snapshot"
 
@@ -40,8 +38,9 @@ def run_snapshot(
             request.runtime.planning_profile_id,
             mode,
         )
-    instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with open_identified_session(
+        request, opener=opener, scpi_logger=scpi_logger, use_serial_options=False,
+    ) as (instrument, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
         power_supply = create_power_supply(instrument.session, idn)
@@ -135,36 +134,6 @@ def run_snapshot(
                 for channel in channels
             ]
         return snapshot
-
-
-def _open(request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None) -> tuple[Any, str]:
-    if not request.runtime.resource:
-        raise CoreValidationError("resource is required")
-    manager = SimulatedResourceManager() if request.runtime.simulate else None
-    opened = False
-    try:
-        context = opener(request.runtime.resource, manager, backend=request.runtime.backend, timeout_ms=request.runtime.timeout_ms)
-        instrument = context.__enter__()
-        opened = True
-        session = ScpiLoggingSession(request.runtime.resource, instrument, scpi_logger) if request.runtime.log_scpi and scpi_logger is not None else instrument
-        idn = session.query(IDN_QUERY)
-        return _ManagedSession(context, session), idn
-    except VisaConnectionError as exc:
-        raise CoreIoError(f"snapshot failed: {exc}", opened=opened) from exc
-    except (ValueError, TypeError) as exc:
-        raise CoreIoError(f"snapshot failed: {exc}", opened=opened) from exc
-
-
-class _ManagedSession:
-    def __init__(self, context: Any, session: Any) -> None:
-        self.context = context
-        self.session = session
-
-    def __enter__(self) -> "_ManagedSession":
-        return self
-
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        self.context.__exit__(exc_type, exc, tb)
 
 
 def _read_errors(power_supply: Any, max_errors: int) -> tuple[list[str], int]:

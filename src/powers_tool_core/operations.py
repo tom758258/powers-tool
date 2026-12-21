@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import math
 import time
+from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from powers_tool_core import capabilities
 from powers_tool_core.connection import open_resource, serial_open_kwargs
@@ -19,6 +20,7 @@ from powers_tool_core.core import (
     CoreVerificationError,
     OperationRequest,
     SequenceRequest,
+    StopCleanupError,
     UnsupportedChannelError,
     UnsupportedModelError,
 )
@@ -437,7 +439,7 @@ def _run_output_write_operation(
         raise CoreValidationError("resource is required")
 
     try:
-        with opener(
+        with _output_session(opener(
             resource,
             backend=request.runtime.backend,
             timeout_ms=request.runtime.timeout_ms,
@@ -446,7 +448,7 @@ def _run_output_write_operation(
                 serial_remote=request.runtime.serial_remote,
                 serial_local_on_close=request.runtime.serial_local_on_close,
             ),
-        ) as instrument:
+        )) as instrument:
             opened = True
             session = (
                 ScpiLoggingSession(resource, instrument, scpi_logger)
@@ -486,6 +488,43 @@ def _run_output_write_operation(
         raise
     except ValueError as exc:
         raise CoreExecutionError(f"{request.command} failed: {exc}") from exc
+
+
+@contextmanager
+def _output_session(context: Any) -> Iterator[Any]:
+    # A session exit failure must not replace an earlier OFF failure and its readbacks.
+    primary = None
+    try:
+        with context as instrument:
+            try:
+                yield instrument
+            except (CoreIoError, CoreExecutionError, VisaConnectionError, OSError) as exc:
+                primary = exc
+                raise
+    except Exception as close_error:
+        if primary is None or close_error is primary or isinstance(close_error, StopCleanupError):
+            raise
+        raise CoreIoError(
+            f"{primary}; session close failed: {close_error}", opened=True, data=getattr(primary, "data", None),
+        ) from close_error
+
+
+@contextmanager
+def _cycle_outputs(power_supply: Any) -> Iterator[list[int]]:
+    enabled: list[int] = []
+    try:
+        yield enabled
+    except BaseException as primary:
+        try:
+            _close_outputs(power_supply, enabled)
+        except (CoreIoError, CoreExecutionError) as cleanup:
+            message = f"{primary}; cycle OFF cleanup failed: {cleanup}"
+            if isinstance(cleanup, CoreIoError) or isinstance(primary, (CoreIoError, VisaConnectionError, OSError)):
+                raise CoreIoError(message, opened=True, data=cleanup.data) from cleanup
+            raise CoreExecutionError(message, data=cleanup.data) from cleanup
+        raise
+    else:
+        _close_outputs(power_supply, enabled)
 
 
 def _close_outputs(
@@ -744,8 +783,7 @@ def _execute_output_write(
             current = power_supply.programmed_current(channel=selected_channel)
             _validate_setpoint_for_request(request, idn, selected_channel, voltage=voltage, current=current)
             _require_confirmation_if_needed(request, voltage, current, selected_channel, idn)
-        enabled_channels: list[int] = []
-        try:
+        with _cycle_outputs(power_supply) as enabled_channels:
             _validate_global_output_enable(request, power_supply, stop_requested=stop_requested)
             for selected_channel in channels:
                 raise_if_cancelled(stop_requested)
@@ -756,8 +794,6 @@ def _execute_output_write(
                 sleep=sleep,
                 stop_requested=stop_requested,
             )
-        finally:
-            _close_outputs(power_supply, enabled_channels)
         trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
         _raise_on_instrument_errors(power_supply, command)
         data = _resource_payload(request, idn, channel=channel, duration_ms=p.get("duration_ms", 0))
