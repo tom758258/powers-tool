@@ -667,8 +667,22 @@ def _execute_output_write(
         )
         if not verification["passed"]:
             raise CoreVerificationError("write verification failed", verification=verification, data=evidence)
-        trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
-        _raise_on_instrument_errors(power_supply, command)
+        try:
+            trigger = _maybe_run_completion_pulse(request, power_supply, default_channel=channel)
+            _attach_trigger_if_present(evidence, trigger)
+            errors, _ = power_supply.read_error_queue(20)
+            if errors:
+                evidence["instrument_errors"] = errors
+                raise CoreExecutionError(f"{command} completed with instrument errors: {errors}")
+        except (VisaConnectionError, OSError) as exc:
+            raise CoreIoError(f"{command} failed: {exc}", opened=True, data=evidence) from exc
+        except (CoreIoError, CoreExecutionError) as exc:
+            exc.data = {**evidence, **(exc.data or {})}
+            raise
+        except CoreValidationError:
+            raise
+        except ValueError as exc:
+            raise CoreExecutionError(f"{command} failed: {exc}", data=evidence) from exc
         data = _resource_payload(request, idn, channel=channel)
         data["output_enabled"] = False
         if channel == "all":

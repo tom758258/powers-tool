@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from powers_tool_core import capabilities
 from powers_tool_core.connection import open_resource
@@ -68,11 +69,10 @@ def run_protection(
 def _run_status(request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None) -> dict[str, Any]:
     selected = _selected_channel(request)
     _channels(selected, E36312APowerSupply.capabilities.channels)
-    instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with _open(request, opener=opener, scpi_logger=scpi_logger) as (session, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
-        power_supply = create_power_supply(instrument.session, idn)
+        power_supply = create_power_supply(session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         channels = _channels(selected, power_supply.capabilities.channels)
         protection_by_channel = [
@@ -131,11 +131,10 @@ def _run_clear(request: OperationRequest, *, opener: Callable[..., Any], scpi_lo
         }
     if not request.runtime.simulate and not request.runtime.confirm:
         raise ConfirmationRequiredError("clear-protection real execution requires --confirm")
-    instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with _open(request, opener=opener, scpi_logger=scpi_logger) as (session, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
-        power_supply = create_power_supply(instrument.session, idn)
+        power_supply = create_power_supply(session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         channels = _channels(selected, power_supply.capabilities.channels)
         for channel in channels:
@@ -210,11 +209,10 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
         }
     if not request.runtime.simulate and not request.runtime.confirm:
         raise ConfirmationRequiredError("protection-set real execution requires --confirm")
-    instrument, idn = _open(request, opener=opener, scpi_logger=scpi_logger)
-    with instrument:
+    with _open(request, opener=opener, scpi_logger=scpi_logger) as (session, idn):
         if not request.runtime.simulate:
             enforce_live_support_for_idn(request, idn)
-        power_supply = create_power_supply(instrument.session, idn)
+        power_supply = create_power_supply(session, idn)
         _require_supported(power_supply, request.command, parse_idn(idn).model)
         _validate_psm_protection_options(
             isinstance(power_supply, PSM2010PowerSupply),
@@ -253,34 +251,25 @@ def _run_set(request: OperationRequest, *, opener: Callable[..., Any], scpi_logg
     }
 
 
-def _open(request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None) -> tuple[Any, str]:
+@contextmanager
+def _open(
+    request: OperationRequest, *, opener: Callable[..., Any], scpi_logger: Callable[[str, str, str], None] | None,
+) -> Iterator[tuple[Any, str]]:
     if not request.runtime.resource:
         raise CoreValidationError("resource is required")
     manager = SimulatedResourceManager() if request.runtime.simulate else None
     opened = False
-    try:
-        context = opener(request.runtime.resource, manager, backend=request.runtime.backend, timeout_ms=request.runtime.timeout_ms)
-        instrument = context.__enter__()
-        opened = True
-        session = ScpiLoggingSession(request.runtime.resource, instrument, scpi_logger) if request.runtime.log_scpi and scpi_logger is not None else instrument
-        idn = session.query(IDN_QUERY)
-        return _ManagedSession(context, session), idn
-    except VisaConnectionError as exc:
-        raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
-    except (ValueError, TypeError) as exc:
-        raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
-
-
-class _ManagedSession:
-    def __init__(self, context: Any, session: Any) -> None:
-        self.context = context
-        self.session = session
-
-    def __enter__(self) -> "_ManagedSession":
-        return self
-
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        self.context.__exit__(exc_type, exc, tb)
+    with ExitStack() as stack:
+        try:
+            instrument = stack.enter_context(opener(
+                request.runtime.resource, manager, backend=request.runtime.backend, timeout_ms=request.runtime.timeout_ms,
+            ))
+            opened = True
+            session = ScpiLoggingSession(request.runtime.resource, instrument, scpi_logger) if request.runtime.log_scpi and scpi_logger is not None else instrument
+            idn = session.query(IDN_QUERY)
+        except (VisaConnectionError, OSError, ValueError, TypeError) as exc:
+            raise CoreIoError(f"{request.command} failed: {exc}", opened=opened) from exc
+        yield session, idn
 
 
 def _require_supported(power_supply: Any, command: str, model: str | None) -> None:

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from powers_tool_core.core import CoreValidationError, OperationRequest, RuntimeOptions
+from powers_tool_core.core import CoreIoError, CoreValidationError, OperationRequest, RuntimeOptions
+from powers_tool_core.errors import VisaConnectionError
 from powers_tool_core.protection import run_protection
 
 
@@ -282,3 +283,25 @@ def test_user_limit_can_be_stricter_than_ovp_rating(tmp_path):
     runtime = RuntimeOptions(planning_model_id="keysight-e36312a", dry_run=True, safety_config=str(config))
     with pytest.raises(CoreValidationError, match="voltage"):
         run_protection(OperationRequest("protection-set", runtime, {"channel": 1, "ovp_voltage": 6.6}))
+
+
+@pytest.mark.parametrize("command", ["protection-set", "protection-status", "clear-protection"])
+def test_protection_closes_session_on_identification_failure(command):
+    class Session(FakeSession):
+        closed = False
+
+        def query(self, command):
+            assert command == "*IDN?"
+            raise VisaConnectionError("timeout")
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    session = Session("", {})
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", confirm=True)
+    parameters = {"channel": 1}
+    if command == "protection-set":
+        parameters["ovp_voltage"] = 1.0
+    with pytest.raises(CoreIoError) as error:
+        run_protection(OperationRequest(command, runtime, parameters), opener=lambda *args, **kwargs: session)
+    assert error.value.opened and session.closed

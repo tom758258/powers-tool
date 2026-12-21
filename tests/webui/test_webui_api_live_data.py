@@ -558,7 +558,7 @@ def test_live_rejects_invalid_body_before_submission(client, monkeypatch):
     for body in ("", "{", "null", "[]", '{"runtime":null}', '{"runtime":[]}', '{"runtime":{"unknown":1}}'):
         assert client.post("/api/live", content=body).status_code == 400
     runtime = {"resource": "USB0::FAKE::E36312A::INSTR"}
-    for parameters in [None, [], {"extra": 1}, *({"interval_ms": v} for v in (0, -1, 1.5, True, False, None, "1"))]:
+    for parameters in [None, [], {"extra": 1}, *({"interval_ms": v} for v in (0, -1, 1.5, True, False, None, "1", 10**350))]:
         assert client.post("/api/live", json={"runtime": runtime, "parameters": parameters}).status_code == 400
     assert client.post("/api/live", json={"runtime": runtime, "extra": 1}).status_code == 400
 

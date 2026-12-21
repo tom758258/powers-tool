@@ -811,12 +811,29 @@ async function stopActiveWorkflow() {
 }
 
 async function restoreWorkflow({ runtimeId, jobId }) {
-  if (!runtimeId || state.runtimeId !== runtimeId || typeof jobId !== "string" || !jobId) return webuiJobTransport.saveWorkflow(null);
+  if (!runtimeId || typeof jobId !== "string" || !jobId) return webuiJobTransport.saveWorkflow(null);
   let job;
-  try {
-    job = await webuiApi.fetchJson('/api/jobs/' + encodeURIComponent(jobId));
-  } catch {
-    return webuiJobTransport.saveWorkflow(null);
+  for (const delay of [0, 300, 900]) {
+    if (delay) {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      await refreshHealth();
+    }
+    if (state.runtimeId && state.runtimeId !== runtimeId) return webuiJobTransport.saveWorkflow(null);
+    if (!state.runtimeId) continue;
+    try {
+      job = await webuiApi.fetchJson('/api/jobs/' + encodeURIComponent(jobId), {
+        signal: AbortSignal.timeout(4000)
+      });
+      break;
+    } catch (error) {
+      if (error.status === 404) return webuiJobTransport.saveWorkflow(null);
+    }
+  }
+  if (!job) {
+    setWorkflowControl("unknown", { jobId });
+    addHistory(jobId, null, "unknown", jobId);
+    updateJobResult(jobId, "unknown", { key: "job.summary.recovery_unavailable" });
+    return;
   }
   if (state.runtimeId !== runtimeId || job.job_id !== jobId || !STOPPABLE_WORKFLOWS.has(job.command)
     || job.runtime?.dry_run !== false || typeof job.runtime.simulate !== "boolean") return webuiJobTransport.saveWorkflow(null);
@@ -857,7 +874,7 @@ function updateWorkflowRunButton() {
   const { phase, command } = state.workflowControl;
   const activeWorkflow = STOPPABLE_WORKFLOWS.has(command);
   button.classList.toggle("workflow-stop", activeWorkflow && phase === "active");
-  const labelKey = phase === "submitting"
+  const labelKey = phase === "unknown" ? "health.status.unknown" : phase === "submitting"
     ? "workflow.action.starting"
     : phase === "active" && activeWorkflow
       ? "workflow.action.stop"
@@ -870,7 +887,7 @@ function updateWorkflowRunButton() {
   button.title = stopMeaning ? stopDescription : "";
   button.setAttribute("aria-label", stopMeaning ? stopDescription : button.textContent);
   if (phase === "active" && activeWorkflow) button.disabled = false;
-  if (phase === "submitting" || phase === "stopping") button.disabled = true;
+  if (["submitting", "stopping", "unknown"].includes(phase)) button.disabled = true;
   const guidance = document.getElementById("command-guidance");
   if (guidance && stopMeaning) {
     guidance.textContent = phase === "stopping"

@@ -59,7 +59,7 @@ def _run_worker(args: argparse.Namespace) -> int:
 
 def _run_doctor(args: argparse.Namespace) -> int:
     request = _request_for_args(args)
-    execution = _execution_for_args(args, hardware_intent=bool(args.resource))
+    execution = _execution_for_args(args, hardware_intent=False)
     manager = _resource_manager_for_args(args)
     pyvisa_available = importlib.util.find_spec("pyvisa") is not None
     data: dict[str, Any] = {
@@ -104,6 +104,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
     if args.resource:
         try:
             with _open_resource(args.resource, manager, backend=args.backend, timeout_ms=args.timeout_ms) as instrument:
+                execution = _execution_for_args(args, hardware_intent=True)
                 session: Any = _ScpiLoggingSession(args.resource, instrument) if args.log_scpi else instrument
                 idn = session.query(IDN_QUERY)
                 _enforce_live_cli_scope(args, idn, command="doctor")

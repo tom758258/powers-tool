@@ -7,6 +7,11 @@ const workflowKey = "powers-tool.workflow";
 
 export function savedWorkflow() {
   try {
+    // A new tab can inherit a copy of its opener's sessionStorage.
+    if (globalThis.performance?.getEntriesByType?.("navigation")?.[0]?.type !== "reload") {
+      saveWorkflow(null);
+      return null;
+    }
     return JSON.parse(sessionStorage.getItem(workflowKey));
   } catch {
     saveWorkflow(null);

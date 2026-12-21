@@ -250,3 +250,14 @@ def test_resource_backed_doctor_is_not_a_live_policy_exemption(monkeypatch, caps
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is True
     assert payload["data"]["resource"]["model_id"] == "keysight-e36312a"
+
+
+def test_doctor_open_failure_does_not_claim_hardware_contact(monkeypatch, capsys):
+    def unavailable(*args, **kwargs):
+        raise inspection.VisaConnectionError("unavailable")
+
+    monkeypatch.setattr(inspection, "_list_resources", unavailable)
+    monkeypatch.setattr(inspection, "_open_resource", unavailable)
+    assert cli.main(["doctor", "--json", "--resource", OUTPUT_RESOURCE]) != 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["execution"]["hardware_touched"] is False

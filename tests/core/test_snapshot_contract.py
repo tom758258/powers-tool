@@ -754,3 +754,17 @@ def test_snapshot_ovp_uses_protection_limit_instead_of_output_rating():
     protection["ovp_voltage"] = 6.601
     with pytest.raises(CoreValidationError, match="OVP"):
         validate_snapshot_document(doc)
+
+
+@pytest.mark.parametrize("ovp", [None, 1.0])
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_restore_checks_setpoints_independently_of_ovp(tmp_path, ovp, dry_run):
+    config = tmp_path / "limits.toml"
+    config.write_text("[models.E36312A]\nmax_voltage = 1.0\n")
+    doc = _snapshot()
+    doc["protection_settings"][0]["protection"]["ovp_voltage"] = ovp
+    doc["readback"][0]["setpoints"]["voltage"] = 2.0
+    runtime = RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", dry_run=dry_run, safety_config=str(config), confirm=True)
+    request = OperationRequest("restore-from-snapshot", runtime, {"channel": 1, "document": doc})
+    with pytest.raises(CoreValidationError, match="safety config"):
+        run_restore(request, opener=lambda *args, **kwargs: pytest.fail("unexpected open"))

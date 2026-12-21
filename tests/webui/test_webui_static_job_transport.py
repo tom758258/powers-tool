@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from _webui_shared import read_static_javascript, read_static_texts, run_webui_module_assertions
+from _webui_shared import read_static_javascript, read_static_texts, run_frontend_javascript_assertions, run_webui_module_assertions
 
 
 def test_job_transport_module_preserves_post_and_sse_binding_contract() -> None:
@@ -209,15 +209,54 @@ globalThis.sessionStorage = {
   setItem: (_, data) => { value = data; },
   removeItem: () => { value = null; }
 };
+let navigation = "reload";
+globalThis.performance = { getEntriesByType: () => [{ type: navigation }] };
 const ids = { runtimeId: "runtime", jobId: "job" };
 saveWorkflow({ ...ids, runtime: { confirm: true, resource: "fake" }, parameters: { voltage: 1 } });
 strictAssert.deepEqual(JSON.parse(value), ids);
 strictAssert.deepEqual(savedWorkflow(), ids);
-saveWorkflow(null);
+navigation = "navigate";
+strictAssert.equal(savedWorkflow(), null);
+navigation = "reload";
+strictAssert.equal(savedWorkflow(), null);
 strictAssert.equal(value, null);
 Object.defineProperty(globalThis, "sessionStorage", { get() { throw Error("disabled"); } });
 saveWorkflow(ids);
 strictAssert.equal(savedWorkflow(), null);
 """,
         ("jobs.js",),
+    )
+
+
+def test_workflow_recovery_keeps_identifiers_on_temporary_failure_only():
+    run_frontend_javascript_assertions(
+        r"""
+const check = require("node:assert/strict");
+const ids = { runtimeId: "server", jobId: "mine" };
+state.runtimeId = ids.runtimeId;
+let stored = JSON.stringify(ids);
+globalThis.sessionStorage = { removeItem() { stored = null; } };
+globalThis.AbortSignal = { timeout: () => undefined };
+setTimeout = callback => callback();
+refreshHealth = async () => {};
+renderCommands = updateWorkflowRunButton = addHistory = updateJobResult = () => {};
+let status = 503;
+let requests = [];
+globalThis.fetch = async (url, options) => {
+  requests.push([url, options.method || "GET"]);
+  return { ok: false, status, json: async () => ({ detail: "unavailable" }) };
+};
+(async () => {
+  await restoreWorkflow(ids);
+  check.equal(state.workflowControl.phase, "unknown");
+  check.equal(stored, JSON.stringify(ids));
+  check.ok(requests.length > 1 && requests.length <= 3);
+  for (const request of requests) check.deepEqual(request, ["/api/jobs/mine", "GET"]);
+  status = 404;
+  requests = [];
+  await restoreWorkflow(ids);
+  check.equal(stored, null);
+  check.equal(requests.length, 1);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
     )

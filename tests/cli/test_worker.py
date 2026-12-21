@@ -723,7 +723,8 @@ class FakeWorkerLiveSession:
         self.writes.append(command)
 
 
-def test_worker_safe_off_queue_failure_keeps_confirmed_output_in_partial_result(tmp_path, monkeypatch):
+@pytest.mark.parametrize("command", ["safe-off", "output-off"])
+def test_worker_off_queue_failure_keeps_confirmed_output_in_partial_result(tmp_path, monkeypatch, command):
     class QueueFailureSession(FakeWorkerLiveSession):
         def query(self, command: str) -> str:
             if command.startswith("OUTP? "):
@@ -739,8 +740,8 @@ def test_worker_safe_off_queue_failure_keeps_confirmed_output_in_partial_result(
 
     _run_job_impl(state, {
         "worker_job_id": "safe-off-test",
-        "command": "safe-off",
-        "arguments": {"channel": "all"},
+        "command": command,
+        "arguments": {"channel": "all", **({"verify_after_write": True} if command == "output-off" else {})},
         "context": LIVE_CONTEXT,
         "dir": None,
     })

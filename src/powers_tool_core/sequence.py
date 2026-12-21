@@ -425,8 +425,7 @@ def execute_sequence(
     completed_step_executions = 0
     failed_step: dict[str, Any] | None = None
     stopped = False
-    safe_off_attempted = False
-    cleanup_errors: list[dict[str, Any]] = []
+    cleanup: dict[str, Any] = {"safe_off_attempted": False, "errors": []}
     idn_raw: str | None = None
     completed_loops = 0
     try:
@@ -483,7 +482,7 @@ def execute_sequence(
                             },
                             reporter=cleanup_reporter,
                         )
-                    except (VisaConnectionError, ValueError, SafetyValidationError, CoreValidationError, CoreExecutionError) as exc:
+                    except (VisaConnectionError, ValueError, SafetyValidationError, CoreValidationError, CoreExecutionError, CoreIoError) as exc:
                         failed_step = {
                             "loop_index": loop_index,
                             "index": step["index"],
@@ -491,6 +490,10 @@ def execute_sequence(
                             "code": "step_failed",
                             "message": str(exc),
                         }
+                        if isinstance(exc, CoreIoError):
+                            cleanup["skipped_reason"] = "Communication lost during step. No further commands sent."
+                            if exc.data:
+                                failed_step["partial_result"] = exc.data
                         if isinstance(exc, CoreExecutionError) and exc.trigger is not None:
                             failed_step["trigger"] = exc.trigger
                         break
@@ -521,10 +524,8 @@ def execute_sequence(
                         },
                         reporter=cleanup_reporter,
                     )
-            if failed_step is not None:
+            if failed_step is not None and "skipped_reason" not in cleanup:
                 cleanup = sequence_cleanup_safe_off(power_supply)
-                safe_off_attempted = cleanup["safe_off_attempted"]
-                cleanup_errors = cleanup["errors"]
     except VisaConnectionError as exc:
         raise CoreIoError(f"sequence failed: {exc}", opened=False) from exc
 
@@ -547,7 +548,7 @@ def execute_sequence(
         "completed_step_executions": completed_step_executions,
         "failed_step": failed_step,
         "stopped": stopped,
-        "cleanup": {"safe_off_attempted": safe_off_attempted, "errors": cleanup_errors},
+        "cleanup": cleanup,
     }
 
 

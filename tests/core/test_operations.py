@@ -2188,3 +2188,31 @@ def test_verified_off_preserves_other_readbacks_on_local_failure():
         run_operation(request, opener=lambda *a, **kw: session)
     assert exc.value.data["output_off_confirmed"] is False
     assert exc.value.data["outputs"] == [{"channel": 1, "enabled": False}, {"channel": 3, "enabled": True}]
+
+
+def test_sequence_off_disconnect_retains_progress_without_more_writes():
+    class Session(FakeSession):
+        def write(self, command):
+            super().write(command)
+            if command == "OUTP OFF,(@2)":
+                raise VisaConnectionError("connection lost")
+
+    session = Session()
+    steps = [
+        {"action": "set", "channel": 1, "current": 0.1, "voltage": 1.0},
+        {"action": "output-on", "channel": 1},
+        {"action": "output-off", "channel": "all"},
+    ]
+    request = SequenceRequest(
+        runtime=RuntimeOptions(resource="USB0::FAKE::E36312A::INSTR", confirm=True),
+        parameters={"document": {"version": 1, "steps": steps}},
+    )
+    result = run_core_command(request, opener=lambda *args, **kwargs: session)
+    assert result["status"] == "failed"
+    assert result["completed_steps"] == 2
+    assert result["failed_step"]["action"] == "output-off"
+    assert "connection lost" in result["failed_step"]["message"]
+    assert result["cleanup"]["safe_off_attempted"] is False
+    assert result["cleanup"]["skipped_reason"]
+    assert [cmd for cmd in session.writes if cmd.startswith("OUTP OFF")] == ["OUTP OFF,(@1)", "OUTP OFF,(@2)"]
+    assert session.closed

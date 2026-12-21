@@ -539,6 +539,10 @@ async def start_live_data(request: Request):
     interval = parameters.get("interval_ms", 1000)
     if type(interval) is not int or interval <= 0:
         raise HTTPException(status_code=400, detail="interval_ms must be a positive integer")
+    try:
+        float(interval)
+    except OverflowError as exc:
+        raise HTTPException(status_code=400, detail="interval_ms is too large") from exc
     runtime = payload.get("runtime", {})
     validation_runtime = _validated_webui_runtime(runtime)
     if validation_runtime.simulate or validation_runtime.dry_run:
