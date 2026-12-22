@@ -130,6 +130,7 @@ const identify = requests.find((r) => r.body?.command === "identify");
 strictAssert.equal(identify.body.runtime.backend, "@py");
 strictAssert.equal(identify.body.runtime.confirm, false);
 strictAssert.equal(identify.body.runtime.serial_options.baud_rate, 9600);
+strictAssert.equal(await finishResourceLiveSupportEvaluation("new"), true);
 await scanResources();
 strictAssert.equal(requests.find((r) => r.body?.command === "list-resources").body.runtime.backend, "@py");
 strictAssert.equal(runtimePayload().backend, "@py");

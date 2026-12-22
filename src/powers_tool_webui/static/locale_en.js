@@ -305,6 +305,7 @@ export const EN_MESSAGES = Object.freeze({
   "resource.live_resource": "Live resource",
   "resource.real.not_used": "Real VISA resource not used",
   "resource.real.preserved": "Real VISA resource preserved, not used: {resource}",
+  "resource.scan.select": "Select a live resource",
   "resource.scan.empty": "No live resources found",
   "resource.scan.failed": "Resource scan failed",
   "resource.scan.waiting": "Scan to load live resources",

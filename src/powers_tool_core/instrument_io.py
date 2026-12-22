@@ -194,13 +194,9 @@ def _run_identify(
 
 
 def _identity_queries_for_model_id(model_id: str | None) -> dict[str, str]:
-    if model_id in {
-        "keysight-edu36311a",
-        "keysight-e3646a",
-        "gw-instek-psm-2010",
-    }:
-        return {}
-    return EXTENDED_IDENTITY_QUERIES
+    if model_id == "keysight-e36312a":
+        return EXTENDED_IDENTITY_QUERIES
+    return {}
 
 
 class _ManagedSession:

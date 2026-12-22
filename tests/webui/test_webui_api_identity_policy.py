@@ -221,6 +221,8 @@ def test_webui_diagnostic_wrong_vendor_known_model_has_no_exact_support(
     assert result["live_support"]["evaluated"] is False
     assert result["live_support"]["commands"] == {}
     assert "manufacturer and model" in result["live_support"]["reason"]
+    assert session.queries == ["*IDN?"]
+    assert session.closed is True
     assert session.writes == []
 
 
@@ -328,21 +330,14 @@ def test_webui_diagnostic_wrong_vendor_different_model_preserves_expected_guard(
 
 
 @pytest.mark.parametrize("command", ["identify", "verify"])
-@pytest.mark.parametrize("model", ["UNKNOWN_MODEL", "E36103B"])
+@pytest.mark.parametrize("model", ["UNKNOWN_MODEL", "E36103B", "33512B", "33521B", "34461A", "DSOX4024A"])
 def test_webui_diagnostic_unknown_or_descoped_model_returns_neutral_live_support(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
     command: str,
     model: str,
 ) -> None:
-    session = FakeCoreSession(
-        f"KEYSIGHT,{model},SERIAL0000,1.0",
-        query_responses={
-            "*OPT?": "0",
-            "SYST:VERS?": "1999.0",
-            "SYST:COMM:RLST?": "RWLock",
-        },
-    )
+    session = FakeCoreSession(f"KEYSIGHT,{model},SERIAL0000,1.0")
     patch_core_opener(monkeypatch, session)
 
     response = client.post(
@@ -384,12 +379,11 @@ def test_webui_diagnostic_unknown_or_descoped_model_returns_neutral_live_support
     assert "USB0::FAKE::INSTR" not in serialized
     assert '"evidence"' not in serialized
     assert '"artifact"' not in serialized
-    expected_queries = (
-        ["*IDN?", "*OPT?", "SYST:VERS?", "SYST:COMM:RLST?"]
-        if command == "identify"
-        else ["*IDN?"]
-    )
-    assert session.queries == expected_queries
+    if command == "identify":
+        assert result["options"] is None
+        assert result["scpi_version"] is None
+        assert result["remote_lockout_state"] is None
+    assert session.queries == ["*IDN?"]
     assert session.writes == []
     assert session.closed is True
 

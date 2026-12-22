@@ -214,7 +214,7 @@ export function createJobEventController({ state, fetchJson, closeEventSource, u
     }
     let healthState = null;
     if (event.type === "finished" && jobCommand(jobId) === "list-resources") await populateResourceSelect(event.data?.result?.resources || []);
-    if (event.type === "failed" && jobCommand(jobId) === "list-resources") captureResourceScanFailure?.(job?.error || event.data?.error || event.data?.detail || job?.error_code || "Resource scan failed");
+    if (["failed", "cancelled"].includes(event.type) && jobCommand(jobId) === "list-resources") captureResourceScanFailure?.(job?.error || event.data?.error || event.data?.detail || job?.error_code || "Resource scan failed");
     else if (!recovered && shouldRefreshLiveAfterCommand(event, job)) {
       healthState = await refreshHealth();
       if (isCurrent() && shouldRefreshLiveAfterCommand(event, job)) startLivePreviewSnapshot(healthState, job.runtime.resource);
