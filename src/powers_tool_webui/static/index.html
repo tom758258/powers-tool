@@ -232,16 +232,20 @@
         </div>
       </div>
       <div id="device-resource-body" class="device-resource-body">
-        <label><span data-i18n="resource.visa_resource">VISA resource</span>
-          <input id="resource" placeholder="Waiting Scan" data-i18n-placeholder="resource.waiting_scan">
-        </label>
+        <div class="resource-entry">
+          <label><span data-i18n="resource.visa_resource">VISA resource</span>
+            <input aria-describedby="resource-help" id="resource" placeholder="Waiting for scan" data-i18n-placeholder="resource.waiting_scan">
+          </label>
+          <small class="resource-help" id="resource-help" data-i18n="resource.input_help">Enter a known VISA resource or select one from Live resource.</small>
+        </div>
         <div class="live-resource-field">
           <label><span data-i18n="resource.live_resource">Live resource</span>
-            <select id="resource-select">
-              <option value="" data-i18n="resource.scan_to_load">Scan to load live resources</option>
+            <select aria-describedby="live-resource-help" id="resource-select">
+              <option value="" data-i18n="resource.scan.waiting">Scan to load live resources</option>
             </select>
           </label>
           <button id="scan" class="secondary command-pill-button scan-button" data-i18n="resource.scan">Scan Device</button>
+          <small class="resource-help" id="live-resource-help" data-i18n="resource.select_help">Select a discovered resource to identify the instrument.</small>
         </div>
       </div>
     </section>

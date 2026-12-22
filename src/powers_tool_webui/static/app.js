@@ -356,6 +356,7 @@ function syncTypedResource() {
   if (state.previewRequest && state.previewRequest.resource !== valueOrNull("resource")) {
     clearResourcePreview();
   }
+  delete state.resourceScan.previous;
   document.getElementById("resource-select").value = "";
   updateExecutionModeUi({ renderCommands: false, resetAuthorization: true });
 }
@@ -532,7 +533,10 @@ async function scanResources() {
     return;
   }
   if (state.executionModeTransition || pendingResourceLiveSupport || state.resourceScan.status === "scanning") return;
-  state.resourceScan = { status: "scanning", resources: [], detail: "" };
+  const select = document.getElementById("resource-select");
+  const previous = select.value ? select.selectedOptions[0] : state.resourceScan.previous;
+  state.resourceScan = { status: "scanning", resources: [], detail: "", previous };
+  select.replaceChildren(new Option(t("resource.scan.scanning"), ""));
   try {
     const payload = {
       command: "list-resources",
@@ -1173,7 +1177,8 @@ function populateResourceSelect(resources) {
   const select = document.getElementById("resource-select");
   const input = document.getElementById("resource");
   const previous = input.value.trim();
-  const selected = select.value && select.value === previous ? select.selectedOptions[0] : null;
+  const priorOption = select.value ? select.selectedOptions[0] : state.resourceScan.previous;
+  const selected = priorOption?.value === previous ? priorOption : null;
   select.innerHTML = "";
   const prompt = document.createElement("option");
   prompt.value = "";
@@ -1218,9 +1223,11 @@ function populateResourceSelect(resources) {
 function captureResourceScanFailure(detail) {
   state.resourceScan = {
     status: "failed",
+    previous: state.resourceScan.previous,
     resources: [],
     detail: String(detail || "Resource scan failed")
   };
+  document.getElementById("resource-select").replaceChildren(new Option(t("resource.scan.failed"), ""));
   updateExecutionModeUi({ renderCommands: false });
 }
 

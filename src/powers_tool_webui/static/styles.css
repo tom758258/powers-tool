@@ -458,6 +458,7 @@ button.resource-collapse-toggle {
 .device-resource-body {
   display: grid;
   grid-template-columns: minmax(280px, 1fr) minmax(320px, 1fr);
+  align-items: start;
   gap: 14px;
   padding: 18px 20px;
 }
@@ -465,8 +466,19 @@ button.resource-collapse-toggle {
 .live-resource-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 5px 10px;
+  min-width: 0;
   align-items: end;
+}
+.resource-entry { display: grid; min-width: 0; row-gap: 5px; }
+.live-resource-field > label { min-width: 0; }
+.resource-help {
+  grid-column: 1;
+  grid-row: 2;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .serial-grid {

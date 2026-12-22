@@ -71,6 +71,8 @@ const historyNode = {
   appendChild(child) { this.children.push(child); }
 };
 const resultNode = { textContent: "" };
+globalThis.Option = function(text, value) { return { textContent: text, value }; };
+elements.set("resource-select", { value: "", replaceChildren(option) { this.options = [option]; } });
 elements.set("job-history", historyNode);
 elements.set("result", resultNode);
 document.getElementById = (id) => elements.get(id) || { value: "" };
@@ -103,6 +105,7 @@ webuiApi.fetchJson = async () => ({ job_id: "scan-job" });
 (async () => {
   await scanResources();
   strictAssert.equal(subscribedJobId, "scan-job");
+  strictAssert.equal(elements.get("resource-select").options[0].value, "");
   strictAssert.notEqual(state.jobs[0].label, "");
   strictAssert.equal(state.jobs[0].status, "accepted");
   strictAssert.match(historyStatus().className, /running/);
