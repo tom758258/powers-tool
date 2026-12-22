@@ -198,7 +198,8 @@ const liveDataController = webuiLiveData.createLiveDataController({
   renderLivePanel: (...args) => renderLivePanel(...args),
   setLiveState: (...args) => setLiveState(...args),
   liveStateText: (...args) => liveStateText(...args),
-  stopLivePreviewSnapshot: (...args) => stopLivePreviewSnapshot(...args)
+  stopLivePreviewSnapshot: (...args) => stopLivePreviewSnapshot(...args),
+  stopPreviewJob: (...args) => stopPreviewJob(...args)
 });
 
 var { startLive, toggleLiveMonitor, stopLive, startLivePreviewSnapshot, isFreshLivePreviewSample, waitForLiveTerminal } = liveDataController;
@@ -352,6 +353,9 @@ function bind() {
 }
 
 function syncTypedResource() {
+  if (state.previewRequest && state.previewRequest.resource !== valueOrNull("resource")) {
+    clearResourcePreview();
+  }
   document.getElementById("resource-select").value = "";
   updateExecutionModeUi({ renderCommands: false, resetAuthorization: true });
 }
@@ -1202,8 +1206,7 @@ function populateResourceSelect(resources) {
     delete state.resourceChannelModels[previous];
     delete state.resourceDisplayModels[previous];
     clearStaleResourceLiveSupport("");
-    stopLivePreviewSnapshot();
-    renderBlankLivePanel();
+    clearResourcePreview();
   }
   updateResourceModels(resources);
   updateExecutionModeUi({ renderCommands: false, resetAuthorization: !input.value });
@@ -1231,8 +1234,7 @@ async function syncSelectedResource() {
   const value = document.getElementById("resource-select").value;
   input.value = value;
   if (value !== previous && previous) {
-    stopLivePreviewSnapshot();
-    renderBlankLivePanel();
+    clearResourcePreview();
   }
   updateExecutionModeUi({
     renderCommands: false,
@@ -1671,12 +1673,23 @@ async function onBackendChanged({ evaluate = false } = {}) {
   renderWorkspaceSummary();
 }
 
+function clearResourcePreview() {
+  stopLivePreviewSnapshot();
+  renderBlankLivePanel();
+  if (!state.liveJobId) setLiveState(t("live_data.status.not_monitoring"), "state-idle");
+}
+
 function stopLivePreviewSnapshot() {
   const jobId = state.previewJobId;
-  const generation = state.backendGeneration;
+  state.previewRequest = null;
   closeEventSource("previewEvents");
   state.previewJobId = null;
-  if (jobId) {
+  if (jobId) stopPreviewJob(jobId);
+}
+
+function stopPreviewJob(jobId) {
+  const generation = state.backendGeneration;
+  if (!state.previewStoppingJobs.has(jobId)) {
     state.previewStoppingJobs.add(jobId);
     webuiApi.fetchJson(`/api/live/${jobId}/stop`, { method: "POST" })
       .then(() => waitForLiveTerminal(jobId))

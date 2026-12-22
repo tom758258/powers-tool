@@ -46,6 +46,7 @@ export function createInitialState({
     events: null,
     liveEvents: null,
     liveJobId: null,
+    previewRequest: null,
     previewEvents: null,
     previewJobId: null,
     samples: [],

@@ -217,7 +217,7 @@ function metric(value, label) {
   return wrapper;
 }
 
-export function createLiveDataController({ state, isNoHardwareMode, renderBlankLivePanel, runtimePayload, fetchJson, updateLiveMonitorButton, closeEventSource, renderLivePanel, setLiveState, liveStateText, stopLivePreviewSnapshot }) {
+export function createLiveDataController({ state, isNoHardwareMode, renderBlankLivePanel, runtimePayload, fetchJson, updateLiveMonitorButton, closeEventSource, renderLivePanel, setLiveState, liveStateText, stopLivePreviewSnapshot, stopPreviewJob }) {
   async function startLive() {
     if (state.executionModeTransition) return;
     const generation = state.backendGeneration;
@@ -271,18 +271,49 @@ export function createLiveDataController({ state, isNoHardwareMode, renderBlankL
   async function startLivePreviewSnapshot(healthState, resource = null) {
     if (isNoHardwareMode() || state.executionModeTransition) return;
     const generation = state.backendGeneration;
-    const current = () => generation === state.backendGeneration && !state.executionModeTransition;
     stopLivePreviewSnapshot(); setLiveState(t("live_data.status.refreshing_once"), "state-warning", t("live_data.status.refreshing_after_command"));
     if (!healthState?.serverReady || !healthState?.deviceIdle) { renderBlankLivePanel("error", t("live_data.error.not_ready")); setLiveState(t("live_data.status.refresh_blocked"), "state-error", t("live_data.error.refresh_not_ready")); return; }
     const payload = { runtime: runtimePayload(), parameters: { interval_ms: 1000 } }; if (resource) payload.runtime.resource = resource;
     if (!payload.runtime.resource) { renderBlankLivePanel(); setLiveState(t("live_data.status.not_monitoring"), "state-idle", t("live_data.status.no_resource")); return; }
+    // A new selection can return to the same address before the old POST resolves.
+    const request = { resource: payload.runtime.resource };
+    state.previewRequest = request;
+    const current = () => state.previewRequest === request
+      && generation === state.backendGeneration && !state.executionModeTransition;
     try {
       state.liveRequestsPending = (state.liveRequestsPending || 0) + 1;
-      const response = await fetchJson("/api/live", { method: "POST", body: JSON.stringify(payload) }); state.previewJobId = response.job_id; let handledFreshSample = false; state.previewEvents = new EventSource(response.events_url);
-      state.previewEvents.addEventListener("progress", (event) => { if (!current() || handledFreshSample) return; const sample = JSON.parse(event.data).data; renderLivePanel(sample); if (!isFreshLivePreviewSample(sample)) return; handledFreshSample = true; stopLivePreviewSnapshot(); });
-      state.previewEvents.addEventListener("failed", (event) => { if (!current()) return; const error = JSON.parse(event.data).data?.error || t("live_data.error.preview_failed"); renderBlankLivePanel("error", error); setLiveState(liveStateText("error", Date.now() / 1000, error), "state-error", error); stopLivePreviewSnapshot(); });
-    } catch (error) { if (current()) { const message = error.message || String(error); renderBlankLivePanel("error", message); setLiveState(liveStateText("error", Date.now() / 1000, message), "state-error", message); } }
-    finally { state.liveRequestsPending -= 1; }
+      const response = await fetchJson("/api/live", { method: "POST", body: JSON.stringify(payload) });
+      if (!current()) {
+        stopPreviewJob(response.job_id);
+        return;
+      }
+      state.previewJobId = response.job_id;
+      let handledFreshSample = false;
+      state.previewEvents = new EventSource(response.events_url);
+      state.previewEvents.addEventListener("progress", (event) => {
+        if (!current() || handledFreshSample) return;
+        const sample = JSON.parse(event.data).data;
+        renderLivePanel(sample);
+        if (!isFreshLivePreviewSample(sample)) return;
+        handledFreshSample = true;
+        stopLivePreviewSnapshot();
+      });
+      state.previewEvents.addEventListener("failed", (event) => {
+        if (!current()) return;
+        const error = JSON.parse(event.data).data?.error || t("live_data.error.preview_failed");
+        renderBlankLivePanel("error", error);
+        setLiveState(liveStateText("error", Date.now() / 1000, error), "state-error", error);
+        stopLivePreviewSnapshot();
+      });
+    } catch (error) {
+      if (!current()) return;
+      stopLivePreviewSnapshot();
+      const message = error.message || String(error);
+      renderBlankLivePanel("error", message);
+      setLiveState(liveStateText("error", Date.now() / 1000, message), "state-error", message);
+    } finally {
+      state.liveRequestsPending -= 1;
+    }
   }
   function isFreshLivePreviewSample(sample) { return Boolean(sample && sample.stale === false && sample.status !== "busy" && sample.status !== "error" && Array.isArray(sample.channels)); }
   async function waitForLiveTerminal(jobId) { const deadline = Date.now() + 15000; while (Date.now() < deadline) { const job = await fetchJson(`/api/jobs/${jobId}`); if (["cancelled", "finished", "failed"].includes(job.status)) return job; await new Promise((resolve) => setTimeout(resolve, 100)); } throw new Error("Live Data stop timed out while waiting for the backend job to finish."); }

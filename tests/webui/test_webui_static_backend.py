@@ -216,6 +216,59 @@ strictAssert.equal(state.liveJobId, "new-monitor");
     )
 
 
+def test_late_preview_cannot_replace_or_stop_a_new_selection():
+    run_frontend_javascript_assertions(
+        r"""
+const assert = require("node:assert/strict");
+(async () => {
+  const health = { serverReady: true, deviceIdle: true };
+  const pending = [];
+  const stopped = [];
+  const panels = [];
+  let resource = "A";
+  runtimePayload = () => ({ resource });
+  renderLivePanel = (sample) => panels.push(sample.resource);
+  renderBlankLivePanel = () => panels.push("blank");
+  setLiveState = () => {};
+  globalThis.EventSource = class {
+    addEventListener(name, handler) { this[name] = handler; }
+    close() {}
+  };
+  webuiApi.fetchJson = async (url) => {
+    if (url === "/api/live") return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+    if (url.endsWith("/stop")) stopped.push(url);
+    return { status: "finished" };
+  };
+  const old = startLivePreviewSnapshot(health);
+  stopLivePreviewSnapshot();
+  resource = "B";
+  const next = startLivePreviewSnapshot(health);
+  pending[1].resolve({ job_id: "new", events_url: "/new" });
+  await next;
+  const source = state.previewEvents;
+  pending[0].resolve({ job_id: "old", events_url: "/old" });
+  await old;
+  assert.deepEqual(stopped, ["/api/live/old/stop"]);
+  assert.equal(state.previewJobId, "new");
+  assert.equal(state.previewEvents, source);
+  source.progress({ data: JSON.stringify({ data: { resource, stale: false, channels: [] } }) });
+  assert.deepEqual(panels, ["B"]);
+  assert.deepEqual(stopped, ["/api/live/old/stop", "/api/live/new/stop"]);
+
+  const late = startLivePreviewSnapshot(health);
+  stopLivePreviewSnapshot();
+  resource = "A";
+  pending[2].reject(new Error("late failure"));
+  await late;
+  source.failed({ data: JSON.stringify({ data: { error: "old" } }) });
+  source.progress({ data: JSON.stringify({ data: { resource: "B", stale: false, channels: [] } }) });
+  assert.deepEqual(panels, ["B"]);
+  assert.equal(state.liveRequestsPending, 0);
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
+    )
+
+
 def test_supported_devices_uses_core_backend_command_and_feature_scopes(client):
     metadata = client.get("/api/commands").json()
     run_webui_module_assertions(
