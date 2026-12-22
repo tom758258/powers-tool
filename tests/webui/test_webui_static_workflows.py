@@ -1236,6 +1236,7 @@ def test_frontend_stale_resource_preview_is_suppressed_after_health_refresh() ->
         const job = {
           status: "finished",
           command: "identify",
+          result: { live_support: { evaluated: true } },
           runtime: { resource: "RESOURCE-A", simulate: false, dry_run: false }
         };
         const controller = webuiJobTransport.createJobEventController({
@@ -1332,6 +1333,9 @@ def test_frontend_resource_single_flight_and_execution_mode_context_refresh() ->
           }
           get selectedIndex() {
             return this._selectedIndex;
+          }
+          get selectedOptions() {
+            return this.options.filter((option) => option.value === this.value);
           }
         }
 
@@ -1507,11 +1511,36 @@ def test_frontend_resource_single_flight_and_execution_mode_context_refresh() ->
 
         elements.get("serial-remote").checked = true;
         elements.get("serial-local-on-close").checked = true;
-        const scanSelection = populateResourceSelect([{
+        const supply = {
           name: "RESOURCE-SCAN",
           model_id: "keysight-e3646a",
           idn: { manufacturer: "Keysight", model: "E3646A" }
-        }]);
+        };
+        const wavegen = { name: "WAVEGEN", idn: { model: "33512B" } };
+        populateResourceSelect([wavegen, supply]);
+        strictAssert.equal(elements.get("resource").value, "RESOURCE-REAL");
+        strictAssert.equal(writeCheckbox.checked, false);
+        elements.get("resource").value = "";
+        populateResourceSelect([supply]);
+        strictAssert.equal(elements.get("resource").value, "");
+        strictAssert.equal(elements.get("resource-select").options[0].value, "");
+        strictAssert.equal(supportEvaluations.length, 0);
+        strictAssert.equal(state.realWriteAuthorization, null);
+        elements.get("resource-select").value = supply.name;
+        elements.get("resource").value = supply.name;
+        updateExecutionModeUi({ renderCommands: false, resetAuthorization: true });
+        const authorization = state.realWriteAuthorization;
+        populateResourceSelect([wavegen, supply]);
+        strictAssert.equal(elements.get("resource-select").value, supply.name);
+        strictAssert.equal(state.realWriteAuthorization, authorization);
+        populateResourceSelect([{ ...wavegen, name: supply.name }]);
+        strictAssert.equal(elements.get("resource").value, "");
+        strictAssert.equal(state.realWriteAuthorization, null);
+        strictAssert.equal(writeCheckbox.checked, false);
+        strictAssert.equal(supportEvaluations.length, 0);
+        populateResourceSelect([wavegen, supply]);
+        elements.get("resource-select").value = supply.name;
+        const scanSelection = syncSelectedResource();
         strictAssert.equal(elements.get("resource").value, "RESOURCE-SCAN");
         strictAssert.equal(writeCheckbox.checked, true);
         strictAssert.equal(state.realWriteAuthorization, realAuthorizationContext());
@@ -1579,7 +1608,11 @@ def test_frontend_resource_single_flight_and_execution_mode_context_refresh() ->
         strictAssert.equal(pendingResourceLiveSupport, null, "terminal evaluation must clear pending");
         await refreshSelectedResourceContext("RESOURCE-SELECTED");
         strictAssert.equal(supportEvaluations.length, 2, "matching support context must be reused");
-        strictAssert.deepEqual(previewResources, ["RESOURCE-SELECTED"]);
+        strictAssert.deepEqual(previewResources, []);
+        strictAssert.equal(shouldRefreshLiveAfterCommand({ type: "finished" }, {
+          command: "identify", result: { live_support: unsupportedSupport },
+          runtime: { resource: "RESOURCE-SELECTED", simulate: false, dry_run: false }
+        }), false);
 
         elements.get("resource").value = "RESOURCE-TYPED";
         state.resourceModels["RESOURCE-TYPED"] = "keysight-e3646a";

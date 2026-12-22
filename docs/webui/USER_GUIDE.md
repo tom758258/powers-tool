@@ -254,7 +254,7 @@ cache entries.
 
 ### Scan results
 
-1. The first valid scan result is automatically selected and copied to VISA resource.
+1. Scanning lists responding instruments without selecting a new target. Select the intended live resource to copy its address to VISA resource.
 2. That selection runs a read-only identity job to evaluate exact Product live support.
 3. Selecting another live resource runs the same evaluation again.
 

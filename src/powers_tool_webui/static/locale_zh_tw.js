@@ -305,6 +305,7 @@ export const ZH_TW_MESSAGES = Object.freeze({
   "resource.live_resource": "即時資源",
   "resource.real.not_used": "未使用 Real VISA 資源",
   "resource.real.preserved": "已保留但未使用 Real VISA 資源：{resource}",
+  "resource.scan.select": "請選擇即時資源",
   "resource.scan.empty": "找不到即時資源",
   "resource.scan.failed": "資源掃描失敗",
   "resource.scan.waiting": "掃描以載入即時資源",

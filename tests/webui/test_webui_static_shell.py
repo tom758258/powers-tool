@@ -878,7 +878,7 @@ def test_static_resource_selection_refreshes_selected_context():
     assert "const previous = input.value;" in sync_selected
     assert "const value = document.getElementById(\"resource-select\").value;" in sync_selected
     assert "input.value = value;" in sync_selected
-    assert "if (value !== previous) await refreshSelectedResourceContext(value);" in sync_selected
+    assert "if (value) await refreshSelectedResourceContext(value);" in sync_selected
 
     assert "webuiApi.fetchJson(\"/api/live\"" not in refresh_preview
     assert "stopLivePreviewSnapshot();" in refresh_preview

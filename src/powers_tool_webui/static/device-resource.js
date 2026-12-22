@@ -316,7 +316,8 @@ function updateExecutionModeUi({
   resourceControls.forEach((id) => {
     const control = document.getElementById(id);
     if (!control) return;
-    control.disabled = noHardware;
+    const scanning = state.resourceScan?.status === "scanning" && ["resource", "resource-select", "scan"].includes(id);
+    control.disabled = noHardware || scanning;
     control.classList.toggle("no-hardware-control", noHardware);
   });
   const backend = document.getElementById("visa-backend");
@@ -709,8 +710,9 @@ function refreshDeviceResourcePresentation() {
   renderSupportedDevices();
   refreshHealthPresentation();
   const select = document.getElementById("resource-select");
-  if (select?.options?.length === 1 && !select.options[0].value) {
-    select.options[0].textContent = t(state.resourceScan?.status === "empty"
+  if (select?.options?.length && !select.options[0].value) {
+    select.options[0].textContent = t(select.options.length > 1 ? "resource.scan.select"
+      : state.resourceScan?.status === "empty"
       ? "resource.scan.empty"
       : state.resourceScan?.status === "failed"
         ? "resource.scan.failed"

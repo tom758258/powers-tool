@@ -130,6 +130,7 @@ const identify = requests.find((r) => r.body?.command === "identify");
 strictAssert.equal(identify.body.runtime.backend, "@py");
 strictAssert.equal(identify.body.runtime.confirm, false);
 strictAssert.equal(identify.body.runtime.serial_options.baud_rate, 9600);
+strictAssert.equal(await finishResourceLiveSupportEvaluation("new"), true);
 await scanResources();
 strictAssert.equal(requests.find((r) => r.body?.command === "list-resources").body.runtime.backend, "@py");
 strictAssert.equal(runtimePayload().backend, "@py");
@@ -212,6 +213,59 @@ strictAssert.deepEqual(panels, []);
 strictAssert.equal(state.liveJobId, "new-monitor");
 """,
         ("live-data.js",),
+    )
+
+
+def test_late_preview_cannot_replace_or_stop_a_new_selection():
+    run_frontend_javascript_assertions(
+        r"""
+const assert = require("node:assert/strict");
+(async () => {
+  const health = { serverReady: true, deviceIdle: true };
+  const pending = [];
+  const stopped = [];
+  const panels = [];
+  let resource = "A";
+  runtimePayload = () => ({ resource });
+  renderLivePanel = (sample) => panels.push(sample.resource);
+  renderBlankLivePanel = () => panels.push("blank");
+  setLiveState = () => {};
+  globalThis.EventSource = class {
+    addEventListener(name, handler) { this[name] = handler; }
+    close() {}
+  };
+  webuiApi.fetchJson = async (url) => {
+    if (url === "/api/live") return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+    if (url.endsWith("/stop")) stopped.push(url);
+    return { status: "finished" };
+  };
+  const old = startLivePreviewSnapshot(health);
+  stopLivePreviewSnapshot();
+  resource = "B";
+  const next = startLivePreviewSnapshot(health);
+  pending[1].resolve({ job_id: "new", events_url: "/new" });
+  await next;
+  const source = state.previewEvents;
+  pending[0].resolve({ job_id: "old", events_url: "/old" });
+  await old;
+  assert.deepEqual(stopped, ["/api/live/old/stop"]);
+  assert.equal(state.previewJobId, "new");
+  assert.equal(state.previewEvents, source);
+  source.progress({ data: JSON.stringify({ data: { resource, stale: false, channels: [] } }) });
+  assert.deepEqual(panels, ["B"]);
+  assert.deepEqual(stopped, ["/api/live/old/stop", "/api/live/new/stop"]);
+
+  const late = startLivePreviewSnapshot(health);
+  stopLivePreviewSnapshot();
+  resource = "A";
+  pending[2].reject(new Error("late failure"));
+  await late;
+  source.failed({ data: JSON.stringify({ data: { error: "old" } }) });
+  source.progress({ data: JSON.stringify({ data: { resource: "B", stale: false, channels: [] } }) });
+  assert.deepEqual(panels, ["B"]);
+  assert.equal(state.liveRequestsPending, 0);
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
     )
 
 

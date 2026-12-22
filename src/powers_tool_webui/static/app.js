@@ -198,7 +198,8 @@ const liveDataController = webuiLiveData.createLiveDataController({
   renderLivePanel: (...args) => renderLivePanel(...args),
   setLiveState: (...args) => setLiveState(...args),
   liveStateText: (...args) => liveStateText(...args),
-  stopLivePreviewSnapshot: (...args) => stopLivePreviewSnapshot(...args)
+  stopLivePreviewSnapshot: (...args) => stopLivePreviewSnapshot(...args),
+  stopPreviewJob: (...args) => stopPreviewJob(...args)
 });
 
 var { startLive, toggleLiveMonitor, stopLive, startLivePreviewSnapshot, isFreshLivePreviewSample, waitForLiveTerminal } = liveDataController;
@@ -352,6 +353,10 @@ function bind() {
 }
 
 function syncTypedResource() {
+  if (state.previewRequest && state.previewRequest.resource !== valueOrNull("resource")) {
+    clearResourcePreview();
+  }
+  document.getElementById("resource-select").value = "";
   updateExecutionModeUi({ renderCommands: false, resetAuthorization: true });
 }
 
@@ -526,7 +531,7 @@ async function scanResources() {
     renderClientResult("list-resources", "failed", "Scan Device is available only in Real hardware mode.", { error: "Real mode required" });
     return;
   }
-  if (state.executionModeTransition) return;
+  if (state.executionModeTransition || pendingResourceLiveSupport || state.resourceScan.status === "scanning") return;
   state.resourceScan = { status: "scanning", resources: [], detail: "" };
   try {
     const payload = {
@@ -538,8 +543,7 @@ async function scanResources() {
     addHistory(response.job_id, "list-resources", "accepted", "Scan Device");
     subscribeToJob(response.job_id, "/api/events");
   } catch (error) {
-    state.resourceScan = { status: "failed", resources: [], detail: error.message || String(error) };
-    updateDeviceResourceSummary();
+    captureResourceScanFailure(error.message || String(error));
     console.error("Scan resources failed", error);
     renderClientResult("list-resources", "failed", error.message || String(error), {
       error: "Scan resources failed",
@@ -1045,6 +1049,7 @@ function shouldRefreshLiveAfterCommand(event, job) {
   const runtime = job?.runtime;
   return event.type === "finished"
     && job?.command !== "list-resources"
+    && (job?.command !== "identify" || job.result?.live_support?.evaluated === true)
     && Boolean(runtime?.resource)
     && runtime.resource === valueOrNull("resource")
     && (runtime.backend || null) === state.backend
@@ -1164,57 +1169,50 @@ function jobLabel(jobId) {
   return state.jobs.find((item) => item.jobId === jobId)?.label || null;
 }
 
-async function populateResourceSelect(resources) {
+function populateResourceSelect(resources) {
   const select = document.getElementById("resource-select");
   const input = document.getElementById("resource");
-  const previous = input.value;
+  const previous = input.value.trim();
+  const selected = select.value && select.value === previous ? select.selectedOptions[0] : null;
   select.innerHTML = "";
-  updateResourceModels(resources);
-  if (!Array.isArray(resources) || resources.length === 0) {
-    state.resourceScan = { status: "empty", resources: [], detail: "" };
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = "No live resources found";
-    select.appendChild(option);
-    updateExecutionModeUi({ renderCommands: false });
-    return;
-  }
-
-  resources.forEach((resource) => {
+  const prompt = document.createElement("option");
+  prompt.value = "";
+  select.appendChild(prompt);
+  const names = [];
+  let identityChanged = false;
+  for (const resource of Array.isArray(resources) ? resources : []) {
     const name = typeof resource === "string" ? resource : resource?.name;
-    if (!name) return;
+    if (!name) continue;
     const option = document.createElement("option");
     option.value = name;
     option.textContent = resourceLabel(resource, name);
+    option.scanIdentity = resource.idn?.raw || option.textContent;
     select.appendChild(option);
-  });
-  if (select.options.length === 0) {
-    state.resourceScan = { status: "empty", resources: [], detail: "" };
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = "No live resources found";
-    select.appendChild(option);
-    updateExecutionModeUi({ renderCommands: false });
-    return;
+    names.push(name);
+    if (!selected && name === previous && state.resourceDisplayModels[name] && resource.idn?.model) {
+      identityChanged = state.resourceDisplayModels[name] !== resource.idn.model;
+    }
+    if (selected?.value === name && selected.scanIdentity === option.scanIdentity) select.value = name;
   }
-  state.resourceScan = {
-    status: "results",
-    resources: Array.from(select.options, (option) => option.value).filter(Boolean),
-    detail: ""
-  };
-
-  if (select.options.length > 0) {
-    select.selectedIndex = 0;
-    input.value = select.value;
+  prompt.textContent = t(names.length ? "resource.scan.select" : "resource.scan.empty");
+  state.resourceScan = { status: names.length ? "results" : "empty", resources: names, detail: "" };
+  if ((selected && !select.value) || identityChanged) {
+    if (selected) {
+      select.value = "";
+      input.value = "";
+    }
+    state.realWriteAuthorization = null;
+    delete state.resourceModels[previous];
+    delete state.resourceChannelModels[previous];
+    delete state.resourceDisplayModels[previous];
+    clearStaleResourceLiveSupport("");
+    clearResourcePreview();
   }
-  updateExecutionModeUi({
-    renderCommands: false,
-    resetAuthorization: input.value !== previous
-  });
+  updateResourceModels(resources);
+  updateExecutionModeUi({ renderCommands: false, resetAuthorization: !input.value });
   refreshBasicInputConstraints();
   if (state.selected) selectCommand(state.selected);
   else renderCommands();
-  await refreshSelectedResourceContext(input.value);
 }
 
 function captureResourceScanFailure(detail) {
@@ -1223,7 +1221,7 @@ function captureResourceScanFailure(detail) {
     resources: [],
     detail: String(detail || "Resource scan failed")
   };
-  updateDeviceResourceSummary();
+  updateExecutionModeUi({ renderCommands: false });
 }
 
 function resourceLabel(resource, name) {
@@ -1235,6 +1233,9 @@ async function syncSelectedResource() {
   const previous = input.value;
   const value = document.getElementById("resource-select").value;
   input.value = value;
+  if (value !== previous && previous) {
+    clearResourcePreview();
+  }
   updateExecutionModeUi({
     renderCommands: false,
     resetAuthorization: value !== previous
@@ -1243,7 +1244,7 @@ async function syncSelectedResource() {
   renderWorkspaceSummary();
   if (state.selected) selectCommand(state.selected);
   else renderCommands();
-  if (value !== previous) await refreshSelectedResourceContext(value);
+  if (value) await refreshSelectedResourceContext(value);
 }
 
 async function refreshSelectedResourceContext(resource) {
@@ -1252,7 +1253,7 @@ async function refreshSelectedResourceContext(resource) {
   const hasLiveSupport = state.resourceLiveSupportContext?.resource === resource
     && Boolean(state.resourceLiveSupport);
   if (hasLiveSupport) {
-    await refreshSelectedResourcePreview(resource);
+    if (state.resourceLiveSupport.evaluated) await refreshSelectedResourcePreview(resource);
     return;
   }
   await evaluateResourceLiveSupport(resource);
@@ -1312,11 +1313,12 @@ function updateResourceModels(resources) {
     if (!resource || typeof resource === "string") return;
     const name = resource.name;
     if (!name) return;
-    updateResourceModel(name, resource.model_id, resource.idn?.model);
+    updateResourceModel(name, resource.model_id, resource.idn?.model, false);
   });
 }
 
 function updateResourceModelFromJob(job) {
+  if (job?.command === "list-resources") return;
   if ((job?.runtime?.backend || null) !== state.backend) return;
   const result = job?.result || {};
   const resultResource = result.resource;
@@ -1333,7 +1335,7 @@ function updateResourceModelFromJob(job) {
   }
 }
 
-function updateResourceModel(resource, modelId, reportedModel = null) {
+function updateResourceModel(resource, modelId, reportedModel = null, resetAuthorization = true) {
   if (!resource) return false;
   const next = supportedModelKey(modelId);
   const nextChannelModel = channelModelKey(modelId);
@@ -1348,7 +1350,7 @@ function updateResourceModel(resource, modelId, reportedModel = null) {
   if (state.resourceModels[resource] === next && state.resourceChannelModels[resource] === nextChannelModel) return false;
   state.resourceModels[resource] = next;
   state.resourceChannelModels[resource] = nextChannelModel;
-  if (resource === valueOrNull("resource")) {
+  if (resetAuthorization && resource === valueOrNull("resource")) {
     updateExecutionModeUi({ renderCommands: false, resetAuthorization: true });
   }
   return true;
@@ -1671,12 +1673,23 @@ async function onBackendChanged({ evaluate = false } = {}) {
   renderWorkspaceSummary();
 }
 
+function clearResourcePreview() {
+  stopLivePreviewSnapshot();
+  renderBlankLivePanel();
+  if (!state.liveJobId) setLiveState(t("live_data.status.not_monitoring"), "state-idle");
+}
+
 function stopLivePreviewSnapshot() {
   const jobId = state.previewJobId;
-  const generation = state.backendGeneration;
+  state.previewRequest = null;
   closeEventSource("previewEvents");
   state.previewJobId = null;
-  if (jobId) {
+  if (jobId) stopPreviewJob(jobId);
+}
+
+function stopPreviewJob(jobId) {
+  const generation = state.backendGeneration;
+  if (!state.previewStoppingJobs.has(jobId)) {
     state.previewStoppingJobs.add(jobId);
     webuiApi.fetchJson(`/api/live/${jobId}/stop`, { method: "POST" })
       .then(() => waitForLiveTerminal(jobId))
