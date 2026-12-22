@@ -18,6 +18,7 @@ export function planningIdentitySummary({ executionMode, planningProfiles, physi
 }
 
 export function liveResourceSummary(resourceDisplayModels, resource, scanState, translate = t) {
+  if (scanState?.status === "scanning") return translate("resource.scan.scanning");
   const detected = resourceDisplayModels[resource] || null;
   if (detected) return translate("resource.status.live_model", { model: detected });
   if (scanState?.status === "failed") return [translate("resource.status.failed"), scanState.detail].filter(Boolean).join(" – ");
@@ -317,7 +318,8 @@ function updateExecutionModeUi({
     const control = document.getElementById(id);
     if (!control) return;
     const scanning = state.resourceScan?.status === "scanning" && ["resource", "resource-select", "scan"].includes(id);
-    control.disabled = noHardware || scanning;
+    control.disabled = noHardware || scanning
+      || (id === "resource-select" && state.resourceScan?.status !== "results");
     control.classList.toggle("no-hardware-control", noHardware);
   });
   const backend = document.getElementById("visa-backend");
@@ -711,12 +713,11 @@ function refreshDeviceResourcePresentation() {
   refreshHealthPresentation();
   const select = document.getElementById("resource-select");
   if (select?.options?.length && !select.options[0].value) {
-    select.options[0].textContent = t(select.options.length > 1 ? "resource.scan.select"
-      : state.resourceScan?.status === "empty"
-      ? "resource.scan.empty"
-      : state.resourceScan?.status === "failed"
-        ? "resource.scan.failed"
-        : "resource.scan.waiting");
+    const prompts = {
+      scanning: "resource.scan.scanning", results: "resource.scan.select",
+      empty: "resource.scan.empty", failed: "resource.scan.failed"
+    };
+    select.options[0].textContent = t(prompts[state.resourceScan?.status] || "resource.scan.waiting");
   }
   const identity = document.getElementById("expected-model-id");
   if (identity?.options?.length) {
